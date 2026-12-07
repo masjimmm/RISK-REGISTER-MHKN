@@ -1,0 +1,616 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { Columns3, Edit3, Lock, Plus, RotateCcw, Scale, Search, X } from 'lucide-react';
+import {
+  ComputedHospitalRisk,
+  DocumentMetadata,
+  HospitalRiskRow,
+  RiskCategory,
+  RiskGroup,
+  RiskLevel,
+} from '../types/riskRegister';
+import { RISK_CATEGORIES, RISK_GROUPS, groupComputedRisks } from '../lib/riskEngine';
+import { RiskScoreCell, SheetDocumentHeader } from './RiskBadgeHeader';
+import { ColumnFilterInput } from './ColumnFilterInput';
+import { RiskLevelFilterPills } from './RiskLevelFilterPills';
+
+interface RiskAssessmentPriorityViewProps {
+  metadata: DocumentMetadata;
+  risks: ComputedHospitalRisk[];
+  isAdmin: boolean;
+  highlightedUid?: string | null;
+  onAddPriorityRisk: () => void;
+  onEditRisk: (risk: HospitalRiskRow) => void;
+  onAuditRisk?: (risk: ComputedHospitalRisk) => void;
+  onRequireAdmin: () => void;
+  printOnlyMode?: boolean;
+}
+
+interface PriorityColumnFilters {
+  no: string;
+  riskCategory: string;
+  risk: string;
+  penyebab: string;
+  impactDescription: string;
+  severity: string;
+  likelihood: string;
+  inherentRisk: string;
+  mitigationPlan: string;
+  measurement: string;
+  riskOwner: string;
+  dueDate: string;
+}
+
+const EMPTY_PRIORITY_FILTERS: PriorityColumnFilters = {
+  no: '',
+  riskCategory: '',
+  risk: '',
+  penyebab: '',
+  impactDescription: '',
+  severity: '',
+  likelihood: '',
+  inherentRisk: '',
+  mitigationPlan: '',
+  measurement: '',
+  riskOwner: '',
+  dueDate: '',
+};
+
+function matchesText(source: string | number, query: string): boolean {
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  return String(source).toLowerCase().includes(q);
+}
+
+export function RiskAssessmentPriorityView({
+  metadata,
+  risks,
+  isAdmin,
+  highlightedUid = null,
+  onAddPriorityRisk,
+  onEditRisk,
+  onAuditRisk,
+  onRequireAdmin,
+  printOnlyMode = false,
+}: RiskAssessmentPriorityViewProps) {
+  const [searchText, setSearchText] = useState('');
+  const [filterCategory, setFilterCategory] = useState<RiskCategory | 'ALL'>('ALL');
+  const [filterGroup, setFilterGroup] = useState<RiskGroup | 'ALL'>('ALL');
+  const [filterLevel, setFilterLevel] = useState<RiskLevel | 'ALL'>('ALL');
+  const [colFilters, setColFilters] = useState<PriorityColumnFilters>(EMPTY_PRIORITY_FILTERS);
+  const [showAllColsMobile, setShowAllColsMobile] = useState(false);
+
+  const setColFilter = (key: keyof PriorityColumnFilters, value: string) => {
+    setColFilters((prev) => ({ ...prev, [key]: value }));
+  };
+
+  useEffect(() => {
+    if (!highlightedUid) return;
+    const el = document.getElementById(`priority-risk-row-${highlightedUid}`);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }, [highlightedUid]);
+
+  const priorityRisks = useMemo(() => risks.filter((r) => r.isPriority), [risks]);
+
+  const levelCounts = useMemo(
+    () => ({
+      all: priorityRisks.length,
+      high: priorityRisks.filter((r) => r.inherentLevel === 'High').length,
+      medium: priorityRisks.filter((r) => r.inherentLevel === 'Medium').length,
+      low: priorityRisks.filter((r) => r.inherentLevel === 'Low').length,
+    }),
+    [priorityRisks]
+  );
+
+  const activeColFilterCount = useMemo(
+    () => Object.values(colFilters).filter((v) => v.trim().length > 0).length,
+    [colFilters]
+  );
+
+  const filtered = useMemo(() => {
+    if (printOnlyMode) return priorityRisks;
+    const q = searchText.trim().toLowerCase();
+    return priorityRisks.filter((r) => {
+      if (filterCategory !== 'ALL' && r.riskCategory !== filterCategory) return false;
+      if (filterGroup !== 'ALL' && r.riskGroup !== filterGroup) return false;
+      if (filterLevel !== 'ALL' && r.inherentLevel !== filterLevel) return false;
+      if (q) {
+        const hitGlobal =
+          r.risk.toLowerCase().includes(q) ||
+          r.penyebab.toLowerCase().includes(q) ||
+          r.riskGroup.toLowerCase().includes(q) ||
+          r.riskCategory.toLowerCase().includes(q) ||
+          r.measurement.toLowerCase().includes(q) ||
+          r.riskOwner.toLowerCase().includes(q);
+        if (!hitGlobal) return false;
+      }
+
+      if (!matchesText(r.groupNo, colFilters.no)) return false;
+      if (!matchesText(r.riskCategory, colFilters.riskCategory)) return false;
+      if (!matchesText(r.risk, colFilters.risk)) return false;
+      if (!matchesText(r.penyebab, colFilters.penyebab)) return false;
+      if (!matchesText(r.impactDescription, colFilters.impactDescription)) return false;
+      if (!matchesText(r.severity, colFilters.severity)) return false;
+      if (!matchesText(r.likelihood, colFilters.likelihood)) return false;
+      if (!matchesText(`${r.inherentRisk} ${r.inherentLevel}`, colFilters.inherentRisk)) {
+        return false;
+      }
+      if (!matchesText(r.mitigationPlan, colFilters.mitigationPlan)) return false;
+      if (!matchesText(r.measurement || '', colFilters.measurement)) return false;
+      if (!matchesText(r.riskOwner, colFilters.riskOwner)) return false;
+      if (!matchesText(r.dueDate, colFilters.dueDate)) return false;
+
+      return true;
+    });
+  }, [
+    priorityRisks,
+    searchText,
+    filterCategory,
+    filterGroup,
+    filterLevel,
+    colFilters,
+    printOnlyMode,
+  ]);
+
+  const grouped = useMemo(() => groupComputedRisks(filtered), [filtered]);
+
+  const hasFilters =
+    searchText.trim().length > 0 ||
+    filterCategory !== 'ALL' ||
+    filterGroup !== 'ALL' ||
+    filterLevel !== 'ALL' ||
+    activeColFilterCount > 0;
+
+  const mdCol = printOnlyMode || showAllColsMobile ? '' : 'hidden md:table-cell print:table-cell';
+  const lgCol = printOnlyMode || showAllColsMobile ? '' : 'hidden lg:table-cell print:table-cell';
+  const xlCol = printOnlyMode || showAllColsMobile ? '' : 'hidden xl:table-cell print:table-cell';
+
+  return (
+    <div className="space-y-4 animate-ios-in">
+      <SheetDocumentHeader
+        title={`RISK ASSESSMENT PRIORITY TAHUN ${metadata.tahun}`}
+        metadata={metadata}
+      />
+
+      {!printOnlyMode && (
+        <div className="no-print liquid-glass p-3.5 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[240px]">
+            <div className="relative flex-1 min-w-[200px] max-w-sm">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={searchText}
+                onChange={(e) => setSearchText(e.target.value)}
+                placeholder="Cari cepat risiko prioritas atau indikator KPI..."
+                className="w-full pl-8 pr-8 py-2 text-xs rounded-xl border border-[#C6DCEB] bg-white/90 focus:bg-white focus:outline-none focus:border-[#005A9C]"
+              />
+              {searchText && (
+                <button
+                  type="button"
+                  onClick={() => setSearchText('')}
+                  aria-label="Hapus pencarian"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
+            <div className="inline-flex items-center gap-1.5 rounded-xl border border-[#C6DCEB] bg-white/90 px-2.5 py-1.5">
+              <span className="text-[11px] font-semibold text-slate-500 whitespace-nowrap">
+                Category:
+              </span>
+              <select
+                value={filterCategory}
+                onChange={(e) => setFilterCategory(e.target.value as RiskCategory | 'ALL')}
+                aria-label="Filter Risk Category Priority"
+                className="text-xs font-semibold text-[#003B63] bg-transparent focus:outline-none cursor-pointer"
+              >
+                <option value="ALL">Semua</option>
+                {RISK_CATEGORIES.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="inline-flex items-center gap-1.5 rounded-xl border border-[#C6DCEB] bg-white/90 px-2.5 py-1.5">
+              <span className="text-[11px] font-semibold text-slate-500 whitespace-nowrap">
+                Group:
+              </span>
+              <select
+                value={filterGroup}
+                onChange={(e) => setFilterGroup(e.target.value as RiskGroup | 'ALL')}
+                aria-label="Filter Risk Group Priority"
+                className="text-xs font-semibold text-[#003B63] bg-transparent focus:outline-none cursor-pointer"
+              >
+                <option value="ALL">Semua</option>
+                {RISK_GROUPS.map((g) => (
+                  <option key={g} value={g}>
+                    {g}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <RiskLevelFilterPills
+              value={filterLevel}
+              onChange={setFilterLevel}
+              counts={levelCounts}
+            />
+
+            {hasFilters && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchText('');
+                  setFilterCategory('ALL');
+                  setFilterGroup('ALL');
+                  setFilterLevel('ALL');
+                  setColFilters(EMPTY_PRIORITY_FILTERS);
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-white/80 hover:bg-white border border-[#C6DCEB] text-xs font-semibold text-[#005A9C] hover:text-[#003B63] cursor-pointer whitespace-nowrap"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span>
+                  Reset{activeColFilterCount > 0 ? ` · ${activeColFilterCount} Kolom` : ''}
+                </span>
+              </button>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowAllColsMobile((v) => !v)}
+              className="xl:hidden inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/85 hover:bg-white border border-[#C6DCEB] text-xs font-semibold text-[#003B63] whitespace-nowrap cursor-pointer"
+            >
+              <Columns3 className="w-3.5 h-3.5 text-[#005A9C]" />
+              <span>{showAllColsMobile ? 'Mode Ringkas' : 'Semua Kolom'}</span>
+            </button>
+
+            <span className="text-xs text-slate-500 font-mono tabular-nums">
+              {filtered.length} risiko prioritas
+            </span>
+            <button
+              type="button"
+              onClick={isAdmin ? onAddPriorityRisk : onRequireAdmin}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold shadow-sm transition-all whitespace-nowrap cursor-pointer ${
+                isAdmin
+                  ? 'bg-gradient-to-r from-[#003B63] to-[#005A9C] text-white hover:opacity-95'
+                  : 'bg-white/80 border border-slate-200 text-slate-500 hover:text-[#003B63]'
+              }`}
+            >
+              {isAdmin ? <Plus className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
+              <span>Tambah Risk Priority</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Sheet 3 Table: Responsive Breakpoints, Per-Column Filters, Sticky Header & Sticky Left Columns */}
+      <div className="liquid-glass overflow-hidden">
+        <div className={`${printOnlyMode ? '' : 'max-h-[72vh] overflow-auto ehs-scroll'}`}>
+          <table className="w-full border-collapse">
+            <thead className="sticky top-0 z-20">
+              <tr className="bg-[#003B63] text-white text-[11px] tracking-wide">
+                <th className="px-2.5 py-3 text-center align-middle font-bold border border-[#002D4C] w-[56px] min-w-[56px] max-w-[56px] sticky left-0 z-30 bg-[#003B63] sticky-col-print-reset">
+                  Nomor
+                </th>
+                <th className="px-3 py-3 text-center align-middle font-bold border border-[#002D4C] w-[135px] min-w-[135px] max-w-[135px] sticky left-[56px] z-30 bg-[#003B63] sticky-col-divider sticky-col-print-reset">
+                  RISK CATEGORY
+                </th>
+                <th className="px-3 py-3 text-center align-middle font-bold border border-[#002D4C] min-w-[200px] max-w-[240px]">
+                  RISK
+                </th>
+                <th
+                  className={`${lgCol} px-3 py-3 text-center align-middle font-bold border border-[#002D4C] min-w-[200px] max-w-[240px]`}
+                >
+                  PENYEBAB
+                </th>
+                <th
+                  className={`${xlCol} px-3 py-3 text-center align-middle font-bold border border-[#002D4C] min-w-[240px] max-w-[300px]`}
+                >
+                  IMPACT DESCRIPTION
+                </th>
+                <th
+                  className={`${mdCol} px-2 py-3 text-center align-middle font-bold border border-[#002D4C] w-[90px] min-w-[90px] max-w-[90px] whitespace-nowrap`}
+                >
+                  SEVERITY
+                </th>
+                <th
+                  className={`${mdCol} px-2 py-3 text-center align-middle font-bold border border-[#002D4C] w-[90px] min-w-[90px] max-w-[90px] whitespace-nowrap`}
+                >
+                  LIKELIHOOD
+                </th>
+                <th className="px-2.5 py-3 text-center align-middle font-bold border border-[#002D4C] w-[100px] min-w-[100px] max-w-[100px]">
+                  INHERENT RISK
+                </th>
+                <th
+                  className={`${mdCol} px-3 py-3 text-center align-middle font-bold border border-[#002D4C] min-w-[240px] max-w-[300px]`}
+                >
+                  MITIGATION PLAN
+                </th>
+                <th className="px-3 py-3 text-center align-middle font-bold border border-[#002D4C] min-w-[240px] max-w-[300px] bg-[#005A9C]">
+                  MEASUREMENT
+                </th>
+                <th
+                  className={`${lgCol} px-3 py-3 text-center align-middle font-bold border border-[#002D4C] min-w-[115px] max-w-[145px]`}
+                >
+                  RISK OWNER
+                </th>
+                <th
+                  className={`${lgCol} px-2 py-3 text-center align-middle font-bold border border-[#002D4C] w-[84px] min-w-[84px] max-w-[84px] whitespace-nowrap`}
+                >
+                  DUE DATE
+                </th>
+                {!printOnlyMode && (
+                  <th className="no-print px-2 py-3 text-center align-middle font-bold border border-[#002D4C] w-[84px] whitespace-nowrap">
+                    AKSI
+                  </th>
+                )}
+              </tr>
+
+              {/* Independent Per-Column Header Text Filter Row */}
+              {!printOnlyMode && (
+                <tr className="no-print bg-[#EBF4FA] text-slate-700">
+                  <th className="p-1.5 border border-[#C6DCEB] w-[56px] min-w-[56px] max-w-[56px] sticky left-0 z-30 bg-[#EBF4FA] sticky-col-print-reset">
+                    <ColumnFilterInput
+                      value={colFilters.no}
+                      onChange={(v) => setColFilter('no', v)}
+                      placeholder="No"
+                      ariaLabel="Filter kolom Nomor Priority"
+                      align="center"
+                    />
+                  </th>
+                  <th className="p-1.5 border border-[#C6DCEB] w-[135px] min-w-[135px] max-w-[135px] sticky left-[56px] z-30 bg-[#EBF4FA] sticky-col-divider sticky-col-print-reset">
+                    <ColumnFilterInput
+                      value={colFilters.riskCategory}
+                      onChange={(v) => setColFilter('riskCategory', v)}
+                      placeholder="Kategori..."
+                      ariaLabel="Filter kolom Risk Category Priority"
+                    />
+                  </th>
+                  <th className="p-1.5 border border-[#C6DCEB]">
+                    <ColumnFilterInput
+                      value={colFilters.risk}
+                      onChange={(v) => setColFilter('risk', v)}
+                      placeholder="Cari risiko..."
+                      ariaLabel="Filter kolom Risk Priority"
+                    />
+                  </th>
+                  <th className={`${lgCol} p-1.5 border border-[#C6DCEB]`}>
+                    <ColumnFilterInput
+                      value={colFilters.penyebab}
+                      onChange={(v) => setColFilter('penyebab', v)}
+                      placeholder="Penyebab..."
+                      ariaLabel="Filter kolom Penyebab Priority"
+                    />
+                  </th>
+                  <th className={`${xlCol} p-1.5 border border-[#C6DCEB]`}>
+                    <ColumnFilterInput
+                      value={colFilters.impactDescription}
+                      onChange={(v) => setColFilter('impactDescription', v)}
+                      placeholder="Dampak..."
+                      ariaLabel="Filter kolom Impact Description Priority"
+                    />
+                  </th>
+                  <th className={`${mdCol} p-1.5 border border-[#C6DCEB]`}>
+                    <ColumnFilterInput
+                      value={colFilters.severity}
+                      onChange={(v) => setColFilter('severity', v)}
+                      placeholder="1-5"
+                      ariaLabel="Filter kolom Severity Priority"
+                      align="center"
+                    />
+                  </th>
+                  <th className={`${mdCol} p-1.5 border border-[#C6DCEB]`}>
+                    <ColumnFilterInput
+                      value={colFilters.likelihood}
+                      onChange={(v) => setColFilter('likelihood', v)}
+                      placeholder="1-5"
+                      ariaLabel="Filter kolom Likelihood Priority"
+                      align="center"
+                    />
+                  </th>
+                  <th className="p-1.5 border border-[#C6DCEB]">
+                    <ColumnFilterInput
+                      value={colFilters.inherentRisk}
+                      onChange={(v) => setColFilter('inherentRisk', v)}
+                      placeholder="Skor/Lvl"
+                      ariaLabel="Filter kolom Inherent Risk Priority"
+                      align="center"
+                    />
+                  </th>
+                  <th className={`${mdCol} p-1.5 border border-[#C6DCEB]`}>
+                    <ColumnFilterInput
+                      value={colFilters.mitigationPlan}
+                      onChange={(v) => setColFilter('mitigationPlan', v)}
+                      placeholder="Mitigasi..."
+                      ariaLabel="Filter kolom Mitigation Plan Priority"
+                    />
+                  </th>
+                  <th className="p-1.5 border border-[#C6DCEB]">
+                    <ColumnFilterInput
+                      value={colFilters.measurement}
+                      onChange={(v) => setColFilter('measurement', v)}
+                      placeholder="Indikator KPI..."
+                      ariaLabel="Filter kolom Measurement Priority"
+                    />
+                  </th>
+                  <th className={`${lgCol} p-1.5 border border-[#C6DCEB]`}>
+                    <ColumnFilterInput
+                      value={colFilters.riskOwner}
+                      onChange={(v) => setColFilter('riskOwner', v)}
+                      placeholder="Owner..."
+                      ariaLabel="Filter kolom Risk Owner Priority"
+                    />
+                  </th>
+                  <th className={`${lgCol} p-1.5 border border-[#C6DCEB]`}>
+                    <ColumnFilterInput
+                      value={colFilters.dueDate}
+                      onChange={(v) => setColFilter('dueDate', v)}
+                      placeholder="Tahun"
+                      ariaLabel="Filter kolom Due Date Priority"
+                      align="center"
+                    />
+                  </th>
+                  <th className="no-print p-1.5 border border-[#C6DCEB] text-center">
+                    {activeColFilterCount > 0 ? (
+                      <button
+                        type="button"
+                        onClick={() => setColFilters(EMPTY_PRIORITY_FILTERS)}
+                        className="text-[10.5px] font-bold text-[#005A9C] hover:text-[#003B63] underline cursor-pointer"
+                      >
+                        Reset
+                      </button>
+                    ) : (
+                      <span className="text-[10px] text-slate-400">—</span>
+                    )}
+                  </th>
+                </tr>
+              )}
+            </thead>
+            <tbody>
+              {grouped.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={printOnlyMode ? 12 : 13}
+                    className="px-6 py-10 text-center text-xs text-slate-500 bg-white/70"
+                  >
+                    Tidak ada data Risk Priority yang sesuai filter saat ini.
+                  </td>
+                </tr>
+              ) : (
+                grouped.map((grp) => (
+                  <React.Fragment key={grp.group}>
+                    <tr className="bg-[#2E7D32] text-white font-bold">
+                      <td
+                        colSpan={printOnlyMode ? 12 : 13}
+                        className="px-3.5 py-2 text-left text-[11.5px] tracking-wide uppercase border border-[#246628]"
+                      >
+                        <span className="sticky left-3.5 inline-block sticky-col-print-reset">
+                          {grp.banner}
+                        </span>
+                      </td>
+                    </tr>
+                    {grp.items.map((item, idx) => {
+                      const isOdd = idx % 2 === 1;
+                      const isHighlighted = highlightedUid === item.uid;
+                      const rowBg = isHighlighted
+                        ? 'bg-sky-100/95 ring-2 ring-inset ring-[#005A9C]'
+                        : isOdd
+                          ? 'bg-[#F2F8FC]/90'
+                          : 'bg-white/95';
+                      const stickyCellBg = isHighlighted
+                        ? 'bg-sky-100'
+                        : isOdd
+                          ? 'bg-[#F2F8FC]'
+                          : 'bg-white';
+                      return (
+                        <tr
+                          key={item.uid}
+                          id={`priority-risk-row-${item.uid}`}
+                          className={`${rowBg} hover:bg-[#E6F3FB] transition-colors group`}
+                        >
+                          <td
+                            className={`px-3 py-2.5 text-center align-middle font-mono text-xs font-semibold text-slate-700 border border-slate-200/90 tabular-nums w-[56px] min-w-[56px] max-w-[56px] sticky left-0 z-10 ${stickyCellBg} group-hover:bg-[#E6F3FB] sticky-col-print-reset`}
+                          >
+                            {item.groupNo}
+                          </td>
+                          <td
+                            className={`px-3 py-2.5 text-center align-middle text-xs text-slate-800 font-semibold border border-slate-200/90 w-[135px] min-w-[135px] max-w-[135px] sticky left-[56px] z-10 ${stickyCellBg} group-hover:bg-[#E6F3FB] sticky-col-divider sticky-col-print-reset`}
+                          >
+                            {item.riskCategory}
+                          </td>
+                          <td className="px-3 py-2.5 text-left align-middle text-[13px] leading-snug text-slate-900 font-medium border border-slate-200/90 min-w-[200px] max-w-[240px] whitespace-pre-line">
+                            {item.risk}
+                          </td>
+                          <td
+                            className={`${lgCol} px-3 py-2.5 text-left align-middle text-[13px] leading-snug text-slate-700 border border-slate-200/90 min-w-[200px] max-w-[240px] whitespace-pre-line`}
+                          >
+                            {item.penyebab}
+                          </td>
+                          <td
+                            className={`${xlCol} px-3 py-2.5 text-left align-middle text-[13px] leading-snug text-slate-700 border border-slate-200/90 min-w-[240px] max-w-[300px] whitespace-pre-line`}
+                          >
+                            {item.impactDescription}
+                          </td>
+                          <td
+                            className={`${mdCol} px-3 py-2.5 text-center align-middle font-mono text-xs font-bold text-[#003B63] border border-slate-200/90 tabular-nums w-[90px] min-w-[90px] max-w-[90px]`}
+                          >
+                            {item.severity}
+                          </td>
+                          <td
+                            className={`${mdCol} px-3 py-2.5 text-center align-middle font-mono text-xs font-bold text-[#003B63] border border-slate-200/90 tabular-nums w-[90px] min-w-[90px] max-w-[90px]`}
+                          >
+                            {item.likelihood}
+                          </td>
+                          <td className="px-3 py-2.5 text-center align-middle border border-slate-200/90 w-[100px] min-w-[100px] max-w-[100px]">
+                            <RiskScoreCell score={item.inherentRisk} />
+                          </td>
+                          <td
+                            className={`${mdCol} px-3 py-2.5 text-left align-middle text-[13px] leading-snug text-slate-700 border border-slate-200/90 min-w-[240px] max-w-[300px] whitespace-pre-line`}
+                          >
+                            {item.mitigationPlan}
+                          </td>
+                          <td className="px-3 py-2.5 text-left align-middle text-[13px] leading-snug text-slate-800 border border-slate-200/90 bg-[#F8FBFE]/80 min-w-[240px] max-w-[300px] whitespace-pre-line">
+                            {item.measurement || '—'}
+                          </td>
+                          <td
+                            className={`${lgCol} px-3 py-2.5 text-left align-middle text-[13px] leading-snug text-slate-800 border border-slate-200/90 min-w-[115px] max-w-[145px] whitespace-pre-line`}
+                          >
+                            {item.riskOwner}
+                          </td>
+                          <td
+                            className={`${lgCol} px-3 py-2.5 text-center align-middle font-mono text-xs font-semibold text-slate-700 border border-slate-200/90 tabular-nums w-[84px] min-w-[84px] max-w-[84px]`}
+                          >
+                            {item.dueDate}
+                          </td>
+                          {!printOnlyMode && (
+                            <td className="no-print px-2 py-2.5 text-center align-middle border border-slate-200/90 w-[84px]">
+                              <div className="inline-flex items-center justify-center gap-0.5">
+                                {onAuditRisk && (
+                                  <button
+                                    type="button"
+                                    onClick={() => onAuditRisk(item)}
+                                    title="Kalibrasi skor dan klasifikasi risiko dengan AI"
+                                    className="p-1.5 rounded-lg text-[#009E49] hover:bg-emerald-50 transition-colors cursor-pointer"
+                                  >
+                                    <Scale className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => (isAdmin ? onEditRisk(item) : onRequireAdmin())}
+                                  title={
+                                    isAdmin
+                                      ? 'Edit indikator Measurement dan detail prioritas'
+                                      : 'Mode Lihat Saja · Masukkan PIN Admin untuk mengedit'
+                                  }
+                                  className="p-1.5 rounded-lg text-[#005A9C] hover:bg-sky-50 transition-colors cursor-pointer"
+                                >
+                                  {isAdmin ? (
+                                    <Edit3 className="w-3.5 h-3.5" />
+                                  ) : (
+                                    <Lock className="w-3.5 h-3.5 text-slate-400" />
+                                  )}
+                                </button>
+                              </div>
+                            </td>
+                          )}
+                        </tr>
+                      );
+                    })}
+                  </React.Fragment>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}

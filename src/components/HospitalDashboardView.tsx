@@ -1,0 +1,1106 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  ArrowDownRight,
+  ArrowRight,
+  Building2,
+  CheckCircle2,
+  Clock,
+  Layers,
+  ShieldAlert,
+  TrendingDown,
+  Users,
+} from 'lucide-react';
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  Pie,
+  PieChart,
+  PolarAngleAxis,
+  PolarGrid,
+  PolarRadiusAxis,
+  Radar,
+  RadarChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import {
+  ActiveTab,
+  ComputedHospitalRisk,
+  DocumentMetadata,
+  RiskGroup,
+  RiskLevel,
+} from '../types/riskRegister';
+import { DashboardAnalytics, formatPercent } from '../lib/riskEngine';
+import { RiskScoreCell, SheetDocumentHeader } from './RiskBadgeHeader';
+
+export interface DashboardQuickJumpIntent {
+  tab: ActiveTab;
+  level?: RiskLevel | 'ALL';
+  group?: RiskGroup | 'ALL';
+  evalStatus?: 'ALL' | 'EVALUATED' | 'PENDING';
+  highlightUid?: string;
+}
+
+interface HospitalDashboardViewProps {
+  metadata: DocumentMetadata;
+  risks: ComputedHospitalRisk[];
+  analytics: DashboardAnalytics;
+  onNavigateTab: (tab: ActiveTab) => void;
+  onQuickJump?: (intent: DashboardQuickJumpIntent) => void;
+}
+
+function useCountUp(target: number, duration = 560): number {
+  const [display, setDisplay] = useState(target);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') {
+      setDisplay(target);
+      return;
+    }
+    const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (reducedMotion) {
+      setDisplay(target);
+      return;
+    }
+
+    let frameId = 0;
+    const startVal = 0;
+    const startTime = performance.now();
+
+    const step = (now: number) => {
+      const elapsed = now - startTime;
+      const progress = Math.min(1, elapsed / duration);
+      const eased = 1 - Math.pow(1 - progress, 3);
+      setDisplay(Math.round(startVal + (target - startVal) * eased));
+      if (progress < 1) {
+        frameId = window.requestAnimationFrame(step);
+      }
+    };
+
+    frameId = window.requestAnimationFrame(step);
+    return () => window.cancelAnimationFrame(frameId);
+  }, [target, duration]);
+
+  return display;
+}
+
+function parseOwnerUnits(raw: string): string[] {
+  const parts = raw
+    .split(/[\n,;]+/)
+    .map((line) => line.replace(/^\s*\d+\.\s*/, '').trim())
+    .filter((line) => line.length > 0);
+  return parts.length > 0 ? parts : ['FMS'];
+}
+
+function shortenLabel(label: string, max = 18): string {
+  if (label.length <= max) return label;
+  return `${label.slice(0, max - 1)}…`;
+}
+
+const LEVEL_COLORS: Record<RiskLevel, string> = {
+  High: '#DC2626',
+  Medium: '#F59E0B',
+  Low: '#009E49',
+};
+
+const SHORT_GROUP_LABELS: Record<RiskGroup, string> = {
+  Keselamatan: 'Keselamatan',
+  'Keselamatan Kebakaran': 'Kebakaran',
+  'Pengelolaan Kedaruratan dan Bencana': 'Kedaruratan',
+  Keamanan: 'Keamanan',
+  'Renovasi Konstruksi': 'Renovasi',
+  'Bahan dan Limbah Berbahaya': 'Bahan & Limbah B3',
+  Utilitas: 'Utilitas',
+  'Peralatan Medis': 'Peralatan Medis',
+};
+
+export function HospitalDashboardView({
+  metadata,
+  risks,
+  analytics,
+  onNavigateTab,
+  onQuickJump,
+}: HospitalDashboardViewProps) {
+  const jump = (intent: DashboardQuickJumpIntent) => {
+    if (onQuickJump) {
+      onQuickJump(intent);
+    } else {
+      onNavigateTab(intent.tab);
+    }
+  };
+
+  const evalProgressPct =
+    analytics.totalRisks > 0
+      ? Math.round((analytics.evaluatedCount / analytics.totalRisks) * 100)
+      : 0;
+
+  const priorityEvalPct =
+    analytics.priorityRisks > 0
+      ? Math.round((analytics.evaluatedPriorityCount / analytics.priorityRisks) * 100)
+      : 0;
+
+  // Animated executive KPI values
+  const animTotal = useCountUp(analytics.totalRisks);
+  const animPriority = useCountUp(analytics.priorityRisks);
+  const animHigh = useCountUp(analytics.highCount);
+  const animMedium = useCountUp(analytics.mediumCount);
+  const animLow = useCountUp(analytics.lowCount);
+  const animEvalPct = useCountUp(evalProgressPct);
+
+  // SVG Radial Gauge Ring geometry
+  const ringRadius = 21;
+  const ringCircumference = 2 * Math.PI * ringRadius;
+  const ringOffset = ringCircumference * (1 - evalProgressPct / 100);
+
+  // Chart 1: Donut data for Inherent vs Residual Semester 1
+  const inherentDonutData = useMemo(
+    () =>
+      [
+        { name: 'High', value: analytics.highCount, color: LEVEL_COLORS.High },
+        { name: 'Medium', value: analytics.mediumCount, color: LEVEL_COLORS.Medium },
+        { name: 'Low', value: analytics.lowCount, color: LEVEL_COLORS.Low },
+      ].filter((d) => d.value > 0),
+    [analytics.highCount, analytics.mediumCount, analytics.lowCount]
+  );
+
+  const residualDonutData = useMemo(
+    () =>
+      [
+        { name: 'High', value: analytics.residualHighCount, color: LEVEL_COLORS.High },
+        { name: 'Medium', value: analytics.residualMediumCount, color: LEVEL_COLORS.Medium },
+        { name: 'Low', value: analytics.residualLowCount, color: LEVEL_COLORS.Low },
+      ].filter((d) => d.value > 0),
+    [analytics.residualHighCount, analytics.residualMediumCount, analytics.residualLowCount]
+  );
+
+  // Chart 2: Horizontal Stacked Bar data for 8 Risk Groups
+  const groupBarData = useMemo(
+    () =>
+      analytics.groupConsolidation.rows.map((row) => ({
+        group: row.label as RiskGroup,
+        shortName: SHORT_GROUP_LABELS[row.label as RiskGroup] ?? row.label,
+        Low: row.low,
+        Medium: row.medium,
+        High: row.high,
+        total: row.total,
+      })),
+    [analytics.groupConsolidation.rows]
+  );
+
+  // Chart 3: Radar Chart data for 8 Risk Categories
+  const categoryRadarData = useMemo(
+    () =>
+      analytics.categoryConsolidation.rows.map((row) => ({
+        category: row.label,
+        shortCategory:
+          row.label === 'Clinical/Patient Safety'
+            ? 'Clinical/Safety'
+            : row.label === 'Legal/Regulatory'
+              ? 'Legal/Reg'
+              : row.label === 'Human Capital'
+                ? 'Human Cap'
+                : row.label,
+        Total: row.total,
+        Prioritas: analytics.priorityCategoryConsolidation.rows.find((p) => p.label === row.label)
+          ?.total ?? 0,
+      })),
+    [analytics.categoryConsolidation.rows, analytics.priorityCategoryConsolidation.rows]
+  );
+
+  // Chart 4: Top RPN Reduction Bar Chart
+  const topRpnData = useMemo(() => {
+    return [...risks]
+      .filter((r) => r.isEvaluatedSem1 && r.achievementRpnSem1 !== null)
+      .sort((a, b) => (b.achievementRpnSem1 ?? 0) - (a.achievementRpnSem1 ?? 0))
+      .slice(0, 7)
+      .map((r, i) => ({
+        uid: r.uid,
+        code: `#${i + 1} ${SHORT_GROUP_LABELS[r.riskGroup]?.split(' ')[0] ?? 'Risiko'}`,
+        riskTitle: r.risk,
+        group: r.riskGroup,
+        rpnPct: Math.round((r.achievementRpnSem1 ?? 0) * 100),
+        inherent: r.inherentRisk,
+        residual: r.residualRiskScore ?? 0,
+      }));
+  }, [risks]);
+
+  // Panel 5: Top 5 Highest-Score / Priority Risks
+  const topPriorityRisks = useMemo(() => {
+    return [...risks]
+      .sort((a, b) => {
+        if (b.inherentRisk !== a.inherentRisk) return b.inherentRisk - a.inherentRisk;
+        return Number(b.isPriority) - Number(a.isPriority);
+      })
+      .slice(0, 5);
+  }, [risks]);
+
+  // Panel 6: Risk Owner Workload Distribution
+  const ownerDistribution = useMemo(() => {
+    const map = new Map<string, { total: number; high: number; evaluated: number }>();
+    risks.forEach((r) => {
+      const owners = parseOwnerUnits(r.riskOwner);
+      owners.forEach((owner) => {
+        const key = owner.toUpperCase();
+        const curr = map.get(key) ?? { total: 0, high: 0, evaluated: 0 };
+        curr.total += 1;
+        if (r.inherentLevel === 'High') curr.high += 1;
+        if (r.isEvaluatedSem1) curr.evaluated += 1;
+        map.set(key, curr);
+      });
+    });
+    return Array.from(map.entries())
+      .map(([owner, stats]) => ({ owner, ...stats }))
+      .sort((a, b) => b.total - a.total)
+      .slice(0, 6);
+  }, [risks]);
+
+  const maxOwnerCount = Math.max(1, ...ownerDistribution.map((o) => o.total));
+
+  const avgScoreDelta =
+    analytics.evaluatedCount > 0 && analytics.avgInherentScore > 0
+      ? ((analytics.avgInherentScore - analytics.avgResidualScore) / analytics.avgInherentScore) *
+        100
+      : null;
+
+  return (
+    <div className="space-y-5 animate-ios-in">
+      <SheetDocumentHeader
+        title={`CONSOLIDATED RISK ASSESSMENT FMS-GA TAHUN ${metadata.tahun}`}
+        metadata={metadata}
+      />
+
+      {/* 6 Clickable Executive KPI Quick-Jump Cards */}
+      <section
+        aria-label="Ringkasan Indikator Utama Risiko"
+        className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3.5 print-break-avoid"
+      >
+        {/* KPI 1: Total All Risk */}
+        <button
+          type="button"
+          onClick={() => jump({ tab: 'all-risk', level: 'ALL', group: 'ALL' })}
+          className="liquid-glass liquid-glass-card glow-blue p-4 text-left flex flex-col justify-between gap-2 cursor-pointer group"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-[#005A9C]">
+              Total All Risk
+            </span>
+            <Layers className="w-4 h-4 text-[#005A9C] opacity-75 group-hover:translate-x-0.5 transition-transform" />
+          </div>
+          <div className="text-3xl font-extrabold text-[#003B63] font-mono tabular-nums leading-none">
+            {animTotal}
+          </div>
+          <div className="flex items-center justify-between text-[11px] text-slate-500 tabular-nums">
+            <span>Rata-rata {analytics.avgInherentScore.toFixed(1)}</span>
+            <ArrowRight className="w-3.5 h-3.5 text-[#005A9C] opacity-0 group-hover:opacity-100 transition-opacity" />
+          </div>
+        </button>
+
+        {/* KPI 2: Risk Priority */}
+        <button
+          type="button"
+          onClick={() => jump({ tab: 'priority' })}
+          className="liquid-glass liquid-glass-card glow-blue p-4 text-left flex flex-col justify-between gap-2 cursor-pointer group"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-[#005A9C]">
+              Risk Priority
+            </span>
+            <ShieldAlert className="w-4 h-4 text-[#005A9C] opacity-75 group-hover:scale-110 transition-transform" />
+          </div>
+          <div className="text-3xl font-extrabold text-[#005A9C] font-mono tabular-nums leading-none">
+            {animPriority}
+          </div>
+          <div className="flex items-center justify-between text-[11px] text-slate-500 tabular-nums">
+            <span>
+              {analytics.totalRisks > 0
+                ? `${Math.round((analytics.priorityRisks / analytics.totalRisks) * 100)}% prioritas`
+                : '0% prioritas'}
+            </span>
+            <ArrowRight className="w-3.5 h-3.5 text-[#005A9C] opacity-0 group-hover:opacity-100 transition-opacity" />
+          </div>
+        </button>
+
+        {/* KPI 3: High Risk */}
+        <button
+          type="button"
+          onClick={() => jump({ tab: 'all-risk', level: 'High', group: 'ALL' })}
+          className="liquid-glass liquid-glass-card glow-red p-4 text-left flex flex-col justify-between gap-2 cursor-pointer group"
+        >
+          <div className="flex items-center justify-between gap-1.5">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-[#B91C1C]">
+              High Risk
+            </span>
+            <span className="px-1.5 py-0.5 rounded-full bg-[#DC2626] text-white font-mono text-[9.5px] font-bold">
+              12–25
+            </span>
+          </div>
+          <div className="text-3xl font-extrabold text-[#DC2626] font-mono tabular-nums leading-none">
+            {animHigh}
+          </div>
+          <div className="flex items-center justify-between text-[11px] text-slate-500 tabular-nums">
+            <span>
+              Residual Sem.1:{' '}
+              <strong className="text-[#B91C1C]">{analytics.residualHighCount}</strong>
+            </span>
+            <ArrowRight className="w-3.5 h-3.5 text-[#DC2626] opacity-0 group-hover:opacity-100 transition-opacity" />
+          </div>
+        </button>
+
+        {/* KPI 4: Medium Risk */}
+        <button
+          type="button"
+          onClick={() => jump({ tab: 'all-risk', level: 'Medium', group: 'ALL' })}
+          className="liquid-glass liquid-glass-card glow-amber p-4 text-left flex flex-col justify-between gap-2 cursor-pointer group"
+        >
+          <div className="flex items-center justify-between gap-1.5">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-[#B45309]">
+              Medium Risk
+            </span>
+            <span className="px-1.5 py-0.5 rounded-full bg-[#F59E0B] text-slate-950 font-mono text-[9.5px] font-bold">
+              5–11
+            </span>
+          </div>
+          <div className="text-3xl font-extrabold text-[#D97706] font-mono tabular-nums leading-none">
+            {animMedium}
+          </div>
+          <div className="flex items-center justify-between text-[11px] text-slate-500 tabular-nums">
+            <span>
+              Residual Sem.1:{' '}
+              <strong className="text-[#B45309]">{analytics.residualMediumCount}</strong>
+            </span>
+            <ArrowRight className="w-3.5 h-3.5 text-[#D97706] opacity-0 group-hover:opacity-100 transition-opacity" />
+          </div>
+        </button>
+
+        {/* KPI 5: Low Risk */}
+        <button
+          type="button"
+          onClick={() => jump({ tab: 'all-risk', level: 'Low', group: 'ALL' })}
+          className="liquid-glass liquid-glass-card glow-green p-4 text-left flex flex-col justify-between gap-2 cursor-pointer group"
+        >
+          <div className="flex items-center justify-between gap-1.5">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-[#15803D]">
+              Low Risk
+            </span>
+            <span className="px-1.5 py-0.5 rounded-full bg-[#009E49] text-white font-mono text-[9.5px] font-bold">
+              1–4
+            </span>
+          </div>
+          <div className="text-3xl font-extrabold text-[#009E49] font-mono tabular-nums leading-none">
+            {animLow}
+          </div>
+          <div className="flex items-center justify-between text-[11px] text-slate-500 tabular-nums">
+            <span>
+              Residual Sem.1:{' '}
+              <strong className="text-[#15803D]">{analytics.residualLowCount}</strong>
+            </span>
+            <ArrowRight className="w-3.5 h-3.5 text-[#009E49] opacity-0 group-hover:opacity-100 transition-opacity" />
+          </div>
+        </button>
+
+        {/* KPI 6: Evaluasi Semester 1 with Animated SVG Radial Ring */}
+        <button
+          type="button"
+          onClick={() => jump({ tab: 'eval-all', evalStatus: 'ALL' })}
+          className="liquid-glass liquid-glass-card glow-green p-4 text-left flex flex-col justify-between gap-1.5 cursor-pointer group"
+        >
+          <div className="text-[11px] font-bold uppercase tracking-wider text-[#007A3D]">
+            Evaluasi Semester 1
+          </div>
+          <div className="flex items-center gap-3">
+            <div className="relative w-12 h-12 shrink-0">
+              <svg className="w-12 h-12 -rotate-90" viewBox="0 0 52 52" aria-hidden="true">
+                <circle
+                  cx="26"
+                  cy="26"
+                  r={ringRadius}
+                  fill="none"
+                  stroke="#D8E8F2"
+                  strokeWidth="5"
+                />
+                <circle
+                  cx="26"
+                  cy="26"
+                  r={ringRadius}
+                  fill="none"
+                  stroke="#009E49"
+                  strokeWidth="5"
+                  strokeLinecap="round"
+                  strokeDasharray={ringCircumference}
+                  strokeDashoffset={ringOffset}
+                  className="transition-all duration-700"
+                />
+              </svg>
+              <span className="absolute inset-0 flex items-center justify-center font-mono text-[11px] font-extrabold text-[#003B63] tabular-nums">
+                {animEvalPct}%
+              </span>
+            </div>
+            <div className="min-w-0">
+              <div className="text-xs font-bold text-[#003B63] tabular-nums">
+                {analytics.evaluatedCount} / {analytics.totalRisks}
+              </div>
+              <div className="text-[10.5px] text-slate-500 tabular-nums">
+                RPN {formatPercent(analytics.avgRpnAchievement, 0)}
+              </div>
+            </div>
+          </div>
+        </button>
+      </section>
+
+      {/* Row 2: Panel 1 (Dual Donut Inherent vs Residual) & Panel 2 (Horizontal Stacked Bar 8 Risk Group) */}
+      <section className="grid grid-cols-1 xl:grid-cols-12 gap-4 print-break-avoid">
+        {/* Panel 1: Dual Donut Gauge Comparison */}
+        <div className="xl:col-span-5 liquid-glass liquid-glass-card overflow-hidden flex flex-col">
+          <div className="bg-gradient-to-r from-[#003B63] to-[#005A9C] text-white px-4 py-2.5 flex items-center justify-between gap-2">
+            <div>
+              <h2 className="text-xs font-bold tracking-wide uppercase">
+                Inherent Awal vs Residual Semester 1
+              </h2>
+              <p className="text-[10.5px] text-sky-100/80">
+                Pergeseran distribusi profil risiko setelah mitigasi
+              </p>
+            </div>
+            {avgScoreDelta !== null && (
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#009E49] text-white font-mono text-[11px] font-bold tabular-nums shrink-0">
+                <TrendingDown className="w-3.5 h-3.5" />
+                {avgScoreDelta >= 0 ? `-${avgScoreDelta.toFixed(0)}%` : `+${Math.abs(avgScoreDelta).toFixed(0)}%`}
+              </span>
+            )}
+          </div>
+
+          <div className="p-4 flex-1 flex flex-col justify-between gap-3">
+            <div className="grid grid-cols-2 gap-3">
+              {/* Inherent Donut */}
+              <div className="liquid-glass-inner p-3 flex flex-col items-center">
+                <div className="text-[11px] font-bold text-[#003B63] mb-1">Inherent Risk Awal</div>
+                <div className="relative w-full h-[155px]">
+                  <ResponsiveContainer width="100%" height={155}>
+                    <PieChart>
+                      <Pie
+                        data={
+                          inherentDonutData.length > 0
+                            ? inherentDonutData
+                            : [{ name: 'Kosong', value: 1, color: '#CBD5E1' }]
+                        }
+                        dataKey="value"
+                        nameKey="name"
+                        cx="50%"
+                        cy="50%"
+                        innerRadius={44}
+                        outerRadius={66}
+                        paddingAngle={3}
+                        strokeWidth={0}
+                      >
+                        {(inherentDonutData.length > 0
+                          ? inherentDonutData
+                          : [{ name: 'Kosong', value: 1, color: '#CBD5E1' }]
+                        ).map((entry) => (
+                          <Cell key={entry.name} fill={entry.color} />
+                        ))}
+                      </Pie>
+                      <Tooltip
+                        formatter={(value: unknown, name: unknown) => [
+                          `${String(value ?? 0)} risiko`,
+                          String(name ?? ''),
+                        ]}
+                        contentStyle={{
+                          borderRadius: '12px',
+                          border: '1px solid #C6DCEB',
+                          background: 'rgba(255,255,255,0.94)',
+                          fontSize: '12px',
+                        }}
+                      />
+                    </PieChart>
+                  </ResponsiveContainer>
+                  <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+                    <span className="font-mono text-lg font-extrabold text-[#003B63] tabular-nums leading-none">
+                      {analytics.avgInherentScore.toFixed(1)}
+                    </span>
+                    <span className="text-[9.5px] font-semibold text-slate-500 mt-0.5">
+                      Rata-rata
+                    </span>
+                  </div>
+                </div>
+                <div className="w-full grid grid-cols-3 gap-1 text-center text-[10.5px] font-mono tabular-nums mt-1">
+                  <div className="text-[#DC2626] font-bold">H:{analytics.highCount}</div>
+                  <div className="text-[#D97706] font-bold">M:{analytics.mediumCount}</div>
+                  <div className="text-[#009E49] font-bold">L:{analytics.lowCount}</div>
+                </div>
+              </div>
+
+              {/* Residual Donut */}
+              <div className="liquid-glass-inner p-3 flex flex-col items-center">
+                <div className="text-[11px] font-bold text-[#007A3D] mb-1">
+                  Residual Semester 1
+                </div>
+                <div className="relative w-full h-[155px]">
+                  <ResponsiveContainer width="100%" height={155}>
+                    <PieChart>
+                      <Pie
+                        data={
+                          residualDonutData.length > 0
+                            ? residualDonutData
+                            : [{ name: 'Belum Dievaluasi', value: 1, color: '#E2E8F0' }]
+                        }
+                        dataKey="value"
+                        nameKey="name"
+                        cx="50%"
+                        cy="50%"
+                        innerRadius={44}
+                        outerRadius={66}
+                        paddingAngle={3}
+                        strokeWidth={0}
+                      >
+                        {(residualDonutData.length > 0
+                          ? residualDonutData
+                          : [{ name: 'Belum Dievaluasi', value: 1, color: '#E2E8F0' }]
+                        ).map((entry) => (
+                          <Cell key={entry.name} fill={entry.color} />
+                        ))}
+                      </Pie>
+                      <Tooltip
+                        formatter={(value: unknown, name: unknown) => [
+                          `${String(value ?? 0)} risiko`,
+                          String(name ?? ''),
+                        ]}
+                        contentStyle={{
+                          borderRadius: '12px',
+                          border: '1px solid #C6DCEB',
+                          background: 'rgba(255,255,255,0.94)',
+                          fontSize: '12px',
+                        }}
+                      />
+                    </PieChart>
+                  </ResponsiveContainer>
+                  <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+                    <span className="font-mono text-lg font-extrabold text-[#007A3D] tabular-nums leading-none">
+                      {analytics.evaluatedCount > 0 ? analytics.avgResidualScore.toFixed(1) : '—'}
+                    </span>
+                    <span className="text-[9.5px] font-semibold text-slate-500 mt-0.5">
+                      Rata-rata
+                    </span>
+                  </div>
+                </div>
+                <div className="w-full grid grid-cols-3 gap-1 text-center text-[10.5px] font-mono tabular-nums mt-1">
+                  <div className="text-[#DC2626] font-bold">H:{analytics.residualHighCount}</div>
+                  <div className="text-[#D97706] font-bold">M:{analytics.residualMediumCount}</div>
+                  <div className="text-[#009E49] font-bold">L:{analytics.residualLowCount}</div>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/70 text-[11px] text-slate-600">
+              <div className="flex items-center gap-3">
+                <span className="inline-flex items-center gap-1">
+                  <span className="w-2.5 h-2.5 rounded-full bg-[#DC2626]" />
+                  High
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="w-2.5 h-2.5 rounded-full bg-[#F59E0B]" />
+                  Medium
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="w-2.5 h-2.5 rounded-full bg-[#009E49]" />
+                  Low
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => onNavigateTab('referensi')}
+                className="no-print text-[#005A9C] hover:text-[#003B63] font-semibold inline-flex items-center gap-1 cursor-pointer"
+              >
+                <span>Buka Matriks 5×5</span>
+                <ArrowRight className="w-3 h-3" />
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Panel 2: Horizontal Stacked Bar Chart — 8 Risk Groups (Click-to-Filter) */}
+        <div className="xl:col-span-7 liquid-glass liquid-glass-card overflow-hidden flex flex-col">
+          <div className="bg-gradient-to-r from-[#003B63] to-[#005A9C] text-white px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-xs font-bold tracking-wide uppercase">
+                Distribusi 8 Risk Group · Klik Bar untuk Filter Langsung
+              </h2>
+              <p className="text-[10.5px] text-sky-100/80">
+                Komposisi Low, Medium, dan High pada setiap kelompok fasilitas rumah sakit
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => jump({ tab: 'consolidated' })}
+              className="no-print text-[11px] font-semibold text-sky-200 hover:text-white inline-flex items-center gap-1 cursor-pointer"
+            >
+              <span>Consolidated Risk</span>
+              <ArrowRight className="w-3 h-3" />
+            </button>
+          </div>
+
+          <div className="p-4 flex-1 flex flex-col justify-between gap-3">
+            <div className="w-full h-[250px]">
+              <ResponsiveContainer width="100%" height={250}>
+                <BarChart
+                  data={groupBarData}
+                  layout="vertical"
+                  margin={{ top: 4, right: 18, left: 6, bottom: 4 }}
+                  barSize={16}
+                >
+                  <CartesianGrid strokeDasharray="3 3" stroke="#DCEAF4" horizontal={false} />
+                  <XAxis
+                    type="number"
+                    allowDecimals={false}
+                    tick={{ fontSize: 11, fill: '#475569' }}
+                    axisLine={{ stroke: '#C6DCEB' }}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    type="category"
+                    dataKey="shortName"
+                    width={118}
+                    tick={{ fontSize: 11, fill: '#0F172A', fontWeight: 600 }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <Tooltip
+                    cursor={{ fill: 'rgba(0, 90, 156, 0.07)' }}
+                    formatter={(value: unknown, name: unknown) => [
+                      `${String(value ?? 0)} risiko`,
+                      String(name ?? ''),
+                    ]}
+                    contentStyle={{
+                      borderRadius: '12px',
+                      border: '1px solid #C6DCEB',
+                      background: 'rgba(255,255,255,0.95)',
+                      fontSize: '12px',
+                    }}
+                  />
+                  <Bar
+                    dataKey="Low"
+                    stackId="grp"
+                    fill="#009E49"
+                    radius={[0, 0, 0, 0]}
+                    className="cursor-pointer"
+                    onClick={(data) => {
+                      const payload = data as { group?: RiskGroup };
+                      if (payload?.group) {
+                        jump({ tab: 'all-risk', group: payload.group, level: 'ALL' });
+                      }
+                    }}
+                  />
+                  <Bar
+                    dataKey="Medium"
+                    stackId="grp"
+                    fill="#F59E0B"
+                    radius={[0, 0, 0, 0]}
+                    className="cursor-pointer"
+                    onClick={(data) => {
+                      const payload = data as { group?: RiskGroup };
+                      if (payload?.group) {
+                        jump({ tab: 'all-risk', group: payload.group, level: 'ALL' });
+                      }
+                    }}
+                  />
+                  <Bar
+                    dataKey="High"
+                    stackId="grp"
+                    fill="#DC2626"
+                    radius={[0, 6, 6, 0]}
+                    className="cursor-pointer"
+                    onClick={(data) => {
+                      const payload = data as { group?: RiskGroup };
+                      if (payload?.group) {
+                        jump({ tab: 'all-risk', group: payload.group, level: 'ALL' });
+                      }
+                    }}
+                  />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+
+            {/* Quick-Click Group Chips for Fast Touch / Mouse Filtering */}
+            <div className="no-print flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-200/70">
+              {groupBarData
+                .filter((g) => g.total > 0)
+                .map((g) => (
+                  <button
+                    key={g.group}
+                    type="button"
+                    onClick={() => jump({ tab: 'all-risk', group: g.group, level: 'ALL' })}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/85 hover:bg-[#005A9C] text-[#003B63] hover:text-white border border-[#C6DCEB] text-[10.5px] font-semibold transition-colors cursor-pointer"
+                  >
+                    <span>{g.shortName}</span>
+                    <span className="font-mono text-[10px] opacity-80 tabular-nums">
+                      {g.total}
+                    </span>
+                  </button>
+                ))}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Row 3: Panel 3 (Radar 8 Risk Category) & Panel 4 (Vertical Bar Top Penurunan RPN Sem 1) */}
+      <section className="grid grid-cols-1 xl:grid-cols-12 gap-4 print-break-avoid">
+        {/* Panel 3: Radar Chart — 8 Risk Categories */}
+        <div className="xl:col-span-5 liquid-glass liquid-glass-card overflow-hidden flex flex-col">
+          <div className="bg-gradient-to-r from-[#003B63] to-[#005A9C] text-white px-4 py-2.5 flex items-center justify-between gap-2">
+            <div>
+              <h2 className="text-xs font-bold tracking-wide uppercase">
+                Distribusi 8 Risk Category
+              </h2>
+              <p className="text-[10.5px] text-sky-100/80">
+                Perbandingan total risiko dan risiko prioritas per kategori
+              </p>
+            </div>
+            <span className="font-mono text-[11px] text-sky-200 tabular-nums">8 Kategori</span>
+          </div>
+
+          <div className="p-4 flex-1 flex flex-col justify-between">
+            <div className="w-full h-[255px]">
+              <ResponsiveContainer width="100%" height={255}>
+                <RadarChart cx="50%" cy="50%" outerRadius="72%" data={categoryRadarData}>
+                  <PolarGrid stroke="#CBDCE8" />
+                  <PolarAngleAxis
+                    dataKey="shortCategory"
+                    tick={{ fontSize: 10.5, fill: '#003B63', fontWeight: 600 }}
+                  />
+                  <PolarRadiusAxis
+                    allowDecimals={false}
+                    tick={{ fontSize: 10, fill: '#64748B' }}
+                    axisLine={false}
+                  />
+                  <Radar
+                    name="Total Risiko"
+                    dataKey="Total"
+                    stroke="#005A9C"
+                    fill="#005A9C"
+                    fillOpacity={0.28}
+                    strokeWidth={2}
+                  />
+                  <Radar
+                    name="Risk Priority"
+                    dataKey="Prioritas"
+                    stroke="#009E49"
+                    fill="#009E49"
+                    fillOpacity={0.25}
+                    strokeWidth={2}
+                  />
+                  <Tooltip
+                    formatter={(value: unknown, name: unknown) => [
+                      `${String(value ?? 0)} risiko`,
+                      String(name ?? ''),
+                    ]}
+                    contentStyle={{
+                      borderRadius: '12px',
+                      border: '1px solid #C6DCEB',
+                      background: 'rgba(255,255,255,0.95)',
+                      fontSize: '12px',
+                    }}
+                  />
+                </RadarChart>
+              </ResponsiveContainer>
+            </div>
+
+            <div className="flex items-center justify-center gap-5 pt-2 border-t border-slate-200/70 text-[11px] font-semibold text-slate-600">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-full bg-[#005A9C]" />
+                Total Risiko
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-full bg-[#009E49]" />
+                Risk Priority
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Panel 4: Vertical Bar Chart — Top Penurunan Skor Risiko (RPN Semester 1) */}
+        <div className="xl:col-span-7 liquid-glass liquid-glass-card overflow-hidden flex flex-col">
+          <div className="bg-gradient-to-r from-[#003B63] to-[#005A9C] text-white px-4 py-2.5 flex items-center justify-between gap-2">
+            <div>
+              <h2 className="text-xs font-bold tracking-wide uppercase">
+                Top Penurunan Skor Risiko · Achievements of RPN Semester 1
+              </h2>
+              <p className="text-[10.5px] text-sky-100/80">
+                Peringkat efektivitas penurunan skor risiko terbesar hasil mitigasi Semester 1
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => jump({ tab: 'eval-priority' })}
+              className="no-print text-[11px] font-semibold text-sky-200 hover:text-white inline-flex items-center gap-1 cursor-pointer shrink-0"
+            >
+              <span>Evaluasi Priority</span>
+              <ArrowRight className="w-3 h-3" />
+            </button>
+          </div>
+
+          <div className="p-4 flex-1 flex flex-col justify-between gap-2">
+            {topRpnData.length === 0 ? (
+              <div className="flex-1 min-h-[240px] flex flex-col items-center justify-center text-center text-xs text-slate-500 gap-2">
+                <Clock className="w-7 h-7 text-amber-500" />
+                <p>Belum ada data evaluasi Semester 1 untuk dihitung capaian penurunan RPN.</p>
+                <button
+                  type="button"
+                  onClick={() => jump({ tab: 'eval-all', evalStatus: 'PENDING' })}
+                  className="no-print px-3.5 py-1.5 rounded-xl bg-[#005A9C] text-white font-semibold cursor-pointer"
+                >
+                  Mulai Evaluasi Semester 1
+                </button>
+              </div>
+            ) : (
+              <>
+                <div className="w-full h-[255px]">
+                  <ResponsiveContainer width="100%" height={255}>
+                    <BarChart
+                      data={topRpnData}
+                      margin={{ top: 10, right: 16, left: 0, bottom: 8 }}
+                      barSize={30}
+                    >
+                      <CartesianGrid strokeDasharray="3 3" stroke="#DCEAF4" vertical={false} />
+                      <XAxis
+                        dataKey="code"
+                        tick={{ fontSize: 10.5, fill: '#003B63', fontWeight: 600 }}
+                        axisLine={{ stroke: '#C6DCEB' }}
+                        tickLine={false}
+                      />
+                      <YAxis
+                        unit="%"
+                        tick={{ fontSize: 11, fill: '#475569' }}
+                        axisLine={false}
+                        tickLine={false}
+                      />
+                      <Tooltip
+                        cursor={{ fill: 'rgba(0, 158, 73, 0.08)' }}
+                        formatter={(value: unknown) => [`${String(value ?? 0)}%`, 'Penurunan RPN']}
+                        labelFormatter={(_label: unknown, payload: readonly { payload?: { riskTitle?: string; inherent?: number; residual?: number } }[]) => {
+                          const item = payload?.[0]?.payload;
+                          if (!item) return '';
+                          return `${shortenLabel(item.riskTitle ?? '', 52)} (Skor ${item.inherent} → ${item.residual})`;
+                        }}
+                        contentStyle={{
+                          borderRadius: '12px',
+                          border: '1px solid #C6DCEB',
+                          background: 'rgba(255,255,255,0.96)',
+                          fontSize: '12px',
+                        }}
+                      />
+                      <Bar dataKey="rpnPct" radius={[8, 8, 0, 0]}>
+                        {topRpnData.map((entry) => (
+                          <Cell
+                            key={entry.uid}
+                            fill={
+                              entry.rpnPct > 0
+                                ? '#009E49'
+                                : entry.rpnPct < 0
+                                  ? '#DC2626'
+                                  : '#64748B'
+                            }
+                          />
+                        ))}
+                      </Bar>
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/70 text-[11px] text-slate-600">
+                  <span className="inline-flex items-center gap-1.5">
+                    <ArrowDownRight className="w-3.5 h-3.5 text-[#009E49]" />
+                    <span>
+                      <strong className="text-[#003B63] font-mono tabular-nums">
+                        {analytics.reducedRiskCount}
+                      </strong>{' '}
+                      risiko mengalami penurunan skor pada Semester 1
+                    </span>
+                  </span>
+                  <span className="font-mono font-bold text-[#007A3D] tabular-nums">
+                    Rata-rata RPN: {formatPercent(analytics.avgRpnAchievement, 0)}
+                  </span>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      </section>
+
+      {/* Row 4: Panel 5 (Top 5 Priority & Highest-Score Shortcut) & Panel 6 (Risk Owner Workload & Pending Evaluation) */}
+      <section className="grid grid-cols-1 xl:grid-cols-12 gap-4 print-break-avoid">
+        {/* Panel 5: Risiko Prioritas & Skor Tertinggi */}
+        <div className="xl:col-span-7 liquid-glass liquid-glass-card overflow-hidden flex flex-col">
+          <div className="bg-gradient-to-r from-[#003B63] to-[#005A9C] text-white px-4 py-2.5 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <ShieldAlert className="w-4 h-4 text-sky-200 shrink-0" />
+              <h2 className="text-xs font-bold tracking-wide uppercase">
+                Risiko Prioritas &amp; Skor Tertinggi
+              </h2>
+            </div>
+            <button
+              type="button"
+              onClick={() => jump({ tab: 'priority' })}
+              className="no-print text-[11px] font-semibold text-sky-200 hover:text-white inline-flex items-center gap-1 cursor-pointer"
+            >
+              <span>Lihat Semua Prioritas</span>
+              <ArrowRight className="w-3 h-3" />
+            </button>
+          </div>
+
+          <div className="p-4 space-y-2.5 flex-1">
+            {topPriorityRisks.length === 0 ? (
+              <div className="py-8 text-center text-xs text-slate-500">
+                Belum ada data risiko yang tercatat.
+              </div>
+            ) : (
+              topPriorityRisks.map((item, idx) => {
+                const owners = parseOwnerUnits(item.riskOwner);
+                return (
+                  <div
+                    key={item.uid}
+                    className="liquid-glass-inner p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border border-white/85 hover:bg-white/85 transition-colors"
+                  >
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <span className="inline-flex items-center justify-center w-6 h-6 rounded-lg bg-[#003B63] text-white font-mono text-[11px] font-bold shrink-0 mt-0.5 tabular-nums">
+                        {idx + 1}
+                      </span>
+                      <div className="min-w-0">
+                        <div className="text-[12.5px] font-bold text-[#003B63] leading-snug line-clamp-2">
+                          {item.risk}
+                        </div>
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10.5px]">
+                          <span className="px-2 py-0.5 rounded-full bg-[#E6F2FA] text-[#005A9C] font-semibold">
+                            {item.riskGroup}
+                          </span>
+                          {owners.map((o) => (
+                            <span
+                              key={o}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-semibold"
+                            >
+                              <Building2 className="w-2.5 h-2.5 text-slate-400" />
+                              {o}
+                            </span>
+                          ))}
+                          {item.isEvaluatedSem1 && item.residualRiskScore !== null && (
+                            <span className="font-mono font-bold text-[#007A3D] tabular-nums">
+                              Sem.1: {item.inherentRisk} → {item.residualRiskScore}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between sm:justify-end gap-2.5 shrink-0">
+                      <RiskScoreCell score={item.inherentRisk} compact />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          jump({
+                            tab: item.isPriority ? 'priority' : 'all-risk',
+                            highlightUid: item.uid,
+                          })
+                        }
+                        className="no-print inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white hover:bg-[#005A9C] text-[#005A9C] hover:text-white border border-[#C6DCEB] text-[11px] font-bold transition-colors whitespace-nowrap cursor-pointer"
+                      >
+                        <span>Lihat Detail</span>
+                        <ArrowRight className="w-3 h-3" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+
+        {/* Panel 6: Distribusi Risk Owner & Status Evaluasi Semester 1 */}
+        <div className="xl:col-span-5 liquid-glass liquid-glass-card overflow-hidden flex flex-col">
+          <div className="bg-gradient-to-r from-[#003B63] to-[#005A9C] text-white px-4 py-2.5 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Users className="w-4 h-4 text-sky-200 shrink-0" />
+              <h2 className="text-xs font-bold tracking-wide uppercase">
+                Distribusi Risk Owner &amp; Status Evaluasi
+              </h2>
+            </div>
+            <span className="font-mono text-[11px] text-sky-200 tabular-nums">
+              {ownerDistribution.length} Unit
+            </span>
+          </div>
+
+          <div className="p-4 flex-1 flex flex-col justify-between gap-4">
+            {/* Risk Owner Workload Bars */}
+            <div className="space-y-2.5">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                Beban Tanggung Jawab Unit Penanggung Jawab
+              </div>
+              {ownerDistribution.length === 0 ? (
+                <div className="text-xs text-slate-500 py-3">Belum ada Risk Owner tercatat.</div>
+              ) : (
+                ownerDistribution.map((item) => (
+                  <div key={item.owner} className="space-y-1">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-bold text-[#003B63] truncate">{item.owner}</span>
+                      <span className="font-mono text-[11px] text-slate-600 tabular-nums shrink-0">
+                        <strong className="text-[#003B63]">{item.total}</strong> risiko
+                        {item.high > 0 && (
+                          <span className="text-[#DC2626] font-bold"> · {item.high} High</span>
+                        )}
+                      </span>
+                    </div>
+                    <div className="h-2.5 w-full rounded-full bg-slate-200/80 overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-gradient-to-r from-[#005A9C] to-[#009E49] transition-all duration-700"
+                        style={{ width: `${Math.round((item.total / maxOwnerCount) * 100)}%` }}
+                      />
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            {/* Semester 1 Evaluation Summary + Pending Shortcut */}
+            <div className="liquid-glass-inner p-3.5 space-y-3 border border-white/90">
+              <div className="grid grid-cols-2 gap-2.5">
+                <div className="p-2.5 rounded-xl bg-white/85 border border-emerald-200/80">
+                  <div className="flex items-center gap-1.5 text-[10.5px] font-semibold text-slate-500">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-[#009E49]" />
+                    <span>Prioritas Dievaluasi</span>
+                  </div>
+                  <div className="mt-1 font-mono text-base font-extrabold text-[#007A3D] tabular-nums">
+                    {analytics.evaluatedPriorityCount} / {analytics.priorityRisks}{' '}
+                    <span className="text-xs font-bold text-slate-500">({priorityEvalPct}%)</span>
+                  </div>
+                </div>
+
+                <div className="p-2.5 rounded-xl bg-white/85 border border-amber-200/80">
+                  <div className="flex items-center gap-1.5 text-[10.5px] font-semibold text-slate-500">
+                    <Clock className="w-3.5 h-3.5 text-[#D97706]" />
+                    <span>Belum Dievaluasi</span>
+                  </div>
+                  <div className="mt-1 font-mono text-base font-extrabold text-[#B45309] tabular-nums">
+                    {analytics.pendingEvalCount}{' '}
+                    <span className="text-xs font-sans font-semibold text-slate-500">risiko</span>
+                  </div>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => jump({ tab: 'eval-all', evalStatus: 'PENDING' })}
+                className="no-print w-full inline-flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-[#003B63] to-[#005A9C] hover:opacity-95 text-white text-xs font-bold shadow-sm transition-all cursor-pointer"
+              >
+                <span>
+                  Lihat Belum Dievaluasi
+                  {analytics.pendingEvalCount > 0 ? ` · ${analytics.pendingEvalCount}` : ''}
+                </span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  );
+}

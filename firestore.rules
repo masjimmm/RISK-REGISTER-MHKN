@@ -1,0 +1,205 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 1: Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Global Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email is string
+        && request.auth.token.email.size() >= 5
+        && request.auth.token.email.size() <= 160;
+    }
+
+    function emailKey(email) {
+      return email.lower().replace('[^a-z0-9]', '_');
+    }
+
+    function isBootstrapAdmin() {
+      return isVerifiedUser() && request.auth.token.email.lower() == 'jimmyjuan0305@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin() || (
+        isVerifiedUser()
+        && exists(/databases/$(database)/documents/admin_emails/$(emailKey(request.auth.token.email)))
+      );
+    }
+
+    // Validation Blueprint: AdminEmail
+    function isValidAdminEmail(data, adminId) {
+      return data.keys().hasAll(['email', 'role', 'addedByUid', 'addedByEmail', 'createdAt'])
+        && data.keys().hasOnly(['email', 'role', 'addedByUid', 'addedByEmail', 'createdAt'])
+        && data.email is string
+        && data.email.size() >= 5
+        && data.email.size() <= 160
+        && data.email == data.email.lower()
+        && emailKey(data.email) == adminId
+        && data.role == 'admin'
+        && data.addedByUid is string
+        && isValidId(data.addedByUid)
+        && data.addedByUid == request.auth.uid
+        && data.addedByEmail is string
+        && data.addedByEmail.size() >= 5
+        && data.addedByEmail.size() <= 160
+        && data.addedByEmail == request.auth.token.email.lower()
+        && data.createdAt == request.time;
+    }
+
+    // Validation Blueprint: HseConfig
+    function isValidHseConfig(data) {
+      return data.keys().hasAll([
+          'namaInstansi', 'unit', 'unitFullName', 'tahun', 'docNo', 'revNo', 'effDate',
+          'ttdMode', 'ttd1Role', 'ttd1Name', 'ttd1Title',
+          'ttd2Role', 'ttd2Name', 'ttd2Title',
+          'isPublished', 'updatedAt', 'updatedByUid'
+        ])
+        && data.keys().hasOnly([
+          'namaInstansi', 'unit', 'unitFullName', 'tahun', 'docNo', 'revNo', 'effDate',
+          'ttdMode', 'ttd1Role', 'ttd1Name', 'ttd1Title',
+          'ttd2Role', 'ttd2Name', 'ttd2Title',
+          'isPublished', 'updatedAt', 'updatedByUid'
+        ])
+        && data.namaInstansi is string && data.namaInstansi.size() >= 1 && data.namaInstansi.size() <= 160
+        && data.unit is string && data.unit.size() <= 60
+        && data.unitFullName is string && data.unitFullName.size() <= 160
+        && data.tahun is string && data.tahun.size() <= 16
+        && data.docNo is string && data.docNo.size() <= 80
+        && data.revNo is string && data.revNo.size() <= 40
+        && data.effDate is string && data.effDate.size() <= 40
+        && data.ttdMode is string && data.ttdMode in ['1', '2']
+        && data.ttd1Role is string && data.ttd1Role.size() <= 60
+        && data.ttd1Name is string && data.ttd1Name.size() <= 120
+        && data.ttd1Title is string && data.ttd1Title.size() <= 120
+        && data.ttd2Role is string && data.ttd2Role.size() <= 60
+        && data.ttd2Name is string && data.ttd2Name.size() <= 120
+        && data.ttd2Title is string && data.ttd2Title.size() <= 120
+        && data.isPublished == true
+        && data.updatedAt == request.time
+        && data.updatedByUid is string && isValidId(data.updatedByUid) && data.updatedByUid == request.auth.uid;
+    }
+
+    // Validation Blueprint: HseRisk
+    function isValidHseRisk(data, riskId) {
+      return data.keys().hasAll([
+          'uid', 'order', 'riskCategory', 'riskGroup', 'risk', 'penyebab',
+          'impactDescription', 'severity', 'likelihood', 'mitigationPlan',
+          'riskOwner', 'dueDate', 'isPriority', 'measurement',
+          'implementationSem1', 'evalSeveritySem1', 'evalLikelihoodSem1',
+          'isPublished', 'updatedAt', 'updatedByUid'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'order', 'riskCategory', 'riskGroup', 'risk', 'penyebab',
+          'impactDescription', 'severity', 'likelihood', 'mitigationPlan',
+          'riskOwner', 'dueDate', 'isPriority', 'measurement',
+          'implementationSem1', 'evalSeveritySem1', 'evalLikelihoodSem1',
+          'isPublished', 'updatedAt', 'updatedByUid'
+        ])
+        && data.uid is string && isValidId(data.uid) && data.uid == riskId
+        && data.order is number && data.order >= 0 && data.order <= 10000
+        && data.riskCategory is string && data.riskCategory in [
+          'Operational', 'Clinical/Patient Safety', 'Strategic', 'Financial',
+          'Human Capital', 'Legal/Regulatory', 'Technology', 'Hazard'
+        ]
+        && data.riskGroup is string && data.riskGroup in [
+          'Keselamatan', 'Keselamatan Kebakaran', 'Pengelolaan Kedaruratan dan Bencana',
+          'Keamanan', 'Renovasi Konstruksi', 'Bahan dan Limbah Berbahaya',
+          'Utilitas', 'Peralatan Medis'
+        ]
+        && data.risk is string && data.risk.size() <= 600
+        && data.penyebab is string && data.penyebab.size() <= 800
+        && data.impactDescription is string && data.impactDescription.size() <= 1200
+        && data.severity is number && data.severity >= 1 && data.severity <= 5
+        && data.likelihood is number && data.likelihood >= 1 && data.likelihood <= 5
+        && data.mitigationPlan is string && data.mitigationPlan.size() <= 1600
+        && data.riskOwner is string && data.riskOwner.size() <= 300
+        && data.dueDate is string && data.dueDate.size() <= 40
+        && data.isPriority is bool
+        && data.measurement is string && data.measurement.size() <= 1200
+        && data.implementationSem1 is string && data.implementationSem1.size() <= 40
+        && data.evalSeveritySem1 is number && data.evalSeveritySem1 >= 0 && data.evalSeveritySem1 <= 5
+        && data.evalLikelihoodSem1 is number && data.evalLikelihoodSem1 >= 0 && data.evalLikelihoodSem1 <= 5
+        && data.isPublished == true
+        && data.updatedAt == request.time
+        && data.updatedByUid is string && isValidId(data.updatedByUid) && data.updatedByUid == request.auth.uid;
+    }
+
+    // Collection 1: Authorized Admin Emails (PII isolated)
+    match /admin_emails/{adminId} {
+      allow get: if isValidId(adminId) && (
+        (isVerifiedUser() && adminId == emailKey(request.auth.token.email))
+        || isAdmin()
+      );
+      allow list: if isAdmin() && existing().role == 'admin';
+      allow create: if isValidId(adminId)
+        && isValidAdminEmail(incoming(), adminId)
+        && isAdmin();
+      allow update: if false;
+      allow delete: if isValidId(adminId)
+        && isAdmin()
+        && adminId != emailKey('jimmyjuan0305@gmail.com');
+    }
+
+    // Collection 2: Shared Hospital Risk Register Config (Public View-Only, Admin Write)
+    match /hse_config/{configId} {
+      allow get: if isValidId(configId) && configId == 'main';
+      allow list: if false;
+      allow create: if isValidId(configId)
+        && configId == 'main'
+        && isValidHseConfig(incoming())
+        && isAdmin();
+      allow update: if isValidId(configId)
+        && configId == 'main'
+        && isValidHseConfig(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'namaInstansi', 'unit', 'unitFullName', 'tahun', 'docNo', 'revNo', 'effDate',
+          'ttdMode', 'ttd1Role', 'ttd1Name', 'ttd1Title',
+          'ttd2Role', 'ttd2Name', 'ttd2Title',
+          'isPublished', 'updatedAt', 'updatedByUid'
+        ])
+        && isAdmin();
+      allow delete: if false;
+    }
+
+    // Collection 3: Published Hospital Risk Register Rows (Public View-Only, Admin Write)
+    match /hse_risks/{riskId} {
+      allow get: if isValidId(riskId);
+      allow list: if existing().isPublished == true;
+      allow create: if isValidId(riskId)
+        && isValidHseRisk(incoming(), riskId)
+        && isAdmin();
+      allow update: if isValidId(riskId)
+        && isValidHseRisk(incoming(), riskId)
+        && incoming().uid == existing().uid
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'order', 'riskCategory', 'riskGroup', 'risk', 'penyebab',
+          'impactDescription', 'severity', 'likelihood', 'mitigationPlan',
+          'riskOwner', 'dueDate', 'isPriority', 'measurement',
+          'implementationSem1', 'evalSeveritySem1', 'evalLikelihoodSem1',
+          'isPublished', 'updatedAt', 'updatedByUid'
+        ])
+        && isAdmin();
+      allow delete: if isValidId(riskId) && isAdmin();
+    }
+  }
+}

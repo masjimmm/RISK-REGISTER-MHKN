@@ -1,0 +1,6 @@
+{
+  "name": "IBPR & Dashboard Program K3",
+  "description": "Aplikasi Manajemen Risiko K3: Identifikasi Bahaya, Penilaian dan Pengendalian Risiko (IBPR), Program Pengendalian K3, Matriks Risiko 5x4, dan Dashboard Analitik Otomatis.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

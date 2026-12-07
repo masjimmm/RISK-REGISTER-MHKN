@@ -1,0 +1,187 @@
+{
+  "entities": {
+    "AdminEmail": {
+      "title": "AdminEmail",
+      "description": "Authorized administrator email record for Mayapada Hospital Kuningan Risk Register HSE.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 5,
+          "maxLength": 160,
+          "description": "Lowercase authorized Google email address."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin"],
+          "description": "Fixed RBAC role identifier."
+        },
+        "addedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the verified admin who added this record."
+        },
+        "addedByEmail": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 160,
+          "description": "Email of the verified admin who added this record."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the admin email was authorized."
+        }
+      },
+      "required": ["email", "role", "addedByUid", "addedByEmail", "createdAt"]
+    },
+    "HseConfig": {
+      "title": "HseConfig",
+      "description": "Shared Risk Register HSE document metadata and dynamic 1 or 2 TTD signature configuration.",
+      "type": "object",
+      "properties": {
+        "namaInstansi": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "unit": { "type": "string", "maxLength": 60 },
+        "unitFullName": { "type": "string", "maxLength": 160 },
+        "tahun": { "type": "string", "maxLength": 16 },
+        "docNo": { "type": "string", "maxLength": 80 },
+        "revNo": { "type": "string", "maxLength": 40 },
+        "effDate": { "type": "string", "maxLength": 40 },
+        "ttdMode": { "type": "string", "enum": ["1", "2"] },
+        "ttd1Role": { "type": "string", "maxLength": 60 },
+        "ttd1Name": { "type": "string", "maxLength": 120 },
+        "ttd1Title": { "type": "string", "maxLength": 120 },
+        "ttd2Role": { "type": "string", "maxLength": 60 },
+        "ttd2Name": { "type": "string", "maxLength": 120 },
+        "ttd2Title": { "type": "string", "maxLength": 120 },
+        "isPublished": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        }
+      },
+      "required": [
+        "namaInstansi",
+        "unit",
+        "unitFullName",
+        "tahun",
+        "docNo",
+        "revNo",
+        "effDate",
+        "ttdMode",
+        "ttd1Role",
+        "ttd1Name",
+        "ttd1Title",
+        "ttd2Role",
+        "ttd2Name",
+        "ttd2Title",
+        "isPublished",
+        "updatedAt",
+        "updatedByUid"
+      ]
+    },
+    "HseRisk": {
+      "title": "HseRisk",
+      "description": "Hospital Risk Register item covering All Risk, Priority KPI, and Semester 1 Evaluation.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "order": { "type": "number" },
+        "riskCategory": {
+          "type": "string",
+          "enum": [
+            "Operational",
+            "Clinical/Patient Safety",
+            "Strategic",
+            "Financial",
+            "Human Capital",
+            "Legal/Regulatory",
+            "Technology",
+            "Hazard"
+          ]
+        },
+        "riskGroup": {
+          "type": "string",
+          "enum": [
+            "Keselamatan",
+            "Keselamatan Kebakaran",
+            "Pengelolaan Kedaruratan dan Bencana",
+            "Keamanan",
+            "Renovasi Konstruksi",
+            "Bahan dan Limbah Berbahaya",
+            "Utilitas",
+            "Peralatan Medis"
+          ]
+        },
+        "risk": { "type": "string", "maxLength": 600 },
+        "penyebab": { "type": "string", "maxLength": 800 },
+        "impactDescription": { "type": "string", "maxLength": 1200 },
+        "severity": { "type": "number" },
+        "likelihood": { "type": "number" },
+        "mitigationPlan": { "type": "string", "maxLength": 1600 },
+        "riskOwner": { "type": "string", "maxLength": 300 },
+        "dueDate": { "type": "string", "maxLength": 40 },
+        "isPriority": { "type": "boolean" },
+        "measurement": { "type": "string", "maxLength": 1200 },
+        "implementationSem1": { "type": "string", "maxLength": 40 },
+        "evalSeveritySem1": { "type": "number" },
+        "evalLikelihoodSem1": { "type": "number" },
+        "isPublished": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        }
+      },
+      "required": [
+        "uid",
+        "order",
+        "riskCategory",
+        "riskGroup",
+        "risk",
+        "penyebab",
+        "impactDescription",
+        "severity",
+        "likelihood",
+        "mitigationPlan",
+        "riskOwner",
+        "dueDate",
+        "isPriority",
+        "measurement",
+        "implementationSem1",
+        "evalSeveritySem1",
+        "evalLikelihoodSem1",
+        "isPublished",
+        "updatedAt",
+        "updatedByUid"
+      ]
+    }
+  },
+  "firestore": {
+    "/admin_emails/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminEmail" },
+      "description": "Authorized admin email whitelist (PII isolated: readable/writable only by verified admins; self-lookup allowed for own emailKey)."
+    },
+    "/hse_config/{configId}": {
+      "schema": { "$ref": "#/entities/HseConfig" },
+      "description": "Shared Risk Register HSE metadata and 1/2 TTD settings (public read-only, verified admin write)."
+    },
+    "/hse_risks/{riskId}": {
+      "schema": { "$ref": "#/entities/HseRisk" },
+      "description": "Published Hospital Risk Register items for All Risk, Priority, and Sem.1 Evaluation (public read-only, verified admin write)."
+    }
+  }
+}

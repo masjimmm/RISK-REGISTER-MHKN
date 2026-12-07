@@ -1,0 +1,740 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  ArrowDownRight,
+  ArrowUpRight,
+  Columns3,
+  Lock,
+  Minus,
+  RotateCcw,
+  Search,
+  X,
+} from 'lucide-react';
+import {
+  ComputedHospitalRisk,
+  DocumentMetadata,
+  EvalRatingScale,
+  RiskCategory,
+  RiskGroup,
+  RiskLevel,
+} from '../types/riskRegister';
+import {
+  RISK_CATEGORIES,
+  RISK_GROUPS,
+  formatPercent,
+  groupComputedRisks,
+} from '../lib/riskEngine';
+import { RiskScoreCell, SheetDocumentHeader } from './RiskBadgeHeader';
+import { ColumnFilterInput } from './ColumnFilterInput';
+import { RiskLevelFilterPills } from './RiskLevelFilterPills';
+
+interface EvalSem1AllViewProps {
+  metadata: DocumentMetadata;
+  risks: ComputedHospitalRisk[];
+  isAdmin: boolean;
+  presetStatus?: 'ALL' | 'EVALUATED' | 'PENDING';
+  presetNonce?: number;
+  onUpdateEval: (
+    uid: string,
+    patch: {
+      implementationSem1?: string;
+      evalSeveritySem1?: EvalRatingScale;
+      evalLikelihoodSem1?: EvalRatingScale;
+    }
+  ) => void;
+  onRequireAdmin: () => void;
+  printOnlyMode?: boolean;
+}
+
+interface EvalAllColFilters {
+  no: string;
+  riskCategory: string;
+  risk: string;
+  penyebab: string;
+  impactDescription: string;
+  implementationSem1: string;
+  evalSeveritySem1: string;
+  evalLikelihoodSem1: string;
+  residualRiskScore: string;
+  achievementRpnSem1: string;
+}
+
+const EMPTY_EVAL_ALL_FILTERS: EvalAllColFilters = {
+  no: '',
+  riskCategory: '',
+  risk: '',
+  penyebab: '',
+  impactDescription: '',
+  implementationSem1: '',
+  evalSeveritySem1: '',
+  evalLikelihoodSem1: '',
+  residualRiskScore: '',
+  achievementRpnSem1: '',
+};
+
+function matchesText(source: string | number, query: string): boolean {
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  return String(source).toLowerCase().includes(q);
+}
+
+function ImplementationBadge({ value }: { value: string }) {
+  const clean = value.trim();
+  if (!clean) {
+    return (
+      <span className="inline-flex items-center justify-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold bg-amber-200/75 text-amber-950 border border-amber-300/80 whitespace-nowrap">
+        Belum
+      </span>
+    );
+  }
+  const numeric = Number.parseFloat(clean.replace(/[^\d.]/g, ''));
+  const badgeClass =
+    Number.isFinite(numeric) && numeric >= 90
+      ? 'bg-[#DCFCE7] text-[#15803D] border-[#86EFAC]'
+      : Number.isFinite(numeric) && numeric >= 50
+        ? 'bg-[#E0F2FE] text-[#0369A1] border-[#7DD3FC]'
+        : 'bg-[#FEF3C7] text-[#B45309] border-[#FCD34D]';
+
+  return (
+    <span
+      className={`inline-flex items-center justify-center rounded-full border px-2.5 py-1 font-mono text-xs font-bold tabular-nums whitespace-nowrap ${badgeClass}`}
+    >
+      {clean}
+    </span>
+  );
+}
+
+export function EvalSem1AllView({
+  metadata,
+  risks,
+  isAdmin,
+  presetStatus,
+  presetNonce,
+  onUpdateEval,
+  onRequireAdmin,
+  printOnlyMode = false,
+}: EvalSem1AllViewProps) {
+  const [searchText, setSearchText] = useState('');
+  const [filterCategory, setFilterCategory] = useState<RiskCategory | 'ALL'>('ALL');
+  const [filterGroup, setFilterGroup] = useState<RiskGroup | 'ALL'>('ALL');
+  const [filterLevel, setFilterLevel] = useState<RiskLevel | 'ALL'>('ALL');
+  const [filterStatus, setFilterStatus] = useState<'ALL' | 'EVALUATED' | 'PENDING'>('ALL');
+  const [colFilters, setColFilters] = useState<EvalAllColFilters>(EMPTY_EVAL_ALL_FILTERS);
+  const [showAllColsMobile, setShowAllColsMobile] = useState(false);
+
+  useEffect(() => {
+    if (!presetNonce) return;
+    if (presetStatus) {
+      setFilterStatus(presetStatus);
+      setFilterCategory('ALL');
+      setFilterGroup('ALL');
+      setFilterLevel('ALL');
+      setSearchText('');
+      setColFilters(EMPTY_EVAL_ALL_FILTERS);
+    }
+  }, [presetStatus, presetNonce]);
+
+  const setColFilter = (key: keyof EvalAllColFilters, value: string) => {
+    setColFilters((prev) => ({ ...prev, [key]: value }));
+  };
+
+  const activeColFilterCount = useMemo(
+    () => Object.values(colFilters).filter((v) => v.trim().length > 0).length,
+    [colFilters]
+  );
+
+  const levelCounts = useMemo(() => {
+    let high = 0;
+    let medium = 0;
+    let low = 0;
+    risks.forEach((r) => {
+      const lvl = r.residualLevel ?? r.inherentLevel;
+      if (lvl === 'High') high += 1;
+      else if (lvl === 'Medium') medium += 1;
+      else low += 1;
+    });
+    return { all: risks.length, high, medium, low };
+  }, [risks]);
+
+  const filtered = useMemo(() => {
+    if (printOnlyMode) return risks;
+    const q = searchText.trim().toLowerCase();
+    return risks.filter((r) => {
+      if (filterCategory !== 'ALL' && r.riskCategory !== filterCategory) return false;
+      if (filterGroup !== 'ALL' && r.riskGroup !== filterGroup) return false;
+      const effectiveLevel = r.residualLevel ?? r.inherentLevel;
+      if (filterLevel !== 'ALL' && effectiveLevel !== filterLevel) return false;
+      if (filterStatus === 'EVALUATED' && !r.isEvaluatedSem1) return false;
+      if (filterStatus === 'PENDING' && r.isEvaluatedSem1) return false;
+      if (q) {
+        const hitGlobal =
+          r.risk.toLowerCase().includes(q) ||
+          r.penyebab.toLowerCase().includes(q) ||
+          r.riskGroup.toLowerCase().includes(q) ||
+          r.riskCategory.toLowerCase().includes(q);
+        if (!hitGlobal) return false;
+      }
+
+      if (!matchesText(r.groupNo, colFilters.no)) return false;
+      if (!matchesText(r.riskCategory, colFilters.riskCategory)) return false;
+      if (!matchesText(r.risk, colFilters.risk)) return false;
+      if (!matchesText(r.penyebab, colFilters.penyebab)) return false;
+      if (!matchesText(r.impactDescription, colFilters.impactDescription)) return false;
+      if (!matchesText(r.implementationSem1 || 'Belum', colFilters.implementationSem1)) {
+        return false;
+      }
+      if (
+        !matchesText(
+          r.evalSeveritySem1 ? String(r.evalSeveritySem1) : 'Belum',
+          colFilters.evalSeveritySem1
+        )
+      ) {
+        return false;
+      }
+      if (
+        !matchesText(
+          r.evalLikelihoodSem1 ? String(r.evalLikelihoodSem1) : 'Belum',
+          colFilters.evalLikelihoodSem1
+        )
+      ) {
+        return false;
+      }
+      if (
+        !matchesText(
+          r.residualRiskScore !== null
+            ? `${r.residualRiskScore} ${r.residualLevel ?? ''}`
+            : 'Belum',
+          colFilters.residualRiskScore
+        )
+      ) {
+        return false;
+      }
+      const achLabel =
+        r.achievementRpnSem1 !== null
+          ? `${formatPercent(r.achievementRpnSem1, 0)} ${r.statusPerubahan}`
+          : 'Belum Dievaluasi';
+      if (!matchesText(achLabel, colFilters.achievementRpnSem1)) return false;
+
+      return true;
+    });
+  }, [
+    risks,
+    searchText,
+    filterCategory,
+    filterGroup,
+    filterLevel,
+    filterStatus,
+    colFilters,
+    printOnlyMode,
+  ]);
+
+  const grouped = useMemo(() => groupComputedRisks(filtered), [filtered]);
+
+  const hasFilters =
+    searchText.trim().length > 0 ||
+    filterCategory !== 'ALL' ||
+    filterGroup !== 'ALL' ||
+    filterLevel !== 'ALL' ||
+    filterStatus !== 'ALL' ||
+    activeColFilterCount > 0;
+
+  const lgCol = printOnlyMode || showAllColsMobile ? '' : 'hidden lg:table-cell print:table-cell';
+  const xlCol = printOnlyMode || showAllColsMobile ? '' : 'hidden xl:table-cell print:table-cell';
+
+  return (
+    <div className="space-y-4 animate-ios-in">
+      <SheetDocumentHeader
+        title={`EVALUASI SEMESTER 1 RISK ALL TAHUN ${metadata.tahun}`}
+        metadata={metadata}
+      />
+
+      {!printOnlyMode && (
+        <div className="no-print liquid-glass p-3.5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[240px]">
+              <div className="relative flex-1 min-w-[190px] max-w-xs">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={searchText}
+                  onChange={(e) => setSearchText(e.target.value)}
+                  placeholder="Cari risiko, penyebab, atau grup..."
+                  className="w-full pl-8 pr-8 py-2 text-xs rounded-xl border border-[#C6DCEB] bg-white/90 focus:bg-white focus:outline-none focus:border-[#005A9C]"
+                />
+                {searchText && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchText('')}
+                    aria-label="Hapus pencarian"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+
+              <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-500">
+                <span>Category:</span>
+                <select
+                  value={filterCategory}
+                  onChange={(e) => setFilterCategory(e.target.value as RiskCategory | 'ALL')}
+                  aria-label="Filter Risk Category"
+                  className="px-2.5 py-2 text-xs font-semibold rounded-xl border border-[#C6DCEB] bg-white/90 text-slate-700 focus:outline-none focus:border-[#005A9C]"
+                >
+                  <option value="ALL">Semua</option>
+                  {RISK_CATEGORIES.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-500">
+                <span>Group:</span>
+                <select
+                  value={filterGroup}
+                  onChange={(e) => setFilterGroup(e.target.value as RiskGroup | 'ALL')}
+                  aria-label="Filter Risk Group"
+                  className="px-2.5 py-2 text-xs font-semibold rounded-xl border border-[#C6DCEB] bg-white/90 text-slate-700 focus:outline-none focus:border-[#005A9C]"
+                >
+                  <option value="ALL">Semua</option>
+                  {RISK_GROUPS.map((g) => (
+                    <option key={g} value={g}>
+                      {g}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <div className="inline-flex items-center p-1 rounded-xl bg-white/80 border border-[#C6DCEB]">
+                {(
+                  [
+                    { id: 'ALL', label: 'Semua' },
+                    { id: 'EVALUATED', label: 'Dievaluasi' },
+                    { id: 'PENDING', label: 'Belum Dievaluasi' },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setFilterStatus(tab.id)}
+                    className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all whitespace-nowrap cursor-pointer ${
+                      filterStatus === tab.id
+                        ? 'bg-[#003B63] text-white'
+                        : 'text-slate-600 hover:text-[#003B63]'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+
+              {hasFilters && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchText('');
+                    setFilterCategory('ALL');
+                    setFilterGroup('ALL');
+                    setFilterLevel('ALL');
+                    setFilterStatus('ALL');
+                    setColFilters(EMPTY_EVAL_ALL_FILTERS);
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-white/80 hover:bg-white border border-[#C6DCEB] text-xs font-semibold text-[#005A9C] hover:text-[#003B63] cursor-pointer whitespace-nowrap"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  <span>
+                    Reset{activeColFilterCount > 0 ? ` · ${activeColFilterCount} Kolom` : ''}
+                  </span>
+                </button>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5 text-[11px] text-slate-600 shrink-0">
+              <button
+                type="button"
+                onClick={() => setShowAllColsMobile((v) => !v)}
+                className="xl:hidden inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/85 hover:bg-white border border-[#C6DCEB] text-xs font-semibold text-[#003B63] whitespace-nowrap cursor-pointer"
+              >
+                <Columns3 className="w-3.5 h-3.5 text-[#005A9C]" />
+                <span>{showAllColsMobile ? 'Mode Ringkas' : 'Semua Kolom'}</span>
+              </button>
+
+              {!isAdmin && (
+                <button
+                  type="button"
+                  onClick={onRequireAdmin}
+                  className="inline-flex items-center gap-1 text-slate-500 hover:text-[#003B63] cursor-pointer"
+                >
+                  <Lock className="w-3 h-3" />
+                  <span>Mode Lihat Saja</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2 border-t border-white/75">
+            <RiskLevelFilterPills
+              value={filterLevel}
+              onChange={setFilterLevel}
+              counts={levelCounts}
+            />
+            <span className="inline-flex items-center gap-1.5 text-[11px] text-slate-600">
+              <span className="w-3 h-3 rounded bg-amber-100 border border-amber-300 inline-block" />
+              <span className="hidden sm:inline">
+                Baris kuning menandakan belum dievaluasi Semester 1
+              </span>
+              <span className="sm:hidden">Belum dievaluasi</span>
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* Sheet 5 Table: 2-Tier Sticky Header + Independent Column Filters + Responsive Breakpoints + Sticky Left Columns */}
+      <div className="liquid-glass overflow-hidden">
+        <div className={`${printOnlyMode ? '' : 'max-h-[72vh] overflow-auto ehs-scroll'}`}>
+          <table className="w-full border-collapse">
+            <thead className="sticky top-0 z-20">
+              <tr className="bg-[#003B63] text-white text-[11px] tracking-wide">
+                <th
+                  rowSpan={2}
+                  className="px-2.5 py-2.5 text-center align-middle font-bold border border-[#002D4C] w-[56px] min-w-[56px] max-w-[56px] sticky left-0 z-30 bg-[#003B63] sticky-col-print-reset"
+                >
+                  Nomor
+                </th>
+                <th
+                  rowSpan={2}
+                  className="px-3 py-2.5 text-center align-middle font-bold border border-[#002D4C] w-[135px] min-w-[135px] max-w-[135px] sticky left-[56px] z-30 bg-[#003B63] sticky-col-divider sticky-col-print-reset"
+                >
+                  RISK CATEGORY
+                </th>
+                <th
+                  rowSpan={2}
+                  className="px-3 py-2.5 text-center align-middle font-bold border border-[#002D4C] min-w-[200px] max-w-[240px]"
+                >
+                  RISK
+                </th>
+                <th
+                  rowSpan={2}
+                  className={`${lgCol} px-3 py-2.5 text-center align-middle font-bold border border-[#002D4C] min-w-[200px] max-w-[240px]`}
+                >
+                  PENYEBAB
+                </th>
+                <th
+                  rowSpan={2}
+                  className={`${xlCol} px-3 py-2.5 text-center align-middle font-bold border border-[#002D4C] min-w-[240px] max-w-[300px]`}
+                >
+                  IMPACT DESCRIPTION
+                </th>
+                <th
+                  rowSpan={2}
+                  className="px-3 py-2.5 text-center align-middle font-bold border border-[#002D4C] bg-[#005A9C] w-[135px] min-w-[135px] max-w-[135px]"
+                >
+                  IMPLEMENTATION OF MITIGATION SEMESTER 1
+                </th>
+                <th
+                  colSpan={3}
+                  className="px-3 py-2 text-center align-middle font-bold border border-[#002D4C] bg-[#007A3D]"
+                >
+                  FIRST SEMESTER I RESIDUAL RISK
+                </th>
+                <th
+                  rowSpan={2}
+                  className="px-3 py-2.5 text-center align-middle font-bold border border-[#002D4C] bg-[#005A9C] w-[135px] min-w-[135px] max-w-[135px]"
+                >
+                  ACHIEVEMENTS OF RPN SEMESTER 1
+                </th>
+              </tr>
+              <tr className="bg-[#009E49] text-white text-[10.5px] tracking-wide">
+                <th className="px-2 py-2 text-center align-middle font-bold border border-[#007A3D] w-[90px] min-w-[90px] max-w-[90px] whitespace-nowrap">
+                  SEVERITY
+                </th>
+                <th className="px-2 py-2 text-center align-middle font-bold border border-[#007A3D] w-[90px] min-w-[90px] max-w-[90px] whitespace-nowrap">
+                  LIKELIHOOD
+                </th>
+                <th className="px-2 py-2 text-center align-middle font-bold border border-[#007A3D] w-[100px] min-w-[100px] max-w-[100px] whitespace-nowrap">
+                  RISK SCORE
+                </th>
+              </tr>
+
+              {/* Independent Per-Column Header Text Filter Row */}
+              {!printOnlyMode && (
+                <tr className="no-print bg-[#EBF4FA] text-slate-700">
+                  <th className="p-1.5 border border-[#C6DCEB] w-[56px] min-w-[56px] max-w-[56px] sticky left-0 z-30 bg-[#EBF4FA] sticky-col-print-reset">
+                    <ColumnFilterInput
+                      value={colFilters.no}
+                      onChange={(v) => setColFilter('no', v)}
+                      placeholder="No"
+                      ariaLabel="Filter kolom Nomor Evaluasi All Risk"
+                      align="center"
+                    />
+                  </th>
+                  <th className="p-1.5 border border-[#C6DCEB] w-[135px] min-w-[135px] max-w-[135px] sticky left-[56px] z-30 bg-[#EBF4FA] sticky-col-divider sticky-col-print-reset">
+                    <ColumnFilterInput
+                      value={colFilters.riskCategory}
+                      onChange={(v) => setColFilter('riskCategory', v)}
+                      placeholder="Kategori..."
+                      ariaLabel="Filter kolom Risk Category Evaluasi All Risk"
+                    />
+                  </th>
+                  <th className="p-1.5 border border-[#C6DCEB]">
+                    <ColumnFilterInput
+                      value={colFilters.risk}
+                      onChange={(v) => setColFilter('risk', v)}
+                      placeholder="Cari risiko..."
+                      ariaLabel="Filter kolom Risk Evaluasi All Risk"
+                    />
+                  </th>
+                  <th className={`${lgCol} p-1.5 border border-[#C6DCEB]`}>
+                    <ColumnFilterInput
+                      value={colFilters.penyebab}
+                      onChange={(v) => setColFilter('penyebab', v)}
+                      placeholder="Penyebab..."
+                      ariaLabel="Filter kolom Penyebab Evaluasi All Risk"
+                    />
+                  </th>
+                  <th className={`${xlCol} p-1.5 border border-[#C6DCEB]`}>
+                    <ColumnFilterInput
+                      value={colFilters.impactDescription}
+                      onChange={(v) => setColFilter('impactDescription', v)}
+                      placeholder="Dampak..."
+                      ariaLabel="Filter kolom Impact Description Evaluasi All Risk"
+                    />
+                  </th>
+                  <th className="p-1.5 border border-[#C6DCEB]">
+                    <ColumnFilterInput
+                      value={colFilters.implementationSem1}
+                      onChange={(v) => setColFilter('implementationSem1', v)}
+                      placeholder="100%/Belum"
+                      ariaLabel="Filter kolom Implementasi Semester 1"
+                      align="center"
+                    />
+                  </th>
+                  <th className="p-1.5 border border-[#C6DCEB]">
+                    <ColumnFilterInput
+                      value={colFilters.evalSeveritySem1}
+                      onChange={(v) => setColFilter('evalSeveritySem1', v)}
+                      placeholder="1-5"
+                      ariaLabel="Filter kolom Residual Severity Evaluasi All Risk"
+                      align="center"
+                    />
+                  </th>
+                  <th className="p-1.5 border border-[#C6DCEB]">
+                    <ColumnFilterInput
+                      value={colFilters.evalLikelihoodSem1}
+                      onChange={(v) => setColFilter('evalLikelihoodSem1', v)}
+                      placeholder="1-5"
+                      ariaLabel="Filter kolom Residual Likelihood Evaluasi All Risk"
+                      align="center"
+                    />
+                  </th>
+                  <th className="p-1.5 border border-[#C6DCEB]">
+                    <ColumnFilterInput
+                      value={colFilters.residualRiskScore}
+                      onChange={(v) => setColFilter('residualRiskScore', v)}
+                      placeholder="Skor"
+                      ariaLabel="Filter kolom Residual Risk Score Evaluasi All Risk"
+                      align="center"
+                    />
+                  </th>
+                  <th className="p-1.5 border border-[#C6DCEB]">
+                    <ColumnFilterInput
+                      value={colFilters.achievementRpnSem1}
+                      onChange={(v) => setColFilter('achievementRpnSem1', v)}
+                      placeholder="Turun/%"
+                      ariaLabel="Filter kolom Achievement RPN Evaluasi All Risk"
+                      align="center"
+                    />
+                  </th>
+                </tr>
+              )}
+            </thead>
+            <tbody>
+              {grouped.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={10}
+                    className="px-6 py-10 text-center text-xs text-slate-500 bg-white/70"
+                  >
+                    Tidak ada data evaluasi risiko yang sesuai.
+                  </td>
+                </tr>
+              ) : (
+                grouped.map((grp) => (
+                  <React.Fragment key={grp.group}>
+                    <tr className="bg-[#2E7D32] text-white font-bold">
+                      <td
+                        colSpan={10}
+                        className="px-3.5 py-2 text-left text-[11.5px] tracking-wide uppercase border border-[#246628]"
+                      >
+                        <span className="sticky left-3.5 inline-block sticky-col-print-reset">
+                          {grp.banner}
+                        </span>
+                      </td>
+                    </tr>
+                    {grp.items.map((item, idx) => {
+                      const isPending = !item.isEvaluatedSem1;
+                      const isOdd = idx % 2 === 1;
+                      const rowBg = isPending
+                        ? 'bg-amber-100/75'
+                        : isOdd
+                          ? 'bg-[#F2F8FC]/90'
+                          : 'bg-white/95';
+                      const stickyCellBg = isPending
+                        ? 'bg-amber-100'
+                        : isOdd
+                          ? 'bg-[#F2F8FC]'
+                          : 'bg-white';
+
+                      return (
+                        <tr
+                          key={item.uid}
+                          className={`${rowBg} hover:bg-[#E6F3FB] transition-colors group`}
+                        >
+                          <td
+                            className={`px-3 py-2.5 text-center align-middle font-mono text-xs font-semibold text-slate-700 border border-slate-200/90 tabular-nums w-[56px] min-w-[56px] max-w-[56px] sticky left-0 z-10 ${stickyCellBg} group-hover:bg-[#E6F3FB] sticky-col-print-reset`}
+                          >
+                            {item.groupNo}
+                          </td>
+                          <td
+                            className={`px-3 py-2.5 text-center align-middle text-xs text-slate-800 font-semibold border border-slate-200/90 w-[135px] min-w-[135px] max-w-[135px] sticky left-[56px] z-10 ${stickyCellBg} group-hover:bg-[#E6F3FB] sticky-col-divider sticky-col-print-reset`}
+                          >
+                            {item.riskCategory}
+                          </td>
+                          <td className="px-3 py-2.5 text-left align-middle text-[13px] leading-snug text-slate-900 font-medium border border-slate-200/90 min-w-[200px] max-w-[240px] whitespace-pre-line">
+                            {item.risk}
+                          </td>
+                          <td
+                            className={`${lgCol} px-3 py-2.5 text-left align-middle text-[13px] leading-snug text-slate-700 border border-slate-200/90 min-w-[200px] max-w-[240px] whitespace-pre-line`}
+                          >
+                            {item.penyebab}
+                          </td>
+                          <td
+                            className={`${xlCol} px-3 py-2.5 text-left align-middle text-[13px] leading-snug text-slate-700 border border-slate-200/90 min-w-[240px] max-w-[300px] whitespace-pre-line`}
+                          >
+                            {item.impactDescription}
+                          </td>
+
+                          {/* Implementation of Mitigation Semester 1 */}
+                          <td className="px-3 py-2.5 text-center align-middle border border-slate-200/90 w-[135px] min-w-[135px] max-w-[135px]">
+                            {isAdmin && !printOnlyMode ? (
+                              <input
+                                type="text"
+                                value={item.implementationSem1}
+                                onChange={(e) =>
+                                  onUpdateEval(item.uid, { implementationSem1: e.target.value })
+                                }
+                                placeholder="100%"
+                                aria-label={`Implementasi mitigasi Semester 1 untuk ${item.risk}`}
+                                className="w-24 px-2 py-1 rounded-lg border border-[#C6DCEB] bg-white font-mono font-semibold text-center text-[#003B63] text-xs"
+                              />
+                            ) : (
+                              <ImplementationBadge value={item.implementationSem1} />
+                            )}
+                          </td>
+
+                          {/* Residual Severity Semester 1 */}
+                          <td className="px-3 py-2.5 text-center align-middle border border-slate-200/90 w-[90px] min-w-[90px] max-w-[90px]">
+                            {isAdmin && !printOnlyMode ? (
+                              <select
+                                value={item.evalSeveritySem1}
+                                onChange={(e) =>
+                                  onUpdateEval(item.uid, {
+                                    evalSeveritySem1: Number(e.target.value) as EvalRatingScale,
+                                  })
+                                }
+                                aria-label={`Residual Severity Semester 1 untuk ${item.risk}`}
+                                className="w-16 px-1.5 py-1 rounded-lg border border-[#C6DCEB] bg-white font-mono font-bold text-center text-[#003B63] text-xs"
+                              >
+                                <option value={0}>—</option>
+                                {[1, 2, 3, 4, 5].map((n) => (
+                                  <option key={n} value={n}>
+                                    {n}
+                                  </option>
+                                ))}
+                              </select>
+                            ) : (
+                              <span className="font-mono text-xs font-bold text-[#003B63] tabular-nums">
+                                {item.evalSeveritySem1 || '—'}
+                              </span>
+                            )}
+                          </td>
+
+                          {/* Residual Likelihood Semester 1 */}
+                          <td className="px-3 py-2.5 text-center align-middle border border-slate-200/90 w-[90px] min-w-[90px] max-w-[90px]">
+                            {isAdmin && !printOnlyMode ? (
+                              <select
+                                value={item.evalLikelihoodSem1}
+                                onChange={(e) =>
+                                  onUpdateEval(item.uid, {
+                                    evalLikelihoodSem1: Number(e.target.value) as EvalRatingScale,
+                                  })
+                                }
+                                aria-label={`Residual Likelihood Semester 1 untuk ${item.risk}`}
+                                className="w-16 px-1.5 py-1 rounded-lg border border-[#C6DCEB] bg-white font-mono font-bold text-center text-[#003B63] text-xs"
+                              >
+                                <option value={0}>—</option>
+                                {[1, 2, 3, 4, 5].map((n) => (
+                                  <option key={n} value={n}>
+                                    {n}
+                                  </option>
+                                ))}
+                              </select>
+                            ) : (
+                              <span className="font-mono text-xs font-bold text-[#003B63] tabular-nums">
+                                {item.evalLikelihoodSem1 || '—'}
+                              </span>
+                            )}
+                          </td>
+
+                          {/* Residual Risk Score */}
+                          <td className="px-3 py-2.5 text-center align-middle border border-slate-200/90 w-[100px] min-w-[100px] max-w-[100px]">
+                            <RiskScoreCell score={item.residualRiskScore} compact />
+                          </td>
+
+                          {/* Achievements of RPN Semester 1 */}
+                          <td className="px-3 py-2.5 text-center align-middle border border-slate-200/90 w-[135px] min-w-[135px] max-w-[135px]">
+                            {item.achievementRpnSem1 !== null ? (
+                              <div className="inline-flex flex-col items-center gap-0.5">
+                                <span
+                                  className={`inline-flex items-center gap-0.5 font-mono text-sm font-bold tabular-nums ${
+                                    item.achievementRpnSem1 > 0
+                                      ? 'text-[#009E49]'
+                                      : item.achievementRpnSem1 < 0
+                                        ? 'text-[#DC2626]'
+                                        : 'text-slate-700'
+                                  }`}
+                                >
+                                  {item.achievementRpnSem1 > 0 ? (
+                                    <ArrowDownRight className="w-3.5 h-3.5 shrink-0" />
+                                  ) : item.achievementRpnSem1 < 0 ? (
+                                    <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
+                                  ) : (
+                                    <Minus className="w-3 h-3 shrink-0" />
+                                  )}
+                                  {formatPercent(item.achievementRpnSem1, 0)}
+                                </span>
+                                <span className="text-[10.5px] font-medium text-slate-500 tabular-nums whitespace-nowrap">
+                                  {item.statusPerubahan} · {item.inherentRisk} →{' '}
+                                  {item.residualRiskScore}
+                                </span>
+                              </div>
+                            ) : (
+                              <span className="inline-flex items-center justify-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold bg-amber-200/75 text-amber-950 whitespace-nowrap">
+                                Belum Dievaluasi
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </React.Fragment>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}

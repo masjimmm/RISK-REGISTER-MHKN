@@ -1,0 +1,1239 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  BarChart3,
+  BookOpen,
+  CheckCircle2,
+  ChevronDown,
+  ClipboardCheck,
+  Database,
+  FileSpreadsheet,
+  FileText,
+  Layers,
+  ListChecks,
+  Lock,
+  Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Printer,
+  ShieldAlert,
+  ShieldCheck,
+  Sparkles,
+  X,
+} from 'lucide-react';
+import {
+  ActiveTab,
+  ComputedHospitalRisk,
+  DocumentMetadata,
+  EvalRatingScale,
+  HospitalRiskRow,
+  HospitalWorkbookState,
+  ReferenceRegulation,
+  RiskGroup,
+  RiskLevel,
+} from './types/riskRegister';
+import {
+  DEFAULT_METADATA,
+  createEmptyWorkbookState,
+  createInitialSampleState,
+} from './data/hospitalSampleData';
+import {
+  computeDashboardAnalytics,
+  computeHospitalRisks,
+} from './lib/riskEngine';
+import { exportHospitalRiskRegisterExcel } from './lib/hospitalExcelExport';
+import {
+  GAS_AUTOSYNC_STORAGE_KEY,
+  GAS_URL_STORAGE_KEY,
+  isValidGasUrl,
+  pullWorkbookFromSheets,
+  pushWorkbookToSheets,
+} from './lib/gasSync';
+import { MAYAPADA_LOGO_DATA_URL } from './assets/mayapadaLogo';
+import {
+  DashboardQuickJumpIntent,
+  HospitalDashboardView,
+} from './components/HospitalDashboardView';
+import { RiskAssessmentAllView } from './components/RiskAssessmentAllView';
+import { ConsolidatedRiskView } from './components/ConsolidatedRiskView';
+import { RiskAssessmentPriorityView } from './components/RiskAssessmentPriorityView';
+import { EvalSem1PriorityView } from './components/EvalSem1PriorityView';
+import { EvalSem1AllView } from './components/EvalSem1AllView';
+import { DEFAULT_REGULATIONS, ReferensiView } from './components/ReferensiView';
+import { RiskEditorModal } from './components/RiskEditorModal';
+import { PinAdminModal } from './components/PinAdminModal';
+import { SmartSearchModal } from './components/SmartSearchModal';
+import { DecisionAuditModal } from './components/DecisionAuditModal';
+import { PdfPreviewModal } from './components/PdfPreviewModal';
+import { mapTabToPdfScope, PdfSheetScope } from './lib/hospitalPdfExport';
+
+const STORAGE_KEY = 'hse_mhk_fms_ga_2026_v2';
+const SIDEBAR_STORAGE_KEY = 'hse_mhk_sidebar_collapsed_v1';
+const REGULATIONS_STORAGE_KEY = 'hse_mhk_regulations_v1';
+
+interface NavItem {
+  id: ActiveTab;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+}
+
+const NAV_ITEMS: NavItem[] = [
+  { id: 'dashboard', label: 'Dashboard', icon: BarChart3 },
+  { id: 'consolidated', label: 'Consolidated Risk', icon: Layers },
+  { id: 'all-risk', label: 'Risk Assessment All', icon: ListChecks },
+  { id: 'priority', label: 'Risk Assessment Priority', icon: ShieldAlert },
+  { id: 'eval-all', label: 'Evaluasi Semester 1 Risk All', icon: FileText },
+  { id: 'eval-priority', label: 'Evaluasi Semester 1 Risk Priority', icon: ClipboardCheck },
+  { id: 'referensi', label: 'Referensi', icon: BookOpen },
+];
+
+function sanitizeHseString(raw: unknown, fallback = ''): string {
+  if (typeof raw !== 'string') return fallback;
+  return raw.replace(/K3RS/gi, 'HSE');
+}
+
+function normalizeWorkbookState(raw: unknown): HospitalWorkbookState {
+  if (!raw || typeof raw !== 'object') return createInitialSampleState();
+  const obj = raw as Partial<HospitalWorkbookState>;
+  const rawMeta = (obj.metadata ?? {}) as Partial<DocumentMetadata>;
+
+  const rawUnitFull = sanitizeHseString(rawMeta.unitFullName, DEFAULT_METADATA.unitFullName);
+  const metadata: DocumentMetadata = {
+    namaInstansi: sanitizeHseString(rawMeta.namaInstansi, DEFAULT_METADATA.namaInstansi),
+    unit: sanitizeHseString(rawMeta.unit, DEFAULT_METADATA.unit),
+    unitFullName:
+      !rawUnitFull || rawUnitFull.includes('(')
+        ? DEFAULT_METADATA.unitFullName
+        : rawUnitFull,
+    tahun: sanitizeHseString(rawMeta.tahun, DEFAULT_METADATA.tahun),
+  };
+
+  const risks: HospitalRiskRow[] = Array.isArray(obj.risks)
+    ? obj.risks.map((r, i) => ({
+        uid: typeof r.uid === 'string' && r.uid.trim() ? r.uid : `fms-risk-${i + 1}`,
+        riskCategory: r.riskCategory || 'Hazard',
+        riskGroup: r.riskGroup || 'Keselamatan',
+        risk: sanitizeHseString(r.risk, ''),
+        penyebab: sanitizeHseString(r.penyebab, ''),
+        impactDescription: sanitizeHseString(r.impactDescription, ''),
+        severity: r.severity >= 1 && r.severity <= 5 ? r.severity : 1,
+        likelihood: r.likelihood >= 1 && r.likelihood <= 5 ? r.likelihood : 1,
+        mitigationPlan: sanitizeHseString(r.mitigationPlan, ''),
+        riskOwner: sanitizeHseString(r.riskOwner, '1. FMS\n2. HSE'),
+        dueDate: sanitizeHseString(r.dueDate, metadata.tahun || '2026'),
+        isPriority: Boolean(r.isPriority),
+        measurement: sanitizeHseString(r.measurement, ''),
+        implementationSem1: sanitizeHseString(r.implementationSem1, ''),
+        evalSeveritySem1:
+          r.evalSeveritySem1 >= 1 && r.evalSeveritySem1 <= 5 ? r.evalSeveritySem1 : 0,
+        evalLikelihoodSem1:
+          r.evalLikelihoodSem1 >= 1 && r.evalLikelihoodSem1 <= 5 ? r.evalLikelihoodSem1 : 0,
+      }))
+    : createInitialSampleState().risks;
+
+  return { metadata, risks };
+}
+
+function loadInitialLocalState(): HospitalWorkbookState {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return createInitialSampleState();
+    return normalizeWorkbookState(JSON.parse(raw));
+  } catch {
+    return createInitialSampleState();
+  }
+}
+
+export default function App() {
+  const [state, setState] = useState<HospitalWorkbookState>(loadInitialLocalState);
+  const [activeTab, setActiveTab] = useState<ActiveTab>('dashboard');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  // Sliding Collapsible Desktop Sidebar (260px expanded <-> 72px collapsed)
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(SIDEBAR_STORAGE_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
+
+  const toggleSidebarCollapsed = useCallback(() => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(SIDEBAR_STORAGE_KEY, String(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  }, []);
+
+  // PIN-Only Admin Mode (666666 & 888888) — starts locked (Read-Only public mode)
+  const [activePin, setActivePin] = useState<string | null>(null);
+  const isAdmin = activePin !== null;
+  const [adminModalOpen, setAdminModalOpen] = useState(false);
+
+  // Google Apps Script Web App URL + Auto-Sync settings (strictly hidden until Admin PIN unlocked)
+  const [gasUrl, setGasUrl] = useState<string>(() => {
+    try {
+      return localStorage.getItem(GAS_URL_STORAGE_KEY) || '';
+    } catch {
+      return '';
+    }
+  });
+  const [autoSync, setAutoSync] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(GAS_AUTOSYNC_STORAGE_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [syncStatus, setSyncStatus] = useState<{
+    state: 'idle' | 'syncing' | 'ok' | 'error';
+    message?: string;
+    lastSync?: string;
+  }>({ state: 'idle' });
+
+  // Add / Edit Risk Modal
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [editingRisk, setEditingRisk] = useState<HospitalRiskRow | null>(null);
+  const [editorDefaultPriority, setEditorDefaultPriority] = useState(false);
+
+  // Smart Semantic Search & Calibrated Decision Audit Modals
+  const [smartSearchOpen, setSmartSearchOpen] = useState(false);
+  const [auditRisk, setAuditRisk] = useState<ComputedHospitalRisk | null>(null);
+  const [highlightedUid, setHighlightedUid] = useState<string | null>(null);
+  const highlightTimerRef = useRef<number | null>(null);
+
+  // Dashboard Quick-Jump Filter State
+  const [jumpPresetLevel, setJumpPresetLevel] = useState<RiskLevel | 'ALL'>('ALL');
+  const [jumpPresetGroup, setJumpPresetGroup] = useState<RiskGroup | 'ALL'>('ALL');
+  const [jumpPresetEvalStatus, setJumpPresetEvalStatus] = useState<'ALL' | 'EVALUATED' | 'PENDING'>('ALL');
+  const [jumpPresetNonce, setJumpPresetNonce] = useState(0);
+
+  // Referensi Regulations (persisted in localStorage, Admin-editable)
+  const [regulations, setRegulations] = useState<ReferenceRegulation[]>(() => {
+    try {
+      const raw = localStorage.getItem(REGULATIONS_STORAGE_KEY);
+      if (!raw) return DEFAULT_REGULATIONS;
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) && parsed.length > 0 ? parsed : DEFAULT_REGULATIONS;
+    } catch {
+      return DEFAULT_REGULATIONS;
+    }
+  });
+
+  // Export Excel & PDF Landscape controls
+  const [exportingExcel, setExportingExcel] = useState(false);
+  const [pdfMenuOpen, setPdfMenuOpen] = useState(false);
+  const [pdfPreviewOpen, setPdfPreviewOpen] = useState(false);
+  const [pdfPreviewScope, setPdfPreviewScope] = useState<PdfSheetScope>('consolidated');
+  const [printAllMode, setPrintAllMode] = useState(false);
+  const pdfMenuRef = useRef<HTMLDivElement | null>(null);
+  const autoSyncTimerRef = useRef<number | null>(null);
+
+  // Toast feedback
+  const [toast, setToast] = useState<string | null>(null);
+  const toastTimer = useRef<number | null>(null);
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    if (toastTimer.current) window.clearTimeout(toastTimer.current);
+    toastTimer.current = window.setTimeout(() => setToast(null), 3200);
+  }, []);
+
+  const notifyReadOnlyLock = useCallback(() => {
+    showToast('Mode Lihat Saja · Masukkan PIN Admin untuk mengedit.');
+  }, [showToast]);
+
+  // Persist workbook state to localStorage
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [state]);
+
+  // Persist regulations to localStorage
+  useEffect(() => {
+    try {
+      localStorage.setItem(REGULATIONS_STORAGE_KEY, JSON.stringify(regulations));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [regulations]);
+
+  // Close PDF dropdown on outside click
+  useEffect(() => {
+    if (!pdfMenuOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (pdfMenuRef.current && !pdfMenuRef.current.contains(e.target as Node)) {
+        setPdfMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, [pdfMenuOpen]);
+
+  // Reset full-report print container when browser finishes printing
+  useEffect(() => {
+    const onAfterPrint = () => setPrintAllMode(false);
+    window.addEventListener('afterprint', onAfterPrint);
+    return () => window.removeEventListener('afterprint', onAfterPrint);
+  }, []);
+
+  // Computed data & analytics
+  const computedRisks = useMemo(() => computeHospitalRisks(state.risks), [state.risks]);
+  const analytics = useMemo(() => computeDashboardAnalytics(computedRisks), [computedRisks]);
+  const activeNav = NAV_ITEMS.find((n) => n.id === activeTab) ?? NAV_ITEMS[0];
+
+  /* ======================== GOOGLE SHEETS SYNC HANDLERS ======================== */
+
+  const triggerAutoSync = useCallback(
+    (nextState: HospitalWorkbookState) => {
+      if (!isAdmin || !activePin || !autoSync || !isValidGasUrl(gasUrl)) return;
+      if (autoSyncTimerRef.current) window.clearTimeout(autoSyncTimerRef.current);
+      autoSyncTimerRef.current = window.setTimeout(async () => {
+        setSyncStatus({ state: 'syncing', message: 'Auto-Sync ke Google Sheets...' });
+        const result = await pushWorkbookToSheets(gasUrl, activePin, nextState);
+        if (result.ok) {
+          setSyncStatus({
+            state: 'ok',
+            message: result.message,
+            lastSync: result.timestamp,
+          });
+        } else {
+          setSyncStatus({ state: 'error', message: result.message });
+        }
+      }, 1500);
+    },
+    [isAdmin, activePin, autoSync, gasUrl]
+  );
+
+  const handleSaveGasUrl = useCallback(
+    (url: string) => {
+      setGasUrl(url);
+      try {
+        localStorage.setItem(GAS_URL_STORAGE_KEY, url);
+      } catch {
+        // ignore
+      }
+      showToast(
+        url
+          ? 'URL Web App Google Apps Script disimpan.'
+          : 'URL Web App Google Apps Script dihapus.'
+      );
+    },
+    [showToast]
+  );
+
+  const handleToggleAutoSync = useCallback(
+    (enabled: boolean) => {
+      setAutoSync(enabled);
+      try {
+        localStorage.setItem(GAS_AUTOSYNC_STORAGE_KEY, String(enabled));
+      } catch {
+        // ignore
+      }
+      showToast(
+        enabled
+          ? 'Auto-Sync Google Sheets diaktifkan.'
+          : 'Auto-Sync Google Sheets dinonaktifkan.'
+      );
+    },
+    [showToast]
+  );
+
+  const handlePushToSheets = useCallback(async () => {
+    if (!activePin) return;
+    setSyncStatus({ state: 'syncing', message: 'Mengirim 5 sheet ke Google Sheets...' });
+    const result = await pushWorkbookToSheets(gasUrl, activePin, state);
+    if (result.ok) {
+      setSyncStatus({
+        state: 'ok',
+        message: result.message,
+        lastSync: result.timestamp,
+      });
+      showToast(result.message);
+    } else {
+      setSyncStatus({ state: 'error', message: result.message });
+      showToast(result.message);
+    }
+  }, [activePin, gasUrl, state, showToast]);
+
+  const handlePullFromSheets = useCallback(async () => {
+    if (!activePin) return;
+    setSyncStatus({ state: 'syncing', message: 'Menarik data dari Google Sheets...' });
+    const result = await pullWorkbookFromSheets(gasUrl, activePin);
+    if (result.ok && result.data) {
+      const merged = normalizeWorkbookState({
+        metadata: result.data.metadata || state.metadata,
+        risks: result.data.risks || [],
+      });
+      setState(merged);
+      setSyncStatus({
+        state: 'ok',
+        message: result.message,
+        lastSync: result.timestamp,
+      });
+      showToast(result.message);
+    } else {
+      setSyncStatus({ state: 'error', message: result.message });
+      showToast(result.message);
+    }
+  }, [activePin, gasUrl, state.metadata, showToast]);
+
+  /* ======================== ADMIN DATA MUTATIONS ======================== */
+
+  const handleSaveRisk = useCallback(
+    (saved: HospitalRiskRow) => {
+      if (!isAdmin) {
+        notifyReadOnlyLock();
+        return;
+      }
+      setState((prev) => {
+        const exists = prev.risks.some((r) => r.uid === saved.uid);
+        const nextState: HospitalWorkbookState = {
+          ...prev,
+          risks: exists
+            ? prev.risks.map((r) => (r.uid === saved.uid ? saved : r))
+            : [...prev.risks, saved],
+        };
+        triggerAutoSync(nextState);
+        return nextState;
+      });
+      showToast('Data risiko berhasil disimpan.');
+    },
+    [isAdmin, notifyReadOnlyLock, triggerAutoSync, showToast]
+  );
+
+  const handleTogglePriority = useCallback(
+    (uid: string) => {
+      if (!isAdmin) {
+        notifyReadOnlyLock();
+        return;
+      }
+      setState((prev) => {
+        const nextState: HospitalWorkbookState = {
+          ...prev,
+          risks: prev.risks.map((r) =>
+            r.uid === uid ? { ...r, isPriority: !r.isPriority } : r
+          ),
+        };
+        triggerAutoSync(nextState);
+        return nextState;
+      });
+      showToast('Status Risk Priority diperbarui.');
+    },
+    [isAdmin, notifyReadOnlyLock, triggerAutoSync, showToast]
+  );
+
+  const handleDeleteRisk = useCallback(
+    (uid: string) => {
+      if (!isAdmin) {
+        notifyReadOnlyLock();
+        return;
+      }
+      setState((prev) => {
+        const nextState: HospitalWorkbookState = {
+          ...prev,
+          risks: prev.risks.filter((r) => r.uid !== uid),
+        };
+        triggerAutoSync(nextState);
+        return nextState;
+      });
+      showToast('Baris risiko dihapus.');
+    },
+    [isAdmin, notifyReadOnlyLock, triggerAutoSync, showToast]
+  );
+
+  const handleUpdateEvaluation = useCallback(
+    (
+      uid: string,
+      patch: {
+        implementationSem1?: string;
+        evalSeveritySem1?: EvalRatingScale;
+        evalLikelihoodSem1?: EvalRatingScale;
+      }
+    ) => {
+      if (!isAdmin) {
+        notifyReadOnlyLock();
+        return;
+      }
+      setState((prev) => {
+        const nextState: HospitalWorkbookState = {
+          ...prev,
+          risks: prev.risks.map((r) => (r.uid === uid ? { ...r, ...patch } : r)),
+        };
+        triggerAutoSync(nextState);
+        return nextState;
+      });
+    },
+    [isAdmin, notifyReadOnlyLock, triggerAutoSync]
+  );
+
+  const handleApplyDecisionRecommendation = useCallback(
+    (
+      uid: string,
+      patch: Partial<
+        Pick<
+          HospitalRiskRow,
+          'riskCategory' | 'riskGroup' | 'severity' | 'likelihood' | 'isPriority'
+        >
+      >
+    ) => {
+      if (!isAdmin) {
+        notifyReadOnlyLock();
+        return;
+      }
+      setState((prev) => {
+        const nextState: HospitalWorkbookState = {
+          ...prev,
+          risks: prev.risks.map((r) => (r.uid === uid ? { ...r, ...patch } : r)),
+        };
+        triggerAutoSync(nextState);
+        return nextState;
+      });
+      showToast('Rekomendasi kalibrasi AI berhasil diterapkan ke data risiko.');
+    },
+    [isAdmin, notifyReadOnlyLock, triggerAutoSync, showToast]
+  );
+
+  const handleJumpToRisk = useCallback((target: ComputedHospitalRisk) => {
+    setSmartSearchOpen(false);
+    setActiveTab(target.isPriority ? 'priority' : 'all-risk');
+    setHighlightedUid(target.uid);
+    if (highlightTimerRef.current) window.clearTimeout(highlightTimerRef.current);
+    highlightTimerRef.current = window.setTimeout(() => setHighlightedUid(null), 4500);
+  }, []);
+
+  const handleDashboardQuickJump = useCallback((intent: DashboardQuickJumpIntent) => {
+    setActiveTab(intent.tab);
+    if (intent.tab === 'all-risk') {
+      setJumpPresetLevel(intent.level ?? 'ALL');
+      setJumpPresetGroup(intent.group ?? 'ALL');
+      setJumpPresetNonce((n) => n + 1);
+    } else if (intent.tab === 'eval-all' && intent.evalStatus) {
+      setJumpPresetEvalStatus(intent.evalStatus);
+      setJumpPresetNonce((n) => n + 1);
+    }
+    if (intent.highlightUid) {
+      setHighlightedUid(intent.highlightUid);
+      if (highlightTimerRef.current) window.clearTimeout(highlightTimerRef.current);
+      highlightTimerRef.current = window.setTimeout(() => setHighlightedUid(null), 4500);
+    }
+  }, []);
+
+  const handleAddRegulation = useCallback(
+    (reg: ReferenceRegulation) => {
+      if (!isAdmin) {
+        notifyReadOnlyLock();
+        return;
+      }
+      setRegulations((prev) => [reg, ...prev]);
+      showToast('Pedoman / aturan baru berhasil ditambahkan.');
+    },
+    [isAdmin, notifyReadOnlyLock, showToast]
+  );
+
+  const handleUpdateRegulation = useCallback(
+    (reg: ReferenceRegulation) => {
+      if (!isAdmin) {
+        notifyReadOnlyLock();
+        return;
+      }
+      setRegulations((prev) => prev.map((item) => (item.id === reg.id ? reg : item)));
+      showToast('Pedoman / aturan berhasil diperbarui.');
+    },
+    [isAdmin, notifyReadOnlyLock, showToast]
+  );
+
+  const handleDeleteRegulation = useCallback(
+    (id: string) => {
+      if (!isAdmin) {
+        notifyReadOnlyLock();
+        return;
+      }
+      setRegulations((prev) => prev.filter((item) => item.id !== id));
+      showToast('Pedoman / aturan dihapus.');
+    },
+    [isAdmin, notifyReadOnlyLock, showToast]
+  );
+
+  /* ======================== BACKUP UTILITIES ======================== */
+
+  const handleExportJson = useCallback(() => {
+    const blob = new Blob([JSON.stringify(state, null, 2)], {
+      type: 'application/json',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const stamp = new Date().toISOString().slice(0, 10);
+    a.href = url;
+    a.download = `Consolidated_Risk_Assessment_FMS-GA_${state.metadata.tahun}_${stamp}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    showToast('File cadangan JSON berhasil diunduh.');
+  }, [state, showToast]);
+
+  const handleImportJson = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const parsed = JSON.parse(String(reader.result ?? ''));
+          const next = normalizeWorkbookState(parsed);
+          setState(next);
+          triggerAutoSync(next);
+          showToast('Data JSON berhasil dimuat.');
+        } catch {
+          showToast('File JSON tidak valid.');
+        }
+      };
+      reader.readAsText(file);
+      e.target.value = '';
+    },
+    [triggerAutoSync, showToast]
+  );
+
+  const handleLoadSampleData = useCallback(() => {
+    const sample = createInitialSampleState();
+    setState(sample);
+    triggerAutoSync(sample);
+    showToast('13 data contoh resmi FMS-GA Rumah Sakit berhasil dimuat.');
+  }, [triggerAutoSync, showToast]);
+
+  const handleClearWorkbook = useCallback(() => {
+    const empty = createEmptyWorkbookState();
+    setState(empty);
+    triggerAutoSync(empty);
+    showToast('Data lembar kerja berhasil dikosongkan.');
+  }, [triggerAutoSync, showToast]);
+
+  /* ======================== EXCEL & PDF EXPORTS ======================== */
+
+  const handleExportExcel = async () => {
+    setExportingExcel(true);
+    try {
+      await exportHospitalRiskRegisterExcel(state);
+      showToast('Ekspor Excel 5 sheet resmi berhasil diunduh.');
+    } catch (err) {
+      console.error('Excel export failed:', err);
+      showToast('Gagal mengekspor Excel. Coba ulangi.');
+    } finally {
+      setExportingExcel(false);
+    }
+  };
+
+  const handleOpenPdfPreview = (scope: PdfSheetScope) => {
+    setPdfMenuOpen(false);
+    setPdfPreviewScope(scope);
+    setPdfPreviewOpen(true);
+  };
+
+  const handlePrintCurrentSheet = () => {
+    setPdfMenuOpen(false);
+    setPrintAllMode(false);
+    window.setTimeout(() => window.print(), 120);
+  };
+
+  const handlePrintFullReport = () => {
+    setPdfMenuOpen(false);
+    setPrintAllMode(true);
+    window.setTimeout(() => window.print(), 220);
+  };
+
+  return (
+    <div className="min-h-screen flex text-slate-900">
+      {/* Mobile Sidebar Backdrop */}
+      {mobileMenuOpen && (
+        <div
+          className="fixed inset-0 z-40 bg-[#003B63]/35 backdrop-blur-xs lg:hidden no-print"
+          onClick={() => setMobileMenuOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+
+      {/* Left Sidebar — Sliding Collapsible iOS Liquid Glass (260px <-> 72px) */}
+      <aside
+        className={`no-print fixed lg:sticky top-0 left-0 z-40 h-screen shrink-0 liquid-glass-sidebar flex flex-col justify-between sidebar-slide w-[260px] ${
+          sidebarCollapsed ? 'lg:w-[72px]' : 'lg:w-[260px]'
+        } ${mobileMenuOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}
+      >
+        <div className="flex flex-col min-h-0 flex-1">
+          {/* Top Brand Area with Permanent Mayapada Logo + Collapsible Toggle */}
+          <div
+            className={`border-b border-white/75 sidebar-slide ${
+              sidebarCollapsed ? 'lg:px-2 lg:py-3.5 px-4 py-4' : 'px-4 py-4'
+            }`}
+          >
+            {/* Desktop Collapsed Header Stack */}
+            {sidebarCollapsed && (
+              <div className="hidden lg:flex flex-col items-center gap-2.5">
+                <div
+                  title={`${state.metadata.namaInstansi} · Risk Register HSE`}
+                  className="w-10 h-10 rounded-2xl bg-white/85 border border-white shadow-xs flex items-center justify-center shrink-0"
+                >
+                  <div className="w-[34px] h-[30px] overflow-hidden flex items-center">
+                    <img
+                      src={MAYAPADA_LOGO_DATA_URL}
+                      alt="Mayapada Hospital"
+                      className="h-[30px] w-auto max-w-none object-left select-none"
+                    />
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={toggleSidebarCollapsed}
+                  title="Perluas sidebar"
+                  aria-label="Perluas sidebar"
+                  className="no-print inline-flex items-center justify-center w-9 h-8 rounded-xl bg-white/75 hover:bg-white border border-white/90 text-[#003B63] shadow-xs transition-all cursor-pointer"
+                >
+                  <PanelLeftOpen className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+
+            {/* Expanded Header (Always shown on mobile drawer; shown on desktop when expanded) */}
+            <div className={sidebarCollapsed ? 'lg:hidden block' : 'block'}>
+              <div className="flex items-start justify-between gap-2">
+                <img
+                  src={MAYAPADA_LOGO_DATA_URL}
+                  alt="Logo Mayapada Hospital"
+                  className="h-8 w-auto object-contain select-none"
+                />
+
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={toggleSidebarCollapsed}
+                    title="Perkecil sidebar"
+                    aria-label="Perkecil sidebar"
+                    className="no-print hidden lg:inline-flex items-center justify-center p-1.5 rounded-xl bg-white/75 hover:bg-white border border-white/90 text-[#003B63] shadow-xs transition-all cursor-pointer"
+                  >
+                    <PanelLeftClose className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMobileMenuOpen(false)}
+                    aria-label="Tutup navigasi"
+                    className="lg:hidden p-1.5 rounded-lg text-slate-500 hover:bg-white/70 cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="mt-2.5 overflow-hidden whitespace-nowrap">
+                <div className="text-[10.5px] font-extrabold tracking-wider text-[#005A9C] uppercase truncate">
+                  {state.metadata.namaInstansi}
+                </div>
+                <div className="mt-0.5 text-[15px] font-bold text-[#003B63] tracking-tight truncate">
+                  Risk Register HSE
+                </div>
+                <div className="mt-0.5 text-[11px] text-slate-500 font-medium truncate">
+                  Unit : {state.metadata.unit} · Tahun : {state.metadata.tahun}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* 6 Official Navigation Items */}
+          <nav
+            aria-label="Menu Utama"
+            className={`space-y-1.5 flex-1 ${
+              sidebarCollapsed
+                ? 'lg:p-2 lg:overflow-visible p-3 overflow-y-auto ehs-scroll'
+                : 'p-3 overflow-y-auto ehs-scroll'
+            }`}
+          >
+            {NAV_ITEMS.map((item) => {
+              const Icon = item.icon;
+              const active = activeTab === item.id;
+              return (
+                <div key={item.id} className="relative group/nav">
+                  <button
+                    type="button"
+                    title={sidebarCollapsed ? item.label : undefined}
+                    onClick={() => {
+                      setActiveTab(item.id);
+                      setMobileMenuOpen(false);
+                    }}
+                    className={`w-full flex items-center rounded-2xl text-left text-xs font-semibold transition-all ios-ease cursor-pointer ${
+                      sidebarCollapsed
+                        ? 'lg:justify-center lg:px-0 lg:w-12 lg:h-11 lg:mx-auto gap-2.5 px-3 py-2.5'
+                        : 'gap-2.5 px-3 py-2.5'
+                    } ${
+                      active
+                        ? 'bg-gradient-to-r from-[#003B63] to-[#005A9C] text-white shadow-md shadow-[#003B63]/20'
+                        : 'text-slate-700 hover:bg-white/75 hover:text-[#003B63]'
+                    }`}
+                  >
+                    <Icon
+                      className={`w-4 h-4 shrink-0 ${active ? 'text-sky-200' : 'text-[#005A9C]'}`}
+                    />
+                    <span
+                      className={`overflow-hidden whitespace-nowrap truncate sidebar-slide ${
+                        sidebarCollapsed ? 'lg:hidden' : 'inline'
+                      }`}
+                    >
+                      {item.label}
+                    </span>
+                  </button>
+
+                  {/* Floating iOS Glass Tooltip when Desktop Sidebar is Collapsed */}
+                  {sidebarCollapsed && (
+                    <span
+                      role="tooltip"
+                      className="hidden lg:block pointer-events-none opacity-0 group-hover/nav:opacity-100 translate-x-1 group-hover/nav:translate-x-0 transition-all duration-200 absolute left-[62px] top-1/2 -translate-y-1/2 z-50 px-3 py-1.5 rounded-xl liquid-glass-strong text-[11.5px] font-semibold text-[#003B63] whitespace-nowrap shadow-lg"
+                    >
+                      {item.label}
+                    </span>
+                  )}
+                </div>
+              );
+            })}
+          </nav>
+        </div>
+
+        {/* Bottom Minimalist iOS Liquid Glass Admin Pill */}
+        <div
+          className={`border-t border-white/75 flex items-center sidebar-slide ${
+            sidebarCollapsed
+              ? 'lg:justify-center lg:p-2.5 justify-between p-3.5 gap-2'
+              : 'justify-between p-3.5 gap-2'
+          }`}
+        >
+          <div className="relative group/admin">
+            <button
+              type="button"
+              onClick={() => setAdminModalOpen(true)}
+              title={
+                sidebarCollapsed
+                  ? isAdmin
+                    ? 'Admin · Mode Edit Aktif'
+                    : 'Admin · Masuk dengan PIN'
+                  : undefined
+              }
+              aria-label="Pengaturan Mode Admin"
+              className={`inline-flex items-center justify-center rounded-full text-xs font-semibold transition-all ios-ease cursor-pointer shadow-sm border ${
+                sidebarCollapsed
+                  ? 'lg:w-11 lg:h-10 lg:px-0 gap-2 px-3.5 py-2'
+                  : 'gap-2 px-3.5 py-2'
+              } ${
+                isAdmin
+                  ? 'bg-white/90 border-[#009E49]/45 text-[#003B63] hover:bg-white'
+                  : 'bg-white/75 border-white/90 text-slate-700 hover:bg-white hover:text-[#003B63]'
+              }`}
+            >
+              {isAdmin ? (
+                sidebarCollapsed ? (
+                  <ShieldCheck className="w-4 h-4 text-[#009E49] shrink-0 hidden lg:block" />
+                ) : null
+              ) : null}
+              {isAdmin ? (
+                <span
+                  className={`w-2 h-2 rounded-full bg-[#009E49] shrink-0 ${
+                    sidebarCollapsed ? 'lg:hidden' : ''
+                  }`}
+                  aria-hidden="true"
+                />
+              ) : (
+                <Lock className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+              )}
+              <span
+                className={`overflow-hidden whitespace-nowrap ${
+                  sidebarCollapsed ? 'lg:hidden' : 'inline'
+                }`}
+              >
+                Admin
+              </span>
+            </button>
+
+            {sidebarCollapsed && (
+              <span
+                role="tooltip"
+                className="hidden lg:block pointer-events-none opacity-0 group-hover/admin:opacity-100 translate-x-1 group-hover/admin:translate-x-0 transition-all duration-200 absolute left-[58px] top-1/2 -translate-y-1/2 z-50 px-3 py-1.5 rounded-xl liquid-glass-strong text-[11.5px] font-semibold text-[#003B63] whitespace-nowrap shadow-lg"
+              >
+                {isAdmin ? 'Admin · Mode Edit Aktif' : 'Admin · Masuk PIN'}
+              </span>
+            )}
+          </div>
+
+          <span
+            className={`text-[10.5px] font-mono text-slate-500 tabular-nums overflow-hidden whitespace-nowrap ${
+              sidebarCollapsed ? 'lg:hidden' : 'inline'
+            }`}
+          >
+            {analytics.totalRisks} Risiko
+          </span>
+        </div>
+      </aside>
+
+      {/* Main Content Area — Automatically Expands Smoothly */}
+      <div className="flex-1 min-w-0 flex flex-col">
+        {/* Top Bar — Clean Breadcrumb + Exports */}
+        <header className="no-print sticky top-0 z-30 liquid-glass-header px-4 md:px-6 py-3 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              aria-label="Buka menu navigasi"
+              className="lg:hidden p-2 rounded-xl bg-white/75 border border-white/90 text-[#003B63] cursor-pointer shrink-0"
+            >
+              <Menu className="w-4 h-4" />
+            </button>
+
+            <div className="flex items-center gap-1.5 text-xs text-slate-500 truncate">
+              <span className="font-bold text-[#003B63] whitespace-nowrap">
+                {state.metadata.namaInstansi}
+              </span>
+              <span aria-hidden="true">/</span>
+              <span className="whitespace-nowrap hidden sm:inline">Risk Register HSE</span>
+              <span aria-hidden="true" className="hidden sm:inline">
+                /
+              </span>
+              <span className="font-semibold text-[#005A9C] truncate">{activeNav.label}</span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setSmartSearchOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/85 hover:bg-white border border-[#B8D9EE] text-[#003B63] text-xs font-semibold shadow-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-[#005A9C]" />
+              <span className="hidden sm:inline">Pencarian Cerdas</span>
+            </button>
+
+            {/* Strictly hidden when NOT in Admin Mode */}
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => setAdminModalOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/85 hover:bg-white border border-[#009E49]/40 text-[#003B63] text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Database className="w-3.5 h-3.5 text-[#009E49]" />
+                <span className="hidden md:inline">Admin &amp; Sheets</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => void handleExportExcel()}
+              disabled={exportingExcel}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#009E49] hover:bg-[#007A3D] text-white text-xs font-semibold shadow-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">
+                {exportingExcel ? 'Mengekspor...' : 'Ekspor Excel'}
+              </span>
+            </button>
+
+            {/* Ekspor PDF Dropdown */}
+            <div className="relative" ref={pdfMenuRef}>
+              <button
+                type="button"
+                onClick={() => setPdfMenuOpen((v) => !v)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-[#003B63] to-[#005A9C] hover:opacity-95 text-white text-xs font-semibold shadow-sm transition-opacity whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>Ekspor PDF</span>
+                <ChevronDown className="w-3.5 h-3.5 opacity-80" />
+              </button>
+
+              {pdfMenuOpen && (
+                <div className="absolute right-0 mt-2 w-68 liquid-glass-strong p-1.5 z-50 animate-ios-in">
+                  <button
+                    type="button"
+                    onClick={() => handleOpenPdfPreview(mapTabToPdfScope(activeTab))}
+                    className="w-full text-left px-3 py-2 rounded-xl text-xs font-semibold text-[#003B63] hover:bg-[#005A9C]/10 transition-colors cursor-pointer"
+                  >
+                    <div>Pratinjau &amp; Unduh Sheet Aktif PDF</div>
+                    <div className="text-[10.5px] font-normal text-slate-500">
+                      Edit kop, 3 TTD, &amp; unduh PDF vektor · {activeNav.label}
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleOpenPdfPreview('full')}
+                    className="w-full text-left px-3 py-2 rounded-xl text-xs font-semibold text-[#003B63] hover:bg-[#005A9C]/10 transition-colors cursor-pointer"
+                  >
+                    <div>Pratinjau &amp; Unduh Semua 5 Sheet PDF</div>
+                    <div className="text-[10.5px] font-normal text-slate-500">
+                      Laporan lengkap 5 Sheet Resmi · A4 Landscape
+                    </div>
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        </header>
+
+        {/* Active Workspace View */}
+        <main
+          className={`flex-1 p-4 md:p-6 w-full mx-auto ${
+            printAllMode ? 'no-print' : ''
+          }`}
+        >
+          {activeTab === 'dashboard' && (
+            <HospitalDashboardView
+              metadata={state.metadata}
+              risks={computedRisks}
+              analytics={analytics}
+              onNavigateTab={setActiveTab}
+              onQuickJump={handleDashboardQuickJump}
+            />
+          )}
+
+          {activeTab === 'consolidated' && (
+            <ConsolidatedRiskView metadata={state.metadata} analytics={analytics} />
+          )}
+
+          {activeTab === 'all-risk' && (
+            <RiskAssessmentAllView
+              metadata={state.metadata}
+              risks={computedRisks}
+              isAdmin={isAdmin}
+              highlightedUid={highlightedUid}
+              presetLevel={jumpPresetLevel}
+              presetGroup={jumpPresetGroup}
+              presetNonce={jumpPresetNonce}
+              onAddRisk={() => {
+                setEditingRisk(null);
+                setEditorDefaultPriority(false);
+                setEditorOpen(true);
+              }}
+              onEditRisk={(row) => {
+                setEditingRisk(row);
+                setEditorDefaultPriority(row.isPriority);
+                setEditorOpen(true);
+              }}
+              onAuditRisk={(row) => setAuditRisk(row)}
+              onTogglePriority={handleTogglePriority}
+              onDeleteRisk={handleDeleteRisk}
+              onRequireAdmin={notifyReadOnlyLock}
+            />
+          )}
+
+          {activeTab === 'priority' && (
+            <RiskAssessmentPriorityView
+              metadata={state.metadata}
+              risks={computedRisks}
+              isAdmin={isAdmin}
+              highlightedUid={highlightedUid}
+              onAddPriorityRisk={() => {
+                setEditingRisk(null);
+                setEditorDefaultPriority(true);
+                setEditorOpen(true);
+              }}
+              onEditRisk={(row) => {
+                setEditingRisk(row);
+                setEditorDefaultPriority(true);
+                setEditorOpen(true);
+              }}
+              onAuditRisk={(row) => setAuditRisk(row)}
+              onRequireAdmin={notifyReadOnlyLock}
+            />
+          )}
+
+          {activeTab === 'eval-all' && (
+            <EvalSem1AllView
+              metadata={state.metadata}
+              risks={computedRisks}
+              isAdmin={isAdmin}
+              presetStatus={jumpPresetEvalStatus}
+              presetNonce={jumpPresetNonce}
+              onUpdateEval={handleUpdateEvaluation}
+              onRequireAdmin={notifyReadOnlyLock}
+            />
+          )}
+
+          {activeTab === 'eval-priority' && (
+            <EvalSem1PriorityView
+              metadata={state.metadata}
+              risks={computedRisks}
+              isAdmin={isAdmin}
+              onUpdateEval={handleUpdateEvaluation}
+              onRequireAdmin={notifyReadOnlyLock}
+            />
+          )}
+
+          {activeTab === 'referensi' && (
+            <ReferensiView
+              metadata={state.metadata}
+              regulations={regulations}
+              isAdmin={isAdmin}
+              onAddRegulation={handleAddRegulation}
+              onUpdateRegulation={handleUpdateRegulation}
+              onDeleteRegulation={handleDeleteRegulation}
+              onRequireAdmin={notifyReadOnlyLock}
+            />
+          )}
+        </main>
+
+        {/* Full-Report Landscape Print Container */}
+        {printAllMode && (
+          <div className="hidden print-only p-2 space-y-6">
+            <div>
+              <HospitalDashboardView
+                metadata={state.metadata}
+                risks={computedRisks}
+                analytics={analytics}
+                onNavigateTab={() => {}}
+              />
+            </div>
+
+            <div className="print-page-break">
+              <RiskAssessmentAllView
+                metadata={state.metadata}
+                risks={computedRisks}
+                isAdmin={false}
+                onAddRisk={() => {}}
+                onEditRisk={() => {}}
+                onTogglePriority={() => {}}
+                onDeleteRisk={() => {}}
+                onRequireAdmin={() => {}}
+                printOnlyMode
+              />
+            </div>
+
+            <div className="print-page-break">
+              <ConsolidatedRiskView
+                metadata={state.metadata}
+                analytics={analytics}
+                printOnlyMode
+              />
+            </div>
+
+            <div className="print-page-break">
+              <RiskAssessmentPriorityView
+                metadata={state.metadata}
+                risks={computedRisks}
+                isAdmin={false}
+                onAddPriorityRisk={() => {}}
+                onEditRisk={() => {}}
+                onRequireAdmin={() => {}}
+                printOnlyMode
+              />
+            </div>
+
+            <div className="print-page-break">
+              <EvalSem1PriorityView
+                metadata={state.metadata}
+                risks={computedRisks}
+                isAdmin={false}
+                onUpdateEval={() => {}}
+                onRequireAdmin={() => {}}
+                printOnlyMode
+              />
+            </div>
+
+            <div className="print-page-break">
+              <EvalSem1AllView
+                metadata={state.metadata}
+                risks={computedRisks}
+                isAdmin={false}
+                onUpdateEval={() => {}}
+                onRequireAdmin={() => {}}
+                printOnlyMode
+              />
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Add / Edit Risk Modal */}
+      <RiskEditorModal
+        open={editorOpen}
+        initialRisk={editingRisk}
+        defaultPriority={editorDefaultPriority}
+        defaultYear={state.metadata.tahun}
+        onClose={() => setEditorOpen(false)}
+        onSave={handleSaveRisk}
+      />
+
+      {/* Smart Semantic & Multimodal Search Modal */}
+      <SmartSearchModal
+        open={smartSearchOpen}
+        risks={computedRisks}
+        onClose={() => setSmartSearchOpen(false)}
+        onSelectRisk={handleJumpToRisk}
+        onAuditRisk={(row) => {
+          setSmartSearchOpen(false);
+          setAuditRisk(row);
+        }}
+      />
+
+      {/* Calibrated Decision Scoring & Classification Modal */}
+      <DecisionAuditModal
+        open={auditRisk !== null}
+        risk={auditRisk}
+        isAdmin={isAdmin}
+        onClose={() => setAuditRisk(null)}
+        onApplyRecommendation={handleApplyDecisionRecommendation}
+        onRequireAdmin={notifyReadOnlyLock}
+      />
+
+      {/* PIN Admin Modal & Google Sheets Database Control Panel */}
+      <PinAdminModal
+        open={adminModalOpen}
+        onClose={() => setAdminModalOpen(false)}
+        isAdmin={isAdmin}
+        activePin={activePin}
+        gasUrl={gasUrl}
+        autoSync={autoSync}
+        syncStatus={syncStatus}
+        onUnlockSuccess={(pin) => {
+          setActivePin(pin);
+          setAdminModalOpen(false);
+          showToast('Mode Admin aktif. Tombol edit dan sinkronisasi Spreadsheet terbuka.');
+        }}
+        onLogout={() => {
+          setActivePin(null);
+          setSyncStatus({ state: 'idle' });
+          showToast('Keluar dari Mode Admin. Aplikasi kembali ke Mode Lihat Saja.');
+        }}
+        onSaveGasUrl={handleSaveGasUrl}
+        onToggleAutoSync={handleToggleAutoSync}
+        onPushToSheets={handlePushToSheets}
+        onPullFromSheets={handlePullFromSheets}
+        onExportJson={handleExportJson}
+        onImportJson={handleImportJson}
+        onLoadSampleData={handleLoadSampleData}
+        onClearWorkbook={handleClearWorkbook}
+      />
+
+      {/* Interactive PDF Preview, Kop/Signature Editor & Vector PDF Downloader */}
+      <PdfPreviewModal
+        open={pdfPreviewOpen}
+        initialScope={pdfPreviewScope}
+        metadata={state.metadata}
+        risks={computedRisks}
+        analytics={analytics}
+        onClose={() => setPdfPreviewOpen(false)}
+        onToast={showToast}
+        onBrowserPrintCurrent={handlePrintCurrentSheet}
+        onBrowserPrintFull={handlePrintFullReport}
+      />
+
+      {/* Toast */}
+      {toast && (
+        <div
+          role="status"
+          className="no-print fixed bottom-5 right-5 z-50 liquid-glass-strong px-4 py-2.5 flex items-center gap-2 text-xs font-semibold text-[#003B63] animate-ios-in"
+        >
+          <CheckCircle2 className="w-4 h-4 text-[#009E49] shrink-0" />
+          <span>{toast}</span>
+        </div>
+      )}
+    </div>
+  );
+}
