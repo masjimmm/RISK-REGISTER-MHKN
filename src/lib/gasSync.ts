@@ -547,13 +547,15 @@ function doPost(e) {
         var evaluated = Number(item.evalSeveritySem1) >= 1 && Number(item.evalLikelihoodSem1) >= 1;
         var resScore = evaluated ? Number(item.evalSeveritySem1) * Number(item.evalLikelihoodSem1) : 0;
         var srcRow = sheet1RowByUid[item.uid] || 7;
+        var allRef = "'Risk Assessment All Risk'!I" + srcRow;
+        var rpnFormula = '=IF(OR(I' + r5 + '="",' + allRef + '=0),"",(' + allRef + '-I' + r5 + ')/' + allRef + ')';
         ws5.getRange(r5, 1, 1, 10).setValues([[
           idx + 1, item.riskCategory, item.risk, item.penyebab, item.impactDescription,
           item.implementationSem1 || '',
           evaluated ? Number(item.evalSeveritySem1) : '',
           evaluated ? Number(item.evalLikelihoodSem1) : '',
           '=IF(OR(G' + r5 + '="",H' + r5 + '=""),"",G' + r5 + '*H' + r5 + ')',
-          "=IF(OR(I" + r5 + '="","' + "'Risk Assessment All Risk'!I" + srcRow + '=0),"",(\'Risk Assessment All Risk\'!I' + srcRow + '-I' + r5 + ")/'Risk Assessment All Risk'!I" + srcRow + ')'
+          rpnFormula
         ]]).setVerticalAlignment('middle').setWrap(true);
         ws5.getRange(r5, 10).setNumberFormat('0%').setHorizontalAlignment('center');
         if (!evaluated) {

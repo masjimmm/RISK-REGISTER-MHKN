@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertCircle,
+  AlertTriangle,
   ArrowDownRight,
   ArrowRight,
   Building2,
@@ -7,6 +9,7 @@ import {
   Clock,
   Layers,
   ShieldAlert,
+  ShieldCheck,
   TrendingDown,
   Users,
 } from 'lucide-react';
@@ -330,20 +333,18 @@ export function HospitalDashboardView({
           onClick={() => jump({ tab: 'all-risk', level: 'High', group: 'ALL' })}
           className="liquid-glass liquid-glass-card glow-red p-4 text-left flex flex-col justify-between gap-2 cursor-pointer group"
         >
-          <div className="flex items-center justify-between gap-1.5">
+          <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] font-bold uppercase tracking-wider text-[#B91C1C]">
               High Risk
             </span>
-            <span className="px-1.5 py-0.5 rounded-full bg-[#DC2626] text-white font-mono text-[9.5px] font-bold">
-              12–25
-            </span>
+            <AlertTriangle className="w-4 h-4 text-[#DC2626] opacity-80 group-hover:scale-110 transition-transform shrink-0" />
           </div>
           <div className="text-3xl font-extrabold text-[#DC2626] font-mono tabular-nums leading-none">
             {animHigh}
           </div>
           <div className="flex items-center justify-between text-[11px] text-slate-500 tabular-nums">
             <span>
-              Residual Sem.1:{' '}
+              Residual Semester 1:{' '}
               <strong className="text-[#B91C1C]">{analytics.residualHighCount}</strong>
             </span>
             <ArrowRight className="w-3.5 h-3.5 text-[#DC2626] opacity-0 group-hover:opacity-100 transition-opacity" />
@@ -356,20 +357,18 @@ export function HospitalDashboardView({
           onClick={() => jump({ tab: 'all-risk', level: 'Medium', group: 'ALL' })}
           className="liquid-glass liquid-glass-card glow-amber p-4 text-left flex flex-col justify-between gap-2 cursor-pointer group"
         >
-          <div className="flex items-center justify-between gap-1.5">
+          <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] font-bold uppercase tracking-wider text-[#B45309]">
               Medium Risk
             </span>
-            <span className="px-1.5 py-0.5 rounded-full bg-[#F59E0B] text-slate-950 font-mono text-[9.5px] font-bold">
-              5–11
-            </span>
+            <AlertCircle className="w-4 h-4 text-[#D97706] opacity-80 group-hover:scale-110 transition-transform shrink-0" />
           </div>
           <div className="text-3xl font-extrabold text-[#D97706] font-mono tabular-nums leading-none">
             {animMedium}
           </div>
           <div className="flex items-center justify-between text-[11px] text-slate-500 tabular-nums">
             <span>
-              Residual Sem.1:{' '}
+              Residual Semester 1:{' '}
               <strong className="text-[#B45309]">{analytics.residualMediumCount}</strong>
             </span>
             <ArrowRight className="w-3.5 h-3.5 text-[#D97706] opacity-0 group-hover:opacity-100 transition-opacity" />
@@ -382,20 +381,18 @@ export function HospitalDashboardView({
           onClick={() => jump({ tab: 'all-risk', level: 'Low', group: 'ALL' })}
           className="liquid-glass liquid-glass-card glow-green p-4 text-left flex flex-col justify-between gap-2 cursor-pointer group"
         >
-          <div className="flex items-center justify-between gap-1.5">
+          <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] font-bold uppercase tracking-wider text-[#15803D]">
               Low Risk
             </span>
-            <span className="px-1.5 py-0.5 rounded-full bg-[#009E49] text-white font-mono text-[9.5px] font-bold">
-              1–4
-            </span>
+            <ShieldCheck className="w-4 h-4 text-[#009E49] opacity-80 group-hover:scale-110 transition-transform shrink-0" />
           </div>
           <div className="text-3xl font-extrabold text-[#009E49] font-mono tabular-nums leading-none">
             {animLow}
           </div>
           <div className="flex items-center justify-between text-[11px] text-slate-500 tabular-nums">
             <span>
-              Residual Sem.1:{' '}
+              Residual Semester 1:{' '}
               <strong className="text-[#15803D]">{analytics.residualLowCount}</strong>
             </span>
             <ArrowRight className="w-3.5 h-3.5 text-[#009E49] opacity-0 group-hover:opacity-100 transition-opacity" />
