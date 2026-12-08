@@ -106,7 +106,7 @@ function shortenLabel(label: string, max = 18): string {
 
 const LEVEL_COLORS: Record<RiskLevel, string> = {
   High: '#DC2626',
-  Medium: '#F59E0B',
+  Moderate: '#F59E0B',
   Low: '#009E49',
 };
 
@@ -115,7 +115,7 @@ const SHORT_GROUP_LABELS: Record<RiskGroup, string> = {
   'Keselamatan Kebakaran': 'Kebakaran',
   'Pengelolaan Kedaruratan dan Bencana': 'Kedaruratan',
   Keamanan: 'Keamanan',
-  'Renovasi Konstruksi': 'Renovasi',
+  'Konstruksi dan Renovasi': 'Konstruksi & Renovasi',
   'Bahan dan Limbah Berbahaya': 'Bahan & Limbah B3',
   Utilitas: 'Utilitas',
   'Peralatan Medis': 'Peralatan Medis',
@@ -164,7 +164,7 @@ export function HospitalDashboardView({
     () =>
       [
         { name: 'High', value: analytics.highCount, color: LEVEL_COLORS.High },
-        { name: 'Medium', value: analytics.mediumCount, color: LEVEL_COLORS.Medium },
+        { name: 'Moderate', value: analytics.mediumCount, color: LEVEL_COLORS.Moderate },
         { name: 'Low', value: analytics.lowCount, color: LEVEL_COLORS.Low },
       ].filter((d) => d.value > 0),
     [analytics.highCount, analytics.mediumCount, analytics.lowCount]
@@ -174,7 +174,7 @@ export function HospitalDashboardView({
     () =>
       [
         { name: 'High', value: analytics.residualHighCount, color: LEVEL_COLORS.High },
-        { name: 'Medium', value: analytics.residualMediumCount, color: LEVEL_COLORS.Medium },
+        { name: 'Moderate', value: analytics.residualMediumCount, color: LEVEL_COLORS.Moderate },
         { name: 'Low', value: analytics.residualLowCount, color: LEVEL_COLORS.Low },
       ].filter((d) => d.value > 0),
     [analytics.residualHighCount, analytics.residualMediumCount, analytics.residualLowCount]
@@ -187,7 +187,7 @@ export function HospitalDashboardView({
         group: row.label as RiskGroup,
         shortName: SHORT_GROUP_LABELS[row.label as RiskGroup] ?? row.label,
         Low: row.low,
-        Medium: row.medium,
+        Moderate: row.medium,
         High: row.high,
         total: row.total,
       })),
@@ -351,15 +351,15 @@ export function HospitalDashboardView({
           </div>
         </button>
 
-        {/* KPI 4: Medium Risk */}
+        {/* KPI 4: Moderate Risk */}
         <button
           type="button"
-          onClick={() => jump({ tab: 'all-risk', level: 'Medium', group: 'ALL' })}
+          onClick={() => jump({ tab: 'all-risk', level: 'Moderate', group: 'ALL' })}
           className="liquid-glass liquid-glass-card glow-amber p-4 text-left flex flex-col justify-between gap-2 cursor-pointer group"
         >
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] font-bold uppercase tracking-wider text-[#B45309]">
-              Medium Risk
+              Moderate Risk
             </span>
             <AlertCircle className="w-4 h-4 text-[#D97706] opacity-80 group-hover:scale-110 transition-transform shrink-0" />
           </div>
@@ -598,7 +598,7 @@ export function HospitalDashboardView({
                 </span>
                 <span className="inline-flex items-center gap-1">
                   <span className="w-2.5 h-2.5 rounded-full bg-[#F59E0B]" />
-                  Medium
+                  Moderate
                 </span>
                 <span className="inline-flex items-center gap-1">
                   <span className="w-2.5 h-2.5 rounded-full bg-[#009E49]" />
@@ -625,7 +625,7 @@ export function HospitalDashboardView({
                 Distribusi 8 Risk Group · Klik Bar untuk Filter Langsung
               </h2>
               <p className="text-[10.5px] text-sky-100/80">
-                Komposisi Low, Medium, dan High pada setiap kelompok fasilitas rumah sakit
+                Komposisi Low, Moderate, dan High pada setiap kelompok fasilitas rumah sakit
               </p>
             </div>
             <button
@@ -690,7 +690,7 @@ export function HospitalDashboardView({
                     }}
                   />
                   <Bar
-                    dataKey="Medium"
+                    dataKey="Moderate"
                     stackId="grp"
                     fill="#F59E0B"
                     radius={[0, 0, 0, 0]}

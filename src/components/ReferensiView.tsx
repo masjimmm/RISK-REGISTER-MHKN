@@ -45,7 +45,7 @@ export const DEFAULT_REGULATIONS: ReferenceRegulation[] = [
     category: 'Umum',
     year: '2024',
     summary:
-      'Acuan utama penyusunan Risk Register MFK tahunan meliputi keselamatan, keamanan, bahan dan limbah berbahaya, kedaruratan dan bencana, keselamatan kebakaran, peralatan medis, utilitas, dan renovasi konstruksi.',
+      'Acuan utama penyusunan Risk Register MFK tahunan meliputi keselamatan, keamanan, bahan dan limbah berbahaya, kedaruratan dan bencana, keselamatan kebakaran, peralatan medis, utilitas, dan konstruksi dan renovasi.',
   },
   {
     id: 'reg-pu-26-2008',
@@ -96,10 +96,10 @@ export const DEFAULT_REGULATIONS: ReferenceRegulation[] = [
     id: 'reg-pmk-7-2019',
     code: 'Permenkes RI No. 7 Tahun 2019',
     title: 'Kesehatan Lingkungan Rumah Sakit dan Pengendalian Risiko Renovasi',
-    category: 'Renovasi Konstruksi',
+    category: 'Konstruksi dan Renovasi',
     year: '2019',
     summary:
-      'Persyaratan kualitas udara, air bersih, pengelolaan limbah cair IPAL, pengendalian vektor, serta asesmen risiko pengendalian infeksi PCRA dan ICRA sebelum pekerjaan renovasi konstruksi.',
+      'Persyaratan kualitas udara, air bersih, pengelolaan limbah cair IPAL, pengendalian vektor, serta asesmen risiko pengendalian infeksi PCRA dan ICRA sebelum pekerjaan konstruksi dan renovasi.',
   },
 ];
 
@@ -120,7 +120,7 @@ const GUIDE_STEPS: GuideStep[] = [
       'Setiap potensi risiko fasilitas dan keselamatan dikelompokkan berdasarkan 8 Risk Category strategis rumah sakit serta 8 Risk Group MFK resmi.',
     bullets: [
       'Risk Category: Operational, Clinical/Patient Safety, Strategic, Financial, Human Capital, Legal/Regulatory, Technology, dan Hazard.',
-      'Risk Group: Keselamatan, Keselamatan Kebakaran, Pengelolaan Kedaruratan dan Bencana, Keamanan, Renovasi Konstruksi, Bahan dan Limbah Berbahaya, Utilitas, dan Peralatan Medis.',
+      'Risk Group: Keselamatan, Keselamatan Kebakaran, Pengelolaan Kedaruratan dan Bencana, Keamanan, Konstruksi dan Renovasi, Bahan dan Limbah Berbahaya, Utilitas, dan Peralatan Medis.',
       'Penulisan pernyataan risiko memuat kejadian spesifik, penyebab akar masalah, dan dampak terukur secara bernomor.',
     ],
   },
@@ -132,7 +132,7 @@ const GUIDE_STEPS: GuideStep[] = [
       'Skor risiko awal dihitung dengan mengalikan tingkat keparahan dampak (Severity 1–5) dan kemungkinan kejadian (Likelihood 1–5).',
     bullets: [
       'Low Risk: skor 1–4 — Risiko dapat diterima dengan pengendalian rutin dan pemantauan berkala.',
-      'Medium Risk: skor 5–12 — Perlu rencana mitigasi terukur, penanggung jawab jelas, dan evaluasi Semester 1.',
+      'Moderate Risk: skor 5–12 — Perlu rencana mitigasi terukur, penanggung jawab jelas, dan evaluasi Semester.',
       'High Risk: skor 15–25 — Prioritas utama tindakan perbaikan segera, eskalasi manajemen, dan kontrol berlapis.',
     ],
   },
@@ -141,7 +141,7 @@ const GUIDE_STEPS: GuideStep[] = [
     title: 'Penetapan Risk Priority',
     tag: 'Risiko Prioritas Unit',
     summary:
-      'Risiko dengan skor Medium/High, dampak keselamatan pasien/staf signifikan, atau kepatuhan regulasi kritis ditandai sebagai Risk Priority.',
+      'Risiko dengan skor Moderate/High, dampak keselamatan pasien/staf signifikan, atau kepatuhan regulasi kritis ditandai sebagai Risk Priority.',
     bullets: [
       'Risiko prioritas otomatis tampil pada lembar Risk Assessment Priority dan Evaluasi Semester 1 Risk Priority.',
       'Wajib dilengkapi rencana mitigasi konkret, unit penanggung jawab Risk Owner, Due Date, serta indikator Measurement.',
@@ -182,8 +182,8 @@ const LEVEL_ACTIONS: Record<
       'Pertahankan SOP existing, inspeksi fasilitas berkala sesuai jadwal preventif, dan dokumentasikan bukti kepatuhan rutin di unit kerja.',
     tint: 'bg-[#DCFCE7]/80 border-[#86EFAC] text-[#14532D]',
   },
-  Medium: {
-    badge: 'Medium · Skor 5–12',
+  Moderate: {
+    badge: 'Moderate · Skor 5–12',
     headline: 'Risiko Menengah — Perlu Mitigasi Terjadwal & Pemantauan Semester',
     action:
       'Susun rencana mitigasi terukur dengan Risk Owner dan target waktu jelas, lengkapi indikator Measurement, lalu evaluasi ulang pada Semester 1.',
@@ -387,7 +387,7 @@ export function ReferensiView({
           <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
             <span className="px-2.5 py-0.5 rounded-full bg-[#009E49] text-white">Low 1–4</span>
             <span className="px-2.5 py-0.5 rounded-full bg-[#F59E0B] text-slate-950">
-              Medium 5–12
+              Moderate 5–12
             </span>
             <span className="px-2.5 py-0.5 rounded-full bg-[#DC2626] text-white">High 15–25</span>
           </div>
@@ -442,7 +442,7 @@ export function ReferensiView({
                         const cellStyle =
                           level === 'High'
                             ? 'bg-[#DC2626]/90 text-white hover:bg-[#DC2626]'
-                            : level === 'Medium'
+                            : level === 'Moderate'
                               ? 'bg-[#F59E0B]/90 text-slate-950 hover:bg-[#F59E0B]'
                               : 'bg-[#009E49]/90 text-white hover:bg-[#009E49]';
                         return (

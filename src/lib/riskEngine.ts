@@ -7,6 +7,8 @@ import {
   RiskCategory,
   RiskGroup,
   RiskLevel,
+  RpnAccumulationMode,
+  SemesterEvaluationEntry,
 } from '../types/riskRegister';
 
 export const RISK_CATEGORIES: RiskCategory[] = [
@@ -25,7 +27,7 @@ export const RISK_GROUPS: RiskGroup[] = [
   'Keselamatan Kebakaran',
   'Pengelolaan Kedaruratan dan Bencana',
   'Keamanan',
-  'Renovasi Konstruksi',
+  'Konstruksi dan Renovasi',
   'Bahan dan Limbah Berbahaya',
   'Utilitas',
   'Peralatan Medis',
@@ -36,11 +38,18 @@ export const RISK_GROUP_BANNERS: Record<RiskGroup, string> = {
   'Keselamatan Kebakaran': 'KESELAMATAN KEBAKARAN',
   'Pengelolaan Kedaruratan dan Bencana': 'PENGELOLAAN KEDARURATAN DAN BENCANA',
   Keamanan: 'KEAMANAN',
-  'Renovasi Konstruksi': 'RENOVASI KONSTRUKSI',
+  'Konstruksi dan Renovasi': 'KONSTRUKSI DAN RENOVASI',
   'Bahan dan Limbah Berbahaya': 'BAHAN DAN LIMBAH BERBAHAYA',
   Utilitas: 'UTILITAS',
   'Peralatan Medis': 'PERALATAN MEDIS',
 };
+
+export function normalizeRiskGroupName(raw: unknown): RiskGroup {
+  const s = typeof raw === 'string' ? raw.trim() : '';
+  if (s.toLowerCase() === 'renovasi konstruksi') return 'Konstruksi dan Renovasi';
+  if ((RISK_GROUPS as string[]).includes(s)) return s as RiskGroup;
+  return 'Keselamatan';
+}
 
 export interface ScaleCriterion {
   value: RatingScale;
@@ -107,12 +116,12 @@ export const LIKELIHOOD_CRITERIA: ScaleCriterion[] = [
 /**
  * 5x5 Hospital Risk Level classification:
  * - Low: 1–4
- * - Medium: 5–12
+ * - Moderate: 5–12
  * - High: 15–25
  */
 export function getRiskLevel(score: number): RiskLevel {
   if (score >= 15) return 'High';
-  if (score >= 5) return 'Medium';
+  if (score >= 5) return 'Moderate';
   return 'Low';
 }
 
@@ -179,14 +188,140 @@ export interface GroupedRisks {
   items: ComputedHospitalRisk[];
 }
 
+export interface AccumulatedEvaluationSummary {
+  evaluatedCount: number;
+  evidenceCount: number;
+  latestSeverity: EvalRatingScale;
+  latestLikelihood: EvalRatingScale;
+  latestResidualScore: number | null;
+  summedRpn: number | null;
+  latestRpn: number | null;
+  averageRpn: number | null;
+  effectiveAchievementRpn: number | null;
+  combinedImplementation: string;
+}
+
+/**
+ * Computes individual and accumulated RPN achievement across 6-month evaluation periods.
+ * - Single evaluated period: (inherent - residual) / inherent
+ * - Multiple evaluated periods:
+ *   - 'sum' (default): accumulates RPN achievements across all evaluated implementations (capped at 100%)
+ *   - 'latest': cumulative reduction from inherent to latest residual score
+ */
+export function computeAccumulatedEvaluationMetrics(
+  inherentRisk: number,
+  entries: SemesterEvaluationEntry[] | undefined,
+  mode: RpnAccumulationMode = 'sum',
+  fallback?: {
+    implementationSem1: string;
+    evalSeveritySem1: EvalRatingScale;
+    evalLikelihoodSem1: EvalRatingScale;
+  }
+): AccumulatedEvaluationSummary {
+  const list: SemesterEvaluationEntry[] =
+    Array.isArray(entries) && entries.length > 0
+      ? entries
+      : fallback &&
+          (fallback.implementationSem1.trim() ||
+            fallback.evalSeveritySem1 >= 1 ||
+            fallback.evalLikelihoodSem1 >= 1)
+        ? [
+            {
+              id: 'sem-1',
+              periodLabel: 'Semester 1 (6 Bulan)',
+              implementation: fallback.implementationSem1,
+              residualSeverity: fallback.evalSeveritySem1,
+              residualLikelihood: fallback.evalLikelihoodSem1,
+              evidences: [],
+            },
+          ]
+        : [];
+
+  const evidenceCount = list.reduce(
+    (acc, item) => acc + (Array.isArray(item.evidences) ? item.evidences.length : 0),
+    0
+  );
+
+  const evaluated = list.filter(
+    (item) => item.residualSeverity >= 1 && item.residualLikelihood >= 1
+  );
+
+  const implParts = list
+    .map((item, idx) => {
+      const txt = item.implementation.trim();
+      if (!txt) return '';
+      if (list.length === 1) return txt;
+      const shortLbl = item.periodLabel.trim() || `Sem.${idx + 1}`;
+      return `${shortLbl}: ${txt}`;
+    })
+    .filter(Boolean);
+
+  const combinedImplementation = implParts.join(' | ');
+
+  if (evaluated.length === 0 || inherentRisk <= 0) {
+    return {
+      evaluatedCount: 0,
+      evidenceCount,
+      latestSeverity: 0,
+      latestLikelihood: 0,
+      latestResidualScore: null,
+      summedRpn: null,
+      latestRpn: null,
+      averageRpn: null,
+      effectiveAchievementRpn: null,
+      combinedImplementation,
+    };
+  }
+
+  const latest = evaluated[evaluated.length - 1];
+  const latestSeverity = clampEvalScale(latest.residualSeverity);
+  const latestLikelihood = clampEvalScale(latest.residualLikelihood);
+  const latestResidualScore = latestSeverity * latestLikelihood;
+
+  const perEntryRpns = evaluated.map((entry) => {
+    const score = clampEvalScale(entry.residualSeverity) * clampEvalScale(entry.residualLikelihood);
+    return (inherentRisk - score) / inherentRisk;
+  });
+
+  const latestRpn = perEntryRpns[perEntryRpns.length - 1];
+  const averageRpn =
+    perEntryRpns.reduce((sum, val) => sum + val, 0) / perEntryRpns.length;
+  const rawSumRpn = perEntryRpns.reduce((sum, val) => sum + val, 0);
+  const summedRpn =
+    perEntryRpns.length === 1 ? latestRpn : Math.min(1, rawSumRpn);
+
+  const effectiveAchievementRpn =
+    perEntryRpns.length <= 1
+      ? latestRpn
+      : mode === 'latest'
+        ? latestRpn
+        : summedRpn;
+
+  return {
+    evaluatedCount: evaluated.length,
+    evidenceCount,
+    latestSeverity,
+    latestLikelihood,
+    latestResidualScore,
+    summedRpn,
+    latestRpn,
+    averageRpn,
+    effectiveAchievementRpn,
+    combinedImplementation,
+  };
+}
+
 /**
  * Sort risks strictly by official 8-group MFK order while preserving relative order inside each group,
- * and compute all derived risk scores, risk levels, and Semester 1 RPN achievements.
+ * and compute all derived risk scores, risk levels, and accumulated Semester RPN achievements.
  */
 export function computeHospitalRisks(risks: HospitalRiskRow[]): ComputedHospitalRisk[] {
   const groupOrder = new Map<RiskGroup, number>(RISK_GROUPS.map((g, idx) => [g, idx]));
 
-  const indexed = risks.map((r, originalIdx) => ({ r, originalIdx }));
+  const indexed = risks.map((r, originalIdx) => ({
+    r: { ...r, riskGroup: normalizeRiskGroupName(r.riskGroup) },
+    originalIdx,
+  }));
   indexed.sort((a, b) => {
     const ga = groupOrder.get(a.r.riskGroup) ?? 99;
     const gb = groupOrder.get(b.r.riskGroup) ?? 99;
@@ -205,15 +340,23 @@ export function computeHospitalRisks(risks: HospitalRiskRow[]): ComputedHospital
     const inherentRisk = severity * likelihood;
     const inherentLevel = getRiskLevel(inherentRisk);
 
-    const evalSeveritySem1 = clampEvalScale(r.evalSeveritySem1);
-    const evalLikelihoodSem1 = clampEvalScale(r.evalLikelihoodSem1);
-    const isEvaluatedSem1 = evalSeveritySem1 >= 1 && evalLikelihoodSem1 >= 1;
-    const residualRiskScore = isEvaluatedSem1 ? evalSeveritySem1 * evalLikelihoodSem1 : null;
+    const acc = computeAccumulatedEvaluationMetrics(
+      inherentRisk,
+      r.semesterEvaluations,
+      r.rpnAccumulationMode ?? 'sum',
+      {
+        implementationSem1: r.implementationSem1,
+        evalSeveritySem1: clampEvalScale(r.evalSeveritySem1),
+        evalLikelihoodSem1: clampEvalScale(r.evalLikelihoodSem1),
+      }
+    );
+
+    const evalSeveritySem1 = acc.latestSeverity;
+    const evalLikelihoodSem1 = acc.latestLikelihood;
+    const isEvaluatedSem1 = acc.evaluatedCount > 0;
+    const residualRiskScore = acc.latestResidualScore;
     const residualLevel = residualRiskScore !== null ? getRiskLevel(residualRiskScore) : null;
-    const achievementRpnSem1 =
-      residualRiskScore !== null && inherentRisk > 0
-        ? (inherentRisk - residualRiskScore) / inherentRisk
-        : null;
+    const achievementRpnSem1 = acc.effectiveAchievementRpn;
 
     let statusPerubahan: ComputedHospitalRisk['statusPerubahan'] = 'Belum Dievaluasi';
     if (residualRiskScore !== null) {
@@ -226,6 +369,10 @@ export function computeHospitalRisks(risks: HospitalRiskRow[]): ComputedHospital
       ...r,
       severity,
       likelihood,
+      implementationSem1:
+        r.semesterEvaluations && r.semesterEvaluations.length > 0
+          ? acc.combinedImplementation
+          : r.implementationSem1,
       evalSeveritySem1,
       evalLikelihoodSem1,
       globalNo: idx + 1,
@@ -236,6 +383,8 @@ export function computeHospitalRisks(risks: HospitalRiskRow[]): ComputedHospital
       residualRiskScore,
       residualLevel,
       achievementRpnSem1,
+      evaluatedPeriodCount: acc.evaluatedCount,
+      evidenceCount: acc.evidenceCount,
       statusPerubahan,
     };
   });
@@ -273,7 +422,7 @@ export function computeCategoryConsolidation(
       label: category,
       total: matched.length,
       low: matched.filter((r) => r.inherentLevel === 'Low').length,
-      medium: matched.filter((r) => r.inherentLevel === 'Medium').length,
+      medium: matched.filter((r) => r.inherentLevel === 'Moderate').length,
       high: matched.filter((r) => r.inherentLevel === 'High').length,
     };
   });
@@ -301,7 +450,7 @@ export function computeGroupConsolidation(
       label: group,
       total: matched.length,
       low: matched.filter((r) => r.inherentLevel === 'Low').length,
-      medium: matched.filter((r) => r.inherentLevel === 'Medium').length,
+      medium: matched.filter((r) => r.inherentLevel === 'Moderate').length,
       high: matched.filter((r) => r.inherentLevel === 'High').length,
     };
   });
@@ -349,11 +498,11 @@ export function computeDashboardAnalytics(items: ComputedHospitalRisk[]): Dashbo
   const evaluatedPriorityItems = priorityItems.filter((r) => r.isEvaluatedSem1);
 
   const lowCount = items.filter((r) => r.inherentLevel === 'Low').length;
-  const mediumCount = items.filter((r) => r.inherentLevel === 'Medium').length;
+  const mediumCount = items.filter((r) => r.inherentLevel === 'Moderate').length;
   const highCount = items.filter((r) => r.inherentLevel === 'High').length;
 
   const residualLowCount = evaluatedItems.filter((r) => r.residualLevel === 'Low').length;
-  const residualMediumCount = evaluatedItems.filter((r) => r.residualLevel === 'Medium').length;
+  const residualMediumCount = evaluatedItems.filter((r) => r.residualLevel === 'Moderate').length;
   const residualHighCount = evaluatedItems.filter((r) => r.residualLevel === 'High').length;
 
   const reducedRiskCount = evaluatedItems.filter((r) => r.statusPerubahan === 'Turun').length;

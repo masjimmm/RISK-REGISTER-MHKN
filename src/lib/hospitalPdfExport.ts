@@ -97,7 +97,7 @@ function getLevelColors(level: RiskLevel | null): {
   if (level === 'High') {
     return { fill: [220, 38, 38], text: [255, 255, 255] };
   }
-  if (level === 'Medium') {
+  if (level === 'Moderate') {
     return { fill: [245, 158, 11], text: [30, 41, 59] };
   }
   if (level === 'Low') {
@@ -228,7 +228,7 @@ function renderConsolidatedSheet(
   doc.setFontSize(8.2);
   doc.setTextColor(0, 59, 99);
   doc.text(
-    `Ringkasan Risiko :  Total ${analytics.totalRisks} Risiko   |   Priority: ${analytics.priorityRisks}   |   High (15-25): ${analytics.highCount}   |   Medium (5-12): ${analytics.mediumCount}   |   Low (1-4): ${analytics.lowCount}   |   Dievaluasi Sem.1: ${analytics.evaluatedCount}/${analytics.totalRisks}`,
+    `Ringkasan Risiko :  Total ${analytics.totalRisks} Risiko   |   Priority: ${analytics.priorityRisks}   |   High (15-25): ${analytics.highCount}   |   Moderate (5-12): ${analytics.mediumCount}   |   Low (1-4): ${analytics.lowCount}   |   Dievaluasi Sem.1: ${analytics.evaluatedCount}/${analytics.totalRisks}`,
     margin,
     startY + 2.5
   );
@@ -259,7 +259,7 @@ function renderConsolidatedSheet(
   autoTable(doc, {
     startY: startY + 10.5,
     margin: { left: margin, right: margin },
-    head: [['No', 'Risk Category', 'Total', 'Low (1-4)', 'Medium (5-12)', 'High (15-25)']],
+    head: [['No', 'Risk Category', 'Total', 'Low (1-4)', 'Moderate (5-12)', 'High (15-25)']],
     body: catBody,
     theme: 'grid',
     styles: {
@@ -330,7 +330,7 @@ function renderConsolidatedSheet(
   autoTable(doc, {
     startY: afterCatY + 9,
     margin: { left: margin, right: margin },
-    head: [['No', 'Risk Group (MFK)', 'Total', 'Low (1-4)', 'Medium (5-12)', 'High (15-25)']],
+    head: [['No', 'Risk Group (MFK)', 'Total', 'Low (1-4)', 'Moderate (5-12)', 'High (15-25)']],
     body: grpBody,
     theme: 'grid',
     styles: {

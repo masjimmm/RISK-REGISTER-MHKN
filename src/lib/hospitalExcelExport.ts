@@ -93,7 +93,7 @@ function applyRiskScoreStyle(cell: ExcelJS.Cell, score: number | null) {
   if (level === 'High') {
     cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: COLOR.highFill } };
     cell.font = { name: FONT_NAME, size: 10, bold: true, color: { argb: COLOR.highText } };
-  } else if (level === 'Medium') {
+  } else if (level === 'Moderate') {
     cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: COLOR.medFill } };
     cell.font = { name: FONT_NAME, size: 10, bold: true, color: { argb: COLOR.medText } };
   } else {
@@ -328,14 +328,14 @@ export async function exportHospitalRiskRegisterExcel(
     { width: 26 }, // B: RISK CATEGORY
     { width: 13 }, // C: Total Risks
     { width: 11 }, // D: Low
-    { width: 11 }, // E: Medium
+    { width: 11 }, // E: Moderate
     { width: 11 }, // F: High
     { width: 4 },  // G: Spacer
     { width: 8 },  // H: Nomor
     { width: 34 }, // I: RISK GROUP
     { width: 13 }, // J: Total Risks
     { width: 11 }, // K: Low
-    { width: 11 }, // L: Medium
+    { width: 11 }, // L: Moderate
     { width: 11 }, // M: High
   ];
 
@@ -362,8 +362,8 @@ export async function exportHospitalRiskRegisterExcel(
   rightBanner.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
   ws2.getRow(5).height = 28;
 
-  const leftCols = ['Nomor', 'RISK CATEGORY', 'Total Risks', 'Low', 'Medium', 'High'];
-  const rightCols = ['Nomor', 'RISK GROUP', 'Total Risks', 'Low', 'Medium', 'High'];
+  const leftCols = ['Nomor', 'RISK CATEGORY', 'Total Risks', 'Low', 'Moderate', 'High'];
+  const rightCols = ['Nomor', 'RISK GROUP', 'Total Risks', 'Low', 'Moderate', 'High'];
   const r6 = ws2.getRow(6);
   r6.height = 24;
 
@@ -374,7 +374,7 @@ export async function exportHospitalRiskRegisterExcel(
     if (label === 'Low') {
       cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: COLOR.medicalGreen } };
       cell.font = { name: FONT_NAME, size: 10, bold: true, color: { argb: COLOR.white } };
-    } else if (label === 'Medium') {
+    } else if (label === 'Moderate') {
       cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: COLOR.medHeader } };
       cell.font = { name: FONT_NAME, size: 10, bold: true, color: { argb: COLOR.textDark } };
     } else if (label === 'High') {

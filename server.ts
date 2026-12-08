@@ -45,8 +45,8 @@ const RISK_GROUP_CRITERIA: Record<string, string> = {
     'Kesiapsiagaan tanggap darurat, gempa bumi, banjir, wabah, kegagalan massal, dan rencana evakuasi bencana rumah sakit.',
   Keamanan:
     'Keamanan fisik gedung, kontrol akses, pencurian, kekerasan terhadap staf/pasien, CCTV, dan perlindungan area sensitif.',
-  'Renovasi Konstruksi':
-    'Pekerjaan renovasi, konstruksi, debu/ICRA, bising, getaran, dan keselamatan kontraktor di lingkungan rumah sakit.',
+  'Konstruksi dan Renovasi':
+    'Pekerjaan konstruksi, renovasi, debu/ICRA, bising, getaran, dan keselamatan kontraktor di lingkungan rumah sakit.',
   'Bahan dan Limbah Berbahaya':
     'Pengelolaan bahan kimia B3, gas bertekanan berbahaya, tumpahan bahan kimia, TPS limbah B3 medis/non-medis, dan IPAL.',
   Utilitas:
@@ -259,7 +259,7 @@ async function createApp() {
               'Tentukan apakah risiko fasilitas rumah sakit ini layak masuk daftar Risk Priority tahunan Mayapada Hospital Kuningan.',
             criteria: {
               true_description:
-                'Layak masuk Risk Priority: memiliki skor inherent risiko minimal Medium/High (>= 5), atau berpotensi mengganggu keselamatan pasien, keselamatan jiwa/kebakaran, kontinuitas utilitas vital, atau kepatuhan akreditasi rumah sakit.',
+                'Layak masuk Risk Priority: memiliki skor inherent risiko minimal Moderate/High (>= 5), atau berpotensi mengganggu keselamatan pasien, keselamatan jiwa/kebakaran, kontinuitas utilitas vital, atau kepatuhan akreditasi rumah sakit.',
               false_description:
                 'Non-Prioritas: risiko rendah (skor 1-4) dengan dampak terbatas dan tidak mengancam keselamatan pasien, nyawa, atau operasional vital.',
             },

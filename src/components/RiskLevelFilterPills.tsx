@@ -47,8 +47,8 @@ export function RiskLevelFilterPills({
       badgeInactive: 'bg-white/80 text-[#B91C1C]',
     },
     {
-      id: 'Medium',
-      label: 'Medium',
+      id: 'Moderate',
+      label: 'Moderate',
       count: counts?.medium,
       activeClass: 'bg-[#F59E0B] text-slate-950 border-[#D97706] shadow-sm shadow-[#F59E0B]/30',
       inactiveClass:

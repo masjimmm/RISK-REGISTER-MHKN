@@ -102,7 +102,7 @@ export function ConsolidatedRiskView({
       {!printOnlyMode && (
         <div className="no-print flex flex-wrap items-center justify-between gap-3">
           <div className="text-xs text-slate-600">
-            Rekapitulasi otomatis berdasarkan skor Inherent Risk: Low 1–4 · Medium 5–12 · High
+            Rekapitulasi otomatis berdasarkan skor Inherent Risk: Low 1–4 · Moderate 5–12 · High
             15–25.
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -185,7 +185,7 @@ export function ConsolidatedRiskView({
                   <th
                     className={`${smCol} px-3 py-2.5 text-center align-middle font-bold bg-[#F59E0B] text-slate-950 border border-slate-300/70 w-20`}
                   >
-                    Medium
+                    Moderate
                   </th>
                   <th className="px-3 py-2.5 text-center align-middle font-bold bg-[#DC2626] text-white border border-slate-300/70 w-20">
                     High
@@ -233,8 +233,8 @@ export function ConsolidatedRiskView({
                       <ColumnFilterInput
                         value={catFilters.medium}
                         onChange={(v) => setCatFilters((p) => ({ ...p, medium: v }))}
-                        placeholder="Med"
-                        ariaLabel="Filter Medium Risk Category"
+                        placeholder="Mod"
+                        ariaLabel="Filter Moderate Risk Category"
                         align="center"
                       />
                     </th>
@@ -355,7 +355,7 @@ export function ConsolidatedRiskView({
                   <th
                     className={`${smCol} px-3 py-2.5 text-center align-middle font-bold bg-[#F59E0B] text-slate-950 border border-slate-300/70 w-20`}
                   >
-                    Medium
+                    Moderate
                   </th>
                   <th className="px-3 py-2.5 text-center align-middle font-bold bg-[#DC2626] text-white border border-slate-300/70 w-20">
                     High
@@ -403,8 +403,8 @@ export function ConsolidatedRiskView({
                       <ColumnFilterInput
                         value={grpFilters.medium}
                         onChange={(v) => setGrpFilters((p) => ({ ...p, medium: v }))}
-                        placeholder="Med"
-                        ariaLabel="Filter Medium Risk Group"
+                        placeholder="Mod"
+                        ariaLabel="Filter Moderate Risk Group"
                         align="center"
                       />
                     </th>

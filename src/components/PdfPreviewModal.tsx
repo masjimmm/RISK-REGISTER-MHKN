@@ -172,7 +172,7 @@ function processSignatureUploadToTransparentPng(file: File): Promise<string> {
 
 function getPreviewBadgeClass(level: RiskLevel | null): string {
   if (level === 'High') return 'bg-[#DC2626] text-white';
-  if (level === 'Medium') return 'bg-[#F59E0B] text-slate-900';
+  if (level === 'Moderate') return 'bg-[#F59E0B] text-slate-900';
   if (level === 'Low') return 'bg-[#009E49] text-white';
   return 'bg-slate-100 text-slate-500';
 }
@@ -303,7 +303,7 @@ export const PdfPreviewModal: React.FC<PdfPreviewModalProps> = ({
             <span className="text-slate-300">|</span>
             <span className="text-[#DC2626]">High (15-25): {analytics.highCount}</span>
             <span className="text-slate-300">|</span>
-            <span className="text-amber-700">Medium (5-12): {analytics.mediumCount}</span>
+            <span className="text-amber-700">Moderate (5-12): {analytics.mediumCount}</span>
             <span className="text-slate-300">|</span>
             <span className="text-[#009E49]">Low (1-4): {analytics.lowCount}</span>
           </div>
@@ -320,7 +320,7 @@ export const PdfPreviewModal: React.FC<PdfPreviewModalProps> = ({
                     <th className="border border-slate-300 px-1.5 py-1 text-left">Risk Category</th>
                     <th className="border border-slate-300 px-1.5 py-1 text-center w-10">Total</th>
                     <th className="border border-slate-300 px-1.5 py-1 text-center w-10 bg-[#009E49]">Low</th>
-                    <th className="border border-slate-300 px-1.5 py-1 text-center w-10 bg-[#F59E0B] text-slate-900">Med</th>
+                    <th className="border border-slate-300 px-1.5 py-1 text-center w-10 bg-[#F59E0B] text-slate-900">Mod</th>
                     <th className="border border-slate-300 px-1.5 py-1 text-center w-10 bg-[#DC2626]">High</th>
                   </tr>
                 </thead>
@@ -367,7 +367,7 @@ export const PdfPreviewModal: React.FC<PdfPreviewModalProps> = ({
                     <th className="border border-slate-300 px-1.5 py-1 text-left">Risk Group (MFK)</th>
                     <th className="border border-slate-300 px-1.5 py-1 text-center w-10">Total</th>
                     <th className="border border-slate-300 px-1.5 py-1 text-center w-10 bg-[#009E49]">Low</th>
-                    <th className="border border-slate-300 px-1.5 py-1 text-center w-10 bg-[#F59E0B] text-slate-900">Med</th>
+                    <th className="border border-slate-300 px-1.5 py-1 text-center w-10 bg-[#F59E0B] text-slate-900">Mod</th>
                     <th className="border border-slate-300 px-1.5 py-1 text-center w-10 bg-[#DC2626]">High</th>
                   </tr>
                 </thead>

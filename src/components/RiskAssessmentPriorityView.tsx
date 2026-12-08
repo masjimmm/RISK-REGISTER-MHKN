@@ -97,7 +97,7 @@ export function RiskAssessmentPriorityView({
     () => ({
       all: priorityRisks.length,
       high: priorityRisks.filter((r) => r.inherentLevel === 'High').length,
-      medium: priorityRisks.filter((r) => r.inherentLevel === 'Medium').length,
+      medium: priorityRisks.filter((r) => r.inherentLevel === 'Moderate').length,
       low: priorityRisks.filter((r) => r.inherentLevel === 'Low').length,
     }),
     [priorityRisks]

@@ -4,26 +4,37 @@ import {
   AlertTriangle,
   ArrowRight,
   CheckCircle2,
+  Download,
+  Eye,
+  FileText,
   Info,
   Loader2,
+  Paperclip,
+  Plus,
   Scale,
   SearchCheck,
   Sparkles,
+  Trash2,
+  Upload,
   Wand2,
   X,
 } from 'lucide-react';
 import {
   EvalRatingScale,
+  EvaluationEvidenceFile,
   HospitalRiskRow,
   RatingScale,
   RiskCategory,
   RiskGroup,
+  RpnAccumulationMode,
+  SemesterEvaluationEntry,
 } from '../types/riskRegister';
 import {
   LIKELIHOOD_CRITERIA,
   RISK_CATEGORIES,
   RISK_GROUPS,
   SEVERITY_CRITERIA,
+  computeAccumulatedEvaluationMetrics,
   findDuplicateRisk,
   formatPercent,
   getRiskLevel,
@@ -86,6 +97,115 @@ const PILLAR_LABELS: Record<RiskPillarField, string> = {
   measurement: 'MEASUREMENT',
 };
 
+const MAX_DOCUMENT_BYTES = 1.5 * 1024 * 1024; // 1.5 MB per non-image document to stay safe within localStorage quota
+const MAX_IMAGE_DIMENSION = 1280;
+
+function formatFileSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function createDefaultEvaluationEntry(index: number): SemesterEvaluationEntry {
+  return {
+    id: `sem-${Date.now()}-${index}-${Math.random().toString(36).slice(2, 6)}`,
+    periodLabel: `Semester ${index + 1} (6 Bulan)`,
+    implementation: '',
+    residualSeverity: 0,
+    residualLikelihood: 0,
+    evidences: [],
+  };
+}
+
+function buildInitialEvaluations(initialRisk: HospitalRiskRow | null): SemesterEvaluationEntry[] {
+  if (initialRisk && Array.isArray(initialRisk.semesterEvaluations) && initialRisk.semesterEvaluations.length > 0) {
+    return initialRisk.semesterEvaluations.map((entry, idx) => ({
+      id: entry.id || `sem-${idx + 1}`,
+      periodLabel: entry.periodLabel || `Semester ${idx + 1} (6 Bulan)`,
+      implementation: entry.implementation || '',
+      residualSeverity: entry.residualSeverity || 0,
+      residualLikelihood: entry.residualLikelihood || 0,
+      evidences: Array.isArray(entry.evidences) ? entry.evidences.map((ev) => ({ ...ev })) : [],
+    }));
+  }
+
+  return [
+    {
+      id: 'sem-1',
+      periodLabel: 'Semester 1 (6 Bulan)',
+      implementation: initialRisk?.implementationSem1 || '',
+      residualSeverity: initialRisk?.evalSeveritySem1 || 0,
+      residualLikelihood: initialRisk?.evalLikelihoodSem1 || 0,
+      evidences: [],
+    },
+  ];
+}
+
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result ?? ''));
+    reader.onerror = () => reject(new Error(`Gagal membaca berkas "${file.name}".`));
+    reader.readAsDataURL(file);
+  });
+}
+
+async function compressImageDataUrl(dataUrl: string): Promise<string> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const { naturalWidth: w, naturalHeight: h } = img;
+      if (!w || !h) {
+        resolve(dataUrl);
+        return;
+      }
+      const scale = Math.min(1, MAX_IMAGE_DIMENSION / Math.max(w, h));
+      const targetW = Math.max(1, Math.round(w * scale));
+      const targetH = Math.max(1, Math.round(h * scale));
+      const canvas = document.createElement('canvas');
+      canvas.width = targetW;
+      canvas.height = targetH;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        resolve(dataUrl);
+        return;
+      }
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, targetW, targetH);
+      ctx.drawImage(img, 0, 0, targetW, targetH);
+      try {
+        resolve(canvas.toDataURL('image/jpeg', 0.78));
+      } catch {
+        resolve(dataUrl);
+      }
+    };
+    img.onerror = () => resolve(dataUrl);
+    img.src = dataUrl;
+  });
+}
+
+async function processEvidenceFile(file: File): Promise<EvaluationEvidenceFile> {
+  const isImage = file.type.startsWith('image/');
+  if (!isImage && file.size > MAX_DOCUMENT_BYTES) {
+    throw new Error(
+      `Ukuran dokumen "${file.name}" melebihi batas 1,5 MB (${formatFileSize(file.size)}). Mohon kompres berkas terlebih dahulu.`
+    );
+  }
+  const rawDataUrl = await readFileAsDataUrl(file);
+  const finalDataUrl = isImage ? await compressImageDataUrl(rawDataUrl) : rawDataUrl;
+  const approxBytes = Math.round((finalDataUrl.length * 3) / 4);
+
+  return {
+    id: `ev-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    name: file.name,
+    mimeType: isImage ? 'image/jpeg' : file.type || 'application/octet-stream',
+    size: isImage ? Math.min(file.size, approxBytes) : file.size,
+    dataUrl: finalDataUrl,
+    uploadedAt: new Date().toISOString(),
+  };
+}
+
 export function RiskEditorModal({
   open,
   initialRisk,
@@ -107,9 +227,13 @@ export function RiskEditorModal({
   const [dueDate, setDueDate] = useState(defaultYear);
   const [isPriority, setIsPriority] = useState(defaultPriority);
   const [measurement, setMeasurement] = useState('');
-  const [implementationSem1, setImplementationSem1] = useState('');
-  const [evalSeveritySem1, setEvalSeveritySem1] = useState<EvalRatingScale>(0);
-  const [evalLikelihoodSem1, setEvalLikelihoodSem1] = useState<EvalRatingScale>(0);
+  const [semesterEvaluations, setSemesterEvaluations] = useState<SemesterEvaluationEntry[]>(() =>
+    buildInitialEvaluations(null)
+  );
+  const [rpnAccumulationMode, setRpnAccumulationMode] = useState<RpnAccumulationMode>('sum');
+  const [uploadingEntryId, setUploadingEntryId] = useState<string | null>(null);
+  const [evidenceError, setEvidenceError] = useState<string | null>(null);
+  const [previewEvidence, setPreviewEvidence] = useState<EvaluationEvidenceFile | null>(null);
   const [showScaleGuide, setShowScaleGuide] = useState(false);
 
   // Calibrated Score AI (gemini-decision-1)
@@ -142,9 +266,8 @@ export function RiskEditorModal({
       setDueDate(initialRisk.dueDate || defaultYear);
       setIsPriority(initialRisk.isPriority);
       setMeasurement(initialRisk.measurement);
-      setImplementationSem1(initialRisk.implementationSem1);
-      setEvalSeveritySem1(initialRisk.evalSeveritySem1);
-      setEvalLikelihoodSem1(initialRisk.evalLikelihoodSem1);
+      setSemesterEvaluations(buildInitialEvaluations(initialRisk));
+      setRpnAccumulationMode(initialRisk.rpnAccumulationMode ?? 'sum');
     } else {
       setRiskCategory('Hazard');
       setRiskGroup('Keselamatan');
@@ -158,10 +281,12 @@ export function RiskEditorModal({
       setDueDate(defaultYear);
       setIsPriority(defaultPriority);
       setMeasurement('');
-      setImplementationSem1('');
-      setEvalSeveritySem1(0);
-      setEvalLikelihoodSem1(0);
+      setSemesterEvaluations(buildInitialEvaluations(null));
+      setRpnAccumulationMode('sum');
     }
+    setUploadingEntryId(null);
+    setEvidenceError(null);
+    setPreviewEvidence(null);
     setCalibrationError(null);
     setCalibrationResult(null);
     setAssistBusy(null);
@@ -170,7 +295,13 @@ export function RiskEditorModal({
     setCrossCheckResult(null);
 
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        setPreviewEvidence((prev) => {
+          if (prev) return null;
+          onClose();
+          return null;
+        });
+      }
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
@@ -179,14 +310,66 @@ export function RiskEditorModal({
   if (!open) return null;
 
   const inherentRisk = severity * likelihood;
-  const residualScore =
-    evalSeveritySem1 >= 1 && evalLikelihoodSem1 >= 1
-      ? evalSeveritySem1 * evalLikelihoodSem1
-      : null;
-  const achievementRpn =
-    residualScore !== null && inherentRisk > 0
-      ? (inherentRisk - residualScore) / inherentRisk
-      : null;
+  const evalSummary = computeAccumulatedEvaluationMetrics(
+    inherentRisk,
+    semesterEvaluations,
+    rpnAccumulationMode
+  );
+
+  const handleAddEvaluationPeriod = () => {
+    setEvidenceError(null);
+    setSemesterEvaluations((prev) => [...prev, createDefaultEvaluationEntry(prev.length)]);
+  };
+
+  const handleRemoveEvaluationPeriod = (entryId: string) => {
+    setEvidenceError(null);
+    setSemesterEvaluations((prev) => prev.filter((item) => item.id !== entryId));
+  };
+
+  const handleUpdateEvaluationEntry = (
+    entryId: string,
+    patch: Partial<Omit<SemesterEvaluationEntry, 'id' | 'evidences'>>
+  ) => {
+    setSemesterEvaluations((prev) =>
+      prev.map((item) => (item.id === entryId ? { ...item, ...patch } : item))
+    );
+  };
+
+  const handleUploadEvidenceFiles = async (entryId: string, files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    setEvidenceError(null);
+    setUploadingEntryId(entryId);
+    try {
+      const processed: EvaluationEvidenceFile[] = [];
+      for (const file of Array.from(files)) {
+        const item = await processEvidenceFile(file);
+        processed.push(item);
+      }
+      setSemesterEvaluations((prev) =>
+        prev.map((entry) =>
+          entry.id === entryId
+            ? { ...entry, evidences: [...(entry.evidences || []), ...processed] }
+            : entry
+        )
+      );
+    } catch (err) {
+      setEvidenceError(
+        err instanceof Error ? err.message : 'Gagal mengunggah berkas foto atau dokumen.'
+      );
+    } finally {
+      setUploadingEntryId(null);
+    }
+  };
+
+  const handleRemoveEvidenceFile = (entryId: string, evidenceId: string) => {
+    setSemesterEvaluations((prev) =>
+      prev.map((entry) =>
+        entry.id === entryId
+          ? { ...entry, evidences: (entry.evidences || []).filter((ev) => ev.id !== evidenceId) }
+          : entry
+      )
+    );
+  };
 
   const pillarStatus: Record<RiskPillarField, boolean> = {
     risk: isMeaningfulPillarText(risk),
@@ -215,6 +398,39 @@ export function RiskEditorModal({
       return;
     }
     const uid = initialRisk?.uid || `fms-risk-${Date.now()}`;
+    const cleanedEntries: SemesterEvaluationEntry[] = semesterEvaluations
+      .map((entry, idx) => ({
+        id: entry.id || `sem-${idx + 1}`,
+        periodLabel: entry.periodLabel.trim() || `Semester ${idx + 1} (6 Bulan)`,
+        implementation: entry.implementation.trim(),
+        residualSeverity: entry.residualSeverity,
+        residualLikelihood: entry.residualLikelihood,
+        evidences: Array.isArray(entry.evidences) ? entry.evidences : [],
+      }))
+      .filter(
+        (entry, idx, arr) =>
+          arr.length > 1 ||
+          entry.implementation.length > 0 ||
+          entry.residualSeverity >= 1 ||
+          entry.residualLikelihood >= 1 ||
+          entry.evidences.length > 0 ||
+          idx === 0
+      );
+
+    const hasMeaningfulEntries = cleanedEntries.some(
+      (e) =>
+        e.implementation.length > 0 ||
+        e.residualSeverity >= 1 ||
+        e.residualLikelihood >= 1 ||
+        (e.evidences?.length ?? 0) > 0
+    );
+
+    const syncedSummary = computeAccumulatedEvaluationMetrics(
+      inherentRisk,
+      hasMeaningfulEntries ? cleanedEntries : [],
+      rpnAccumulationMode
+    );
+
     onSave({
       uid,
       riskCategory,
@@ -229,9 +445,11 @@ export function RiskEditorModal({
       dueDate: dueDate.trim() || defaultYear,
       isPriority,
       measurement: measurement.trim(),
-      implementationSem1: implementationSem1.trim(),
-      evalSeveritySem1,
-      evalLikelihoodSem1,
+      implementationSem1: syncedSummary.combinedImplementation,
+      evalSeveritySem1: syncedSummary.latestSeverity,
+      evalLikelihoodSem1: syncedSummary.latestLikelihood,
+      semesterEvaluations: hasMeaningfulEntries ? cleanedEntries : [],
+      rpnAccumulationMode,
     });
     onClose();
   };
@@ -1024,65 +1242,384 @@ export function RiskEditorModal({
             </label>
           </div>
 
-          {/* Semester 1 Residual Evaluation */}
+          {/* Multi-Period (Per 6 Bulan) Residual Evaluation + Accumulated RPN + Photo/Document Evidence */}
           <div className="liquid-glass-inner p-4 space-y-3">
-            <div className="font-bold text-[#003B63]">
-              Monitoring &amp; Evaluasi Semester 1 · Kosongkan bila belum dievaluasi
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="font-bold text-[#003B63]">
+                  Monitoring &amp; Evaluasi Semester · Kosongkan bila belum dievaluasi
+                </div>
+                <div className="text-[10.5px] text-slate-500 mt-0.5">
+                  Evaluasi berkala per 6 bulan · Tambah periode untuk akumulasi Achievement RPN &amp; lampirkan bukti foto/dokumen
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleAddEvaluationPeriod}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-[#005A9C] to-[#009E49] hover:opacity-95 text-white text-[11px] font-bold shadow-xs transition-opacity cursor-pointer whitespace-nowrap"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Tambah Periode (6 Bulan)</span>
+              </button>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 items-center">
-              <label className="block">
-                <span className="font-semibold text-slate-700">IMPLEMENTATION SEMESTER 1</span>
-                <input
-                  type="text"
-                  value={implementationSem1}
-                  onChange={(e) => setImplementationSem1(e.target.value)}
-                  placeholder="Contoh: 100%"
-                  className="mt-1 w-full px-3 py-2 rounded-xl border border-[#C6DCEB] bg-white font-mono"
-                />
-              </label>
 
-              <label className="block">
-                <span className="font-semibold text-slate-700">RESIDUAL SEVERITY</span>
-                <select
-                  value={evalSeveritySem1}
-                  onChange={(e) => setEvalSeveritySem1(Number(e.target.value) as EvalRatingScale)}
-                  className="mt-1 w-full px-3 py-2 rounded-xl border border-[#C6DCEB] bg-white font-semibold"
+            {evidenceError && (
+              <div
+                role="alert"
+                className="rounded-xl bg-amber-50 border border-amber-300/90 px-3 py-2 flex items-start gap-2 text-[11px] text-amber-950 font-medium"
+              >
+                <AlertTriangle className="w-3.5 h-3.5 text-[#D97706] shrink-0 mt-0.5" />
+                <span>{evidenceError}</span>
+              </div>
+            )}
+
+            {semesterEvaluations.length === 0 ? (
+              <div className="rounded-xl bg-white/75 border border-dashed border-[#B8D9EE] p-4 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
+                <span>
+                  Belum ada periode evaluasi per 6 bulan. Risiko akan tersimpan dengan status belum dievaluasi.
+                </span>
+                <button
+                  type="button"
+                  onClick={handleAddEvaluationPeriod}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#EBF5FC] hover:bg-[#005A9C] text-[#005A9C] hover:text-white border border-[#C6DCEB] font-semibold transition-colors cursor-pointer"
                 >
-                  <option value={0}>Belum Dievaluasi</option>
-                  {[1, 2, 3, 4, 5].map((n) => (
-                    <option key={n} value={n}>
-                      {n}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  <Plus className="w-3 h-3" />
+                  <span>Tambah Semester 1</span>
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {semesterEvaluations.map((entry, idx) => {
+                  const entryResidual =
+                    entry.residualSeverity >= 1 && entry.residualLikelihood >= 1
+                      ? entry.residualSeverity * entry.residualLikelihood
+                      : null;
+                  const entryRpn =
+                    entryResidual !== null && inherentRisk > 0
+                      ? (inherentRisk - entryResidual) / inherentRisk
+                      : null;
+                  const evidences = Array.isArray(entry.evidences) ? entry.evidences : [];
+                  const isUploadingThis = uploadingEntryId === entry.id;
 
-              <label className="block">
-                <span className="font-semibold text-slate-700">RESIDUAL LIKELIHOOD</span>
-                <select
-                  value={evalLikelihoodSem1}
-                  onChange={(e) => setEvalLikelihoodSem1(Number(e.target.value) as EvalRatingScale)}
-                  className="mt-1 w-full px-3 py-2 rounded-xl border border-[#C6DCEB] bg-white font-semibold"
-                >
-                  <option value={0}>Belum Dievaluasi</option>
-                  {[1, 2, 3, 4, 5].map((n) => (
-                    <option key={n} value={n}>
-                      {n}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  return (
+                    <div
+                      key={entry.id}
+                      className="rounded-xl bg-white/75 border border-[#C6DCEB]/85 p-3 space-y-2.5"
+                    >
+                      {/* Period Header Bar: Label + Delete */}
+                      <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-200/70">
+                        <div className="flex items-center gap-2 flex-1 min-w-[200px]">
+                          <span className="px-2 py-0.5 rounded-lg bg-[#003B63] text-white font-mono text-[10.5px] font-bold shrink-0">
+                            #{idx + 1}
+                          </span>
+                          <input
+                            type="text"
+                            value={entry.periodLabel}
+                            onChange={(e) =>
+                              handleUpdateEvaluationEntry(entry.id, {
+                                periodLabel: e.target.value,
+                              })
+                            }
+                            aria-label={`Label periode evaluasi ${idx + 1}`}
+                            placeholder={`Semester ${idx + 1} (6 Bulan)`}
+                            className="flex-1 max-w-xs px-2.5 py-1 rounded-lg border border-[#C6DCEB] bg-white font-semibold text-[#003B63] text-[11.5px] focus:outline-none focus:border-[#005A9C]"
+                          />
+                        </div>
 
-              <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-white border border-slate-200/80">
-                <div>
-                  <div className="text-[10.5px] font-semibold text-slate-500">ACHIEVEMENT RPN</div>
-                  <div className="text-sm font-bold font-mono text-[#009E49] tabular-nums">
-                    {formatPercent(achievementRpn, 0)}
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveEvaluationPeriod(entry.id)}
+                          aria-label={`Hapus ${entry.periodLabel || `Periode ${idx + 1}`}`}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold text-rose-600 hover:bg-rose-50 border border-rose-200/80 transition-colors cursor-pointer shrink-0"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                          <span>Hapus</span>
+                        </button>
+                      </div>
+
+                      {/* Preserved 4-Column Evaluation Controls */}
+                      <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 items-center">
+                        <label className="block">
+                          <span className="font-semibold text-slate-700">
+                            IMPLEMENTATION {semesterEvaluations.length > 1 ? `(${idx + 1})` : 'SEMESTER 1'}
+                          </span>
+                          <input
+                            type="text"
+                            value={entry.implementation}
+                            onChange={(e) =>
+                              handleUpdateEvaluationEntry(entry.id, {
+                                implementation: e.target.value,
+                              })
+                            }
+                            placeholder="Contoh: 100%"
+                            className="mt-1 w-full px-3 py-2 rounded-xl border border-[#C6DCEB] bg-white font-mono"
+                          />
+                        </label>
+
+                        <label className="block">
+                          <span className="font-semibold text-slate-700">RESIDUAL SEVERITY</span>
+                          <select
+                            value={entry.residualSeverity}
+                            onChange={(e) =>
+                              handleUpdateEvaluationEntry(entry.id, {
+                                residualSeverity: Number(e.target.value) as EvalRatingScale,
+                              })
+                            }
+                            className="mt-1 w-full px-3 py-2 rounded-xl border border-[#C6DCEB] bg-white font-semibold"
+                          >
+                            <option value={0}>Belum Dievaluasi</option>
+                            {[1, 2, 3, 4, 5].map((n) => (
+                              <option key={n} value={n}>
+                                {n}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+
+                        <label className="block">
+                          <span className="font-semibold text-slate-700">RESIDUAL LIKELIHOOD</span>
+                          <select
+                            value={entry.residualLikelihood}
+                            onChange={(e) =>
+                              handleUpdateEvaluationEntry(entry.id, {
+                                residualLikelihood: Number(e.target.value) as EvalRatingScale,
+                              })
+                            }
+                            className="mt-1 w-full px-3 py-2 rounded-xl border border-[#C6DCEB] bg-white font-semibold"
+                          >
+                            <option value={0}>Belum Dievaluasi</option>
+                            {[1, 2, 3, 4, 5].map((n) => (
+                              <option key={n} value={n}>
+                                {n}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+
+                        <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-white border border-slate-200/80">
+                          <div>
+                            <div className="text-[10.5px] font-semibold text-slate-500">
+                              ACHIEVEMENT RPN
+                            </div>
+                            <div
+                              className={`text-sm font-bold font-mono tabular-nums ${
+                                (entryRpn ?? 0) < 0 ? 'text-[#DC2626]' : 'text-[#009E49]'
+                              }`}
+                            >
+                              {formatPercent(entryRpn, 0)}
+                            </div>
+                          </div>
+                          <RiskScoreCell score={entryResidual} compact />
+                        </div>
+                      </div>
+
+                      {/* Bukti Foto / Dokumen Input per Period */}
+                      <div className="pt-2 border-t border-slate-200/70 space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-600">
+                            <Paperclip className="w-3.5 h-3.5 text-[#005A9C]" />
+                            <span>Bukti Foto / Dokumen Implementasi</span>
+                            {evidences.length > 0 && (
+                              <span className="px-1.5 py-0.5 rounded-md bg-[#EBF5FC] text-[#005A9C] font-mono text-[10px] font-bold">
+                                {evidences.length} berkas
+                              </span>
+                            )}
+                          </div>
+
+                          <label
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-[#C6DCEB] bg-[#F2F8FC] hover:bg-[#E1F0FA] text-[#003B63] text-[11px] font-semibold transition-colors ${
+                              isUploadingThis ? 'opacity-60 cursor-wait' : 'cursor-pointer'
+                            }`}
+                          >
+                            {isUploadingThis ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin text-[#005A9C]" />
+                            ) : (
+                              <Upload className="w-3.5 h-3.5 text-[#005A9C]" />
+                            )}
+                            <span>{isUploadingThis ? 'Memproses...' : 'Unggah Foto / Dokumen'}</span>
+                            <input
+                              type="file"
+                              multiple
+                              disabled={isUploadingThis}
+                              accept="image/*,.pdf,.doc,.docx,.xls,.xlsx"
+                              onChange={(e) => {
+                                void handleUploadEvidenceFiles(entry.id, e.target.files);
+                                e.target.value = '';
+                              }}
+                              className="sr-only"
+                            />
+                          </label>
+                        </div>
+
+                        {evidences.length > 0 && (
+                          <div className="flex flex-wrap gap-2">
+                            {evidences.map((ev) => {
+                              const isImg = ev.mimeType.startsWith('image/');
+                              return (
+                                <div
+                                  key={ev.id}
+                                  className="inline-flex items-center gap-2 max-w-[260px] rounded-xl bg-white border border-slate-200/90 px-2 py-1.5 shadow-xs"
+                                >
+                                  {isImg ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => setPreviewEvidence(ev)}
+                                      title="Pratinjau foto"
+                                      className="w-9 h-9 rounded-lg overflow-hidden border border-slate-200 shrink-0 cursor-pointer hover:opacity-90"
+                                    >
+                                      <img
+                                        src={ev.dataUrl}
+                                        alt={ev.name}
+                                        className="w-full h-full object-cover"
+                                      />
+                                    </button>
+                                  ) : (
+                                    <div className="w-9 h-9 rounded-lg bg-[#EBF5FC] border border-[#C6DCEB] flex items-center justify-center shrink-0">
+                                      <FileText className="w-4 h-4 text-[#005A9C]" />
+                                    </div>
+                                  )}
+
+                                  <div className="min-w-0 flex-1">
+                                    <div
+                                      className="text-[11px] font-semibold text-slate-800 truncate"
+                                      title={ev.name}
+                                    >
+                                      {ev.name}
+                                    </div>
+                                    <div className="text-[10px] text-slate-500 font-mono">
+                                      {formatFileSize(ev.size)}
+                                    </div>
+                                  </div>
+
+                                  <div className="flex items-center gap-0.5 shrink-0">
+                                    {isImg && (
+                                      <button
+                                        type="button"
+                                        onClick={() => setPreviewEvidence(ev)}
+                                        aria-label={`Lihat ${ev.name}`}
+                                        title="Lihat foto"
+                                        className="p-1 rounded-md text-[#005A9C] hover:bg-[#EBF5FC] cursor-pointer"
+                                      >
+                                        <Eye className="w-3.5 h-3.5" />
+                                      </button>
+                                    )}
+                                    <a
+                                      href={ev.dataUrl}
+                                      download={ev.name}
+                                      aria-label={`Unduh ${ev.name}`}
+                                      title="Unduh berkas"
+                                      className="p-1 rounded-md text-[#007A3D] hover:bg-emerald-50"
+                                    >
+                                      <Download className="w-3.5 h-3.5" />
+                                    </a>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleRemoveEvidenceFile(entry.id, ev.id)}
+                                      aria-label={`Hapus ${ev.name}`}
+                                      title="Hapus berkas"
+                                      className="p-1 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                                    >
+                                      <X className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Accumulated Achievement RPN Summary Bar (when 2+ implementation periods exist) */}
+            {semesterEvaluations.length >= 2 && (
+              <div className="rounded-xl bg-gradient-to-r from-[#EBF5FC] via-white/95 to-[#ECFDF3] border border-[#B8D9EE] p-3 flex flex-wrap items-center justify-between gap-3">
+                <div className="space-y-1 min-w-[220px]">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-bold text-[#003B63]">
+                      Akumulasi Achievement RPN ({evalSummary.evaluatedCount}/{semesterEvaluations.length} Periode)
+                    </span>
+                    {evalSummary.evidenceCount > 0 && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-emerald-200 text-[#007A3D] text-[10px] font-bold">
+                        <Paperclip className="w-2.5 h-2.5" />
+                        <span>{evalSummary.evidenceCount} Bukti</span>
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-[10.5px] text-slate-600">
+                    {evalSummary.evaluatedCount >= 2 ? (
+                      <span>
+                        {semesterEvaluations
+                          .filter((e) => e.residualSeverity >= 1 && e.residualLikelihood >= 1)
+                          .map((e, i) => {
+                            const sc = e.residualSeverity * e.residualLikelihood;
+                            const rpn = inherentRisk > 0 ? (inherentRisk - sc) / inherentRisk : 0;
+                            return `${e.periodLabel || `Sem.${i + 1}`}: ${formatPercent(rpn, 0)}`;
+                          })
+                          .join(' + ')}{' '}
+                        ={' '}
+                        <strong className="text-[#007A3D]">
+                          {formatPercent(evalSummary.summedRpn, 0)}
+                        </strong>
+                        {rpnAccumulationMode === 'sum' ? ' (maks. 100%)' : ''}
+                      </span>
+                    ) : (
+                      <span>
+                        Isi Residual Severity &amp; Likelihood pada minimal 2 periode untuk melihat total akumulasi RPN.
+                      </span>
+                    )}
                   </div>
                 </div>
-                <RiskScoreCell score={residualScore} compact />
+
+                <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                  <div className="inline-flex items-center p-0.5 rounded-lg bg-white border border-[#C6DCEB] text-[10.5px]">
+                    <button
+                      type="button"
+                      onClick={() => setRpnAccumulationMode('sum')}
+                      className={`px-2 py-1 rounded-md font-bold transition-colors cursor-pointer ${
+                        rpnAccumulationMode === 'sum'
+                          ? 'bg-[#003B63] text-white'
+                          : 'text-slate-600 hover:text-[#003B63]'
+                      }`}
+                    >
+                      Akumulasi (+)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRpnAccumulationMode('latest')}
+                      className={`px-2 py-1 rounded-md font-bold transition-colors cursor-pointer ${
+                        rpnAccumulationMode === 'latest'
+                          ? 'bg-[#003B63] text-white'
+                          : 'text-slate-600 hover:text-[#003B63]'
+                      }`}
+                    >
+                      Residual Terakhir
+                    </button>
+                  </div>
+
+                  <div className="flex items-center gap-2.5 px-3 py-1.5 rounded-xl bg-white border border-[#B8D9EE] shadow-xs">
+                    <div>
+                      <div className="text-[9.5px] font-bold uppercase tracking-wide text-slate-500">
+                        {rpnAccumulationMode === 'sum' ? 'TOTAL AKUMULASI' : 'RPN TERAKHIR'}
+                      </div>
+                      <div
+                        className={`text-sm font-extrabold font-mono tabular-nums ${
+                          (evalSummary.effectiveAchievementRpn ?? 0) < 0
+                            ? 'text-[#DC2626]'
+                            : 'text-[#009E49]'
+                        }`}
+                      >
+                        {formatPercent(evalSummary.effectiveAchievementRpn, 0)}
+                      </div>
+                    </div>
+                    <RiskScoreCell score={evalSummary.latestResidualScore} compact />
+                  </div>
+                </div>
               </div>
-            </div>
+            )}
           </div>
 
           {/* Duplicate Warning Banner */}
@@ -1121,6 +1658,54 @@ export function RiskEditorModal({
           </div>
         </form>
       </div>
+
+      {/* Inline Photo Preview Lightbox */}
+      {previewEvidence && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-xs">
+          <div
+            className="fixed inset-0"
+            aria-hidden="true"
+            onClick={() => setPreviewEvidence(null)}
+          />
+          <div className="relative z-10 max-w-3xl w-full rounded-2xl bg-white overflow-hidden shadow-2xl border border-white/20">
+            <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="text-xs font-bold text-[#003B63] truncate">
+                  {previewEvidence.name}
+                </div>
+                <div className="text-[10.5px] text-slate-500 font-mono">
+                  {formatFileSize(previewEvidence.size)}
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <a
+                  href={previewEvidence.dataUrl}
+                  download={previewEvidence.name}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#005A9C] hover:bg-[#003B63] text-white text-xs font-semibold"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Unduh</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setPreviewEvidence(null)}
+                  aria-label="Tutup pratinjau foto"
+                  className="p-1.5 rounded-xl text-slate-500 hover:bg-slate-100 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+            <div className="bg-slate-900/95 p-4 flex items-center justify-center max-h-[75vh] overflow-auto">
+              <img
+                src={previewEvidence.dataUrl}
+                alt={previewEvidence.name}
+                className="max-h-[68vh] w-auto object-contain rounded-lg"
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

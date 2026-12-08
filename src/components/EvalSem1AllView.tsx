@@ -5,6 +5,7 @@ import {
   Columns3,
   Lock,
   Minus,
+  Paperclip,
   RotateCcw,
   Search,
   X,
@@ -41,6 +42,7 @@ interface EvalSem1AllViewProps {
       evalLikelihoodSem1?: EvalRatingScale;
     }
   ) => void;
+  onEditRisk?: (row: ComputedHospitalRisk) => void;
   onRequireAdmin: () => void;
   printOnlyMode?: boolean;
 }
@@ -110,6 +112,7 @@ export function EvalSem1AllView({
   presetStatus,
   presetNonce,
   onUpdateEval,
+  onEditRisk,
   onRequireAdmin,
   printOnlyMode = false,
 }: EvalSem1AllViewProps) {
@@ -149,7 +152,7 @@ export function EvalSem1AllView({
     risks.forEach((r) => {
       const lvl = r.residualLevel ?? r.inherentLevel;
       if (lvl === 'High') high += 1;
-      else if (lvl === 'Medium') medium += 1;
+      else if (lvl === 'Moderate') medium += 1;
       else low += 1;
     });
     return { all: risks.length, high, medium, low };
@@ -718,6 +721,31 @@ export function EvalSem1AllView({
                                   {item.statusPerubahan} · {item.inherentRisk} →{' '}
                                   {item.residualRiskScore}
                                 </span>
+                                {(item.evaluatedPeriodCount > 1 || item.evidenceCount > 0) && (
+                                  <div className="mt-0.5 flex flex-wrap items-center justify-center gap-1">
+                                    {item.evaluatedPeriodCount > 1 && (
+                                      <span className="px-1.5 py-0.5 rounded bg-[#EBF5FC] text-[#005A9C] border border-[#C6DCEB] text-[9.5px] font-bold whitespace-nowrap">
+                                        {item.evaluatedPeriodCount} Periode
+                                      </span>
+                                    )}
+                                    {item.evidenceCount > 0 && (
+                                      <button
+                                        type="button"
+                                        disabled={!isAdmin || !onEditRisk || printOnlyMode}
+                                        onClick={() => onEditRisk?.(item)}
+                                        title={
+                                          isAdmin
+                                            ? 'Lihat atau kelola lampiran foto/dokumen evaluasi'
+                                            : `${item.evidenceCount} lampiran bukti evaluasi`
+                                        }
+                                        className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-50 text-[#007A3D] border border-emerald-200 text-[9.5px] font-bold whitespace-nowrap disabled:cursor-default enabled:cursor-pointer enabled:hover:bg-emerald-100"
+                                      >
+                                        <Paperclip className="w-2.5 h-2.5" />
+                                        <span>{item.evidenceCount}</span>
+                                      </button>
+                                    )}
+                                  </div>
+                                )}
                               </div>
                             ) : (
                               <span className="inline-flex items-center justify-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold bg-amber-200/75 text-amber-950 whitespace-nowrap">

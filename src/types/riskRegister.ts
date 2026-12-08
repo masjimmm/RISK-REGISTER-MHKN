@@ -13,14 +13,14 @@ export type RiskGroup =
   | 'Keselamatan Kebakaran'
   | 'Pengelolaan Kedaruratan dan Bencana'
   | 'Keamanan'
-  | 'Renovasi Konstruksi'
+  | 'Konstruksi dan Renovasi'
   | 'Bahan dan Limbah Berbahaya'
   | 'Utilitas'
   | 'Peralatan Medis';
 
 export type RatingScale = 1 | 2 | 3 | 4 | 5;
 export type EvalRatingScale = 0 | 1 | 2 | 3 | 4 | 5;
-export type RiskLevel = 'Low' | 'Medium' | 'High';
+export type RiskLevel = 'Low' | 'Moderate' | 'High';
 
 export type ActiveTab =
   | 'dashboard'
@@ -96,6 +96,31 @@ export interface DocumentMetadata {
   tahun: string;
 }
 
+export interface EvaluationEvidenceFile {
+  id: string;
+  name: string;
+  mimeType: string;
+  size: number;
+  dataUrl: string;
+  uploadedAt: string;
+}
+
+export interface SemesterEvaluationEntry {
+  id: string;
+  /** Label periode evaluasi per 6 bulan, misal: "Semester 1 (6 Bulan)" */
+  periodLabel: string;
+  /** Realisasi implementasi mitigasi, misal: "100%", "90%", atau catatan singkat */
+  implementation: string;
+  /** Residual Severity (0 = belum dievaluasi, 1..5) */
+  residualSeverity: EvalRatingScale;
+  /** Residual Likelihood (0 = belum dievaluasi, 1..5) */
+  residualLikelihood: EvalRatingScale;
+  /** Lampiran foto / dokumen pendukung evaluasi */
+  evidences?: EvaluationEvidenceFile[];
+}
+
+export type RpnAccumulationMode = 'sum' | 'latest';
+
 export interface HospitalRiskRow {
   uid: string;
   riskCategory: RiskCategory;
@@ -126,6 +151,10 @@ export interface HospitalRiskRow {
   evalSeveritySem1: EvalRatingScale;
   /** Likelihood residual Semester 1 (0 = belum dievaluasi, 1..5 = sudah dievaluasi) */
   evalLikelihoodSem1: EvalRatingScale;
+  /** Daftar evaluasi per 6 bulan (Semester 1, Semester 2, dst.) dengan bukti foto/dokumen */
+  semesterEvaluations?: SemesterEvaluationEntry[];
+  /** Mode perhitungan akumulasi Achievement RPN saat terdapat >1 periode evaluasi */
+  rpnAccumulationMode?: RpnAccumulationMode;
 }
 
 export interface ComputedHospitalRisk extends HospitalRiskRow {
@@ -137,6 +166,8 @@ export interface ComputedHospitalRisk extends HospitalRiskRow {
   residualRiskScore: number | null;
   residualLevel: RiskLevel | null;
   achievementRpnSem1: number | null;
+  evaluatedPeriodCount: number;
+  evidenceCount: number;
   statusPerubahan: 'Turun' | 'Tetap' | 'Naik' | 'Belum Dievaluasi';
 }
 

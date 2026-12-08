@@ -28,6 +28,7 @@ import {
   ComputedHospitalRisk,
   DocumentMetadata,
   EvalRatingScale,
+  EvaluationEvidenceFile,
   HospitalRiskRow,
   HospitalWorkbookState,
   PcraProjectRow,
@@ -35,6 +36,8 @@ import {
   ReferenceRegulation,
   RiskGroup,
   RiskLevel,
+  RpnAccumulationMode,
+  SemesterEvaluationEntry,
 } from './types/riskRegister';
 import {
   DEFAULT_METADATA,
@@ -43,9 +46,11 @@ import {
   getCurrentYearString,
 } from './data/hospitalSampleData';
 import {
+  computeAccumulatedEvaluationMetrics,
   computeDashboardAnalytics,
   computeHospitalRisks,
   findDuplicateRisk,
+  normalizeRiskGroupName,
 } from './lib/riskEngine';
 import { exportHospitalRiskRegisterExcel } from './lib/hospitalExcelExport';
 import {
@@ -124,26 +129,79 @@ function normalizeWorkbookState(raw: unknown): HospitalWorkbookState {
   };
 
   const risks: HospitalRiskRow[] = Array.isArray(obj.risks)
-    ? obj.risks.map((r, i) => ({
-        uid: typeof r.uid === 'string' && r.uid.trim() ? r.uid : `fms-risk-${i + 1}`,
-        riskCategory: r.riskCategory || 'Hazard',
-        riskGroup: r.riskGroup || 'Keselamatan',
-        risk: sanitizeHseString(r.risk, ''),
-        penyebab: sanitizeHseString(r.penyebab, ''),
-        impactDescription: sanitizeHseString(r.impactDescription, ''),
-        severity: r.severity >= 1 && r.severity <= 5 ? r.severity : 1,
-        likelihood: r.likelihood >= 1 && r.likelihood <= 5 ? r.likelihood : 1,
-        mitigationPlan: sanitizeHseString(r.mitigationPlan, ''),
-        riskOwner: sanitizeHseString(r.riskOwner, '1. FMS\n2. HSE'),
-        dueDate: sanitizeHseString(r.dueDate, metadata.tahun || getCurrentYearString()),
-        isPriority: Boolean(r.isPriority),
-        measurement: sanitizeHseString(r.measurement, ''),
-        implementationSem1: sanitizeHseString(r.implementationSem1, ''),
-        evalSeveritySem1:
-          r.evalSeveritySem1 >= 1 && r.evalSeveritySem1 <= 5 ? r.evalSeveritySem1 : 0,
-        evalLikelihoodSem1:
-          r.evalLikelihoodSem1 >= 1 && r.evalLikelihoodSem1 <= 5 ? r.evalLikelihoodSem1 : 0,
-      }))
+    ? obj.risks.map((r, i) => {
+        const normalizedEntries: SemesterEvaluationEntry[] | undefined = Array.isArray(
+          r.semesterEvaluations
+        )
+          ? r.semesterEvaluations.map((entry, idx) => ({
+              id:
+                typeof entry?.id === 'string' && entry.id.trim()
+                  ? entry.id
+                  : `sem-${idx + 1}`,
+              periodLabel: sanitizeHseString(
+                entry?.periodLabel,
+                `Semester ${idx + 1} (6 Bulan)`
+              ),
+              implementation: sanitizeHseString(entry?.implementation, ''),
+              residualSeverity:
+                entry?.residualSeverity >= 1 && entry?.residualSeverity <= 5
+                  ? entry.residualSeverity
+                  : 0,
+              residualLikelihood:
+                entry?.residualLikelihood >= 1 && entry?.residualLikelihood <= 5
+                  ? entry.residualLikelihood
+                  : 0,
+              evidences: Array.isArray(entry?.evidences)
+                ? entry.evidences
+                    .filter(
+                      (ev): ev is EvaluationEvidenceFile =>
+                        Boolean(ev) &&
+                        typeof ev.name === 'string' &&
+                        typeof ev.dataUrl === 'string'
+                    )
+                    .map((ev, evIdx) => ({
+                      id:
+                        typeof ev.id === 'string' && ev.id.trim()
+                          ? ev.id
+                          : `ev-${idx + 1}-${evIdx + 1}`,
+                      name: ev.name,
+                      mimeType: ev.mimeType || 'application/octet-stream',
+                      size: Number(ev.size) || 0,
+                      dataUrl: ev.dataUrl,
+                      uploadedAt: ev.uploadedAt || new Date().toISOString(),
+                    }))
+                : [],
+            }))
+          : undefined;
+
+        const rpnAccumulationMode: RpnAccumulationMode | undefined =
+          r.rpnAccumulationMode === 'latest' || r.rpnAccumulationMode === 'sum'
+            ? r.rpnAccumulationMode
+            : undefined;
+
+        return {
+          uid: typeof r.uid === 'string' && r.uid.trim() ? r.uid : `fms-risk-${i + 1}`,
+          riskCategory: r.riskCategory || 'Hazard',
+          riskGroup: normalizeRiskGroupName(r.riskGroup),
+          risk: sanitizeHseString(r.risk, ''),
+          penyebab: sanitizeHseString(r.penyebab, ''),
+          impactDescription: sanitizeHseString(r.impactDescription, ''),
+          severity: r.severity >= 1 && r.severity <= 5 ? r.severity : 1,
+          likelihood: r.likelihood >= 1 && r.likelihood <= 5 ? r.likelihood : 1,
+          mitigationPlan: sanitizeHseString(r.mitigationPlan, ''),
+          riskOwner: sanitizeHseString(r.riskOwner, '1. FMS\n2. HSE'),
+          dueDate: sanitizeHseString(r.dueDate, metadata.tahun || getCurrentYearString()),
+          isPriority: Boolean(r.isPriority),
+          measurement: sanitizeHseString(r.measurement, ''),
+          implementationSem1: sanitizeHseString(r.implementationSem1, ''),
+          evalSeveritySem1:
+            r.evalSeveritySem1 >= 1 && r.evalSeveritySem1 <= 5 ? r.evalSeveritySem1 : 0,
+          evalLikelihoodSem1:
+            r.evalLikelihoodSem1 >= 1 && r.evalLikelihoodSem1 <= 5 ? r.evalLikelihoodSem1 : 0,
+          semesterEvaluations: normalizedEntries,
+          rpnAccumulationMode,
+        };
+      })
     : createInitialSampleState().risks;
 
   return { metadata, risks };
@@ -234,7 +292,14 @@ export default function App() {
       const raw = localStorage.getItem(REGULATIONS_STORAGE_KEY);
       if (!raw) return DEFAULT_REGULATIONS;
       const parsed = JSON.parse(raw);
-      return Array.isArray(parsed) && parsed.length > 0 ? parsed : DEFAULT_REGULATIONS;
+      if (!Array.isArray(parsed) || parsed.length === 0) return DEFAULT_REGULATIONS;
+      return parsed.map((reg: ReferenceRegulation) => ({
+        ...reg,
+        category:
+          String(reg.category).trim().toLowerCase() === 'renovasi konstruksi'
+            ? 'Konstruksi dan Renovasi'
+            : reg.category,
+      }));
     } catch {
       return DEFAULT_REGULATIONS;
     }
@@ -567,7 +632,45 @@ export default function App() {
       setState((prev) => {
         const nextState: HospitalWorkbookState = {
           ...prev,
-          risks: prev.risks.map((r) => (r.uid === uid ? { ...r, ...patch } : r)),
+          risks: prev.risks.map((r) => {
+            if (r.uid !== uid) return r;
+            const nextRow: HospitalRiskRow = { ...r, ...patch };
+            if (Array.isArray(r.semesterEvaluations) && r.semesterEvaluations.length > 0) {
+              const lastIdx = r.semesterEvaluations.length - 1;
+              const updatedEntries = r.semesterEvaluations.map((entry, idx) =>
+                idx === lastIdx
+                  ? {
+                      ...entry,
+                      ...(patch.implementationSem1 !== undefined
+                        ? { implementation: patch.implementationSem1 }
+                        : {}),
+                      ...(patch.evalSeveritySem1 !== undefined
+                        ? { residualSeverity: patch.evalSeveritySem1 }
+                        : {}),
+                      ...(patch.evalLikelihoodSem1 !== undefined
+                        ? { residualLikelihood: patch.evalLikelihoodSem1 }
+                        : {}),
+                    }
+                  : entry
+              );
+              const synced = computeAccumulatedEvaluationMetrics(
+                r.severity * r.likelihood,
+                updatedEntries,
+                r.rpnAccumulationMode ?? 'sum'
+              );
+              return {
+                ...nextRow,
+                semesterEvaluations: updatedEntries,
+                implementationSem1:
+                  patch.implementationSem1 !== undefined
+                    ? patch.implementationSem1
+                    : synced.combinedImplementation,
+                evalSeveritySem1: synced.latestSeverity,
+                evalLikelihoodSem1: synced.latestLikelihood,
+              };
+            }
+            return nextRow;
+          }),
         };
         triggerAutoSync(nextState);
         return nextState;
@@ -762,7 +865,7 @@ export default function App() {
     const sample = createInitialSampleState();
     setState(sample);
     triggerAutoSync(sample);
-    showToast('84 data risiko resmi FMSGA Rumah Sakit berhasil dimuat.');
+    showToast('86 data risiko resmi FMSGA Rumah Sakit berhasil dimuat.');
   }, [triggerAutoSync, showToast]);
 
   const handleClearWorkbook = useCallback(() => {
@@ -1236,6 +1339,11 @@ export default function App() {
               presetStatus={jumpPresetEvalStatus}
               presetNonce={jumpPresetNonce}
               onUpdateEval={handleUpdateEvaluation}
+              onEditRisk={(row) => {
+                setEditingRisk(row);
+                setEditorDefaultPriority(row.isPriority);
+                setEditorOpen(true);
+              }}
               onRequireAdmin={notifyReadOnlyLock}
             />
           )}
@@ -1246,6 +1354,11 @@ export default function App() {
               risks={computedRisks}
               isAdmin={isAdmin}
               onUpdateEval={handleUpdateEvaluation}
+              onEditRisk={(row) => {
+                setEditingRisk(row);
+                setEditorDefaultPriority(true);
+                setEditorOpen(true);
+              }}
               onRequireAdmin={notifyReadOnlyLock}
             />
           )}

@@ -122,7 +122,7 @@ function buildMitigationForSeed(seed: RawRiskSeed): string[] {
       'Memastikan kesiapan sistem utilitas darurat (genset backup, pompa sumpit banjir, dan stok logistik darurat) menghadapi cuaca ekstrem.',
     ];
   }
-  if (seed.grp === 'Renovasi Konstruksi') {
+  if (seed.grp === 'Konstruksi dan Renovasi') {
     return [
       'Menerapkan dokumen PCRA dan ICRA sebelum pekerjaan dimulai, termasuk pembatas debu kedap (barikade), pengaturan jam kerja bising, dan monitoring kebisingan/getaran.',
       'Mewajibkan izin kerja (Permit to Work), induksi K3L kontraktor, penggunaan kartu akses pekerja, dan jalur mobilisasi material terpisah dari alur pasien.',
@@ -156,7 +156,7 @@ function buildOwnersForSeed(seed: RawRiskSeed): string[] {
   if (seed.grp === 'Keamanan') {
     return ['1. GA', '2. K3L', '3. FMS'];
   }
-  if (seed.grp === 'Renovasi Konstruksi') {
+  if (seed.grp === 'Konstruksi dan Renovasi') {
     return ['1. FMS', '2. K3L', '3. GA'];
   }
   if (seed.grp === 'Keselamatan Kebakaran' || seed.grp === 'Pengelolaan Kedaruratan dan Bencana') {
@@ -1190,11 +1190,54 @@ const RAW_84_RISK_SEEDS: RawRiskSeed[] = [
     s: 5,
     l: 1,
   },
+  {
+    cat: 'Human Capital',
+    grp: 'Keselamatan',
+    risk: 'Risiko percobaan staff bunuh diri atau menyakiti diri sendiri',
+    penyebab: 'Stress kerja berat, kelelahan berat (burnout), depresi',
+    impact: [
+      'Cedera berat hingga fatalitas (kematian) pada staf di lingkungan rumah sakit',
+      'Trauma psikologis bagi rekan kerja, pasien, dan pengunjung yang menyaksikan kejadian',
+      'Gangguan operasional layanan rumah sakit dan kekosongan tenaga kerja mendadak',
+      'Penurunan kredibilitas, reputasi rumah sakit, serta potensi tuntutan hukum atau investigasi ketenagakerjaan',
+    ],
+    s: 4,
+    l: 1,
+    mitigation: [
+      'Melakukan skrining kesehatan mental dan pemantauan beban kerja (work-life balance) staf secara berkala',
+      'Menyediakan layanan konseling psikologis internal (Employee Assistance Program) yang rahasia dan mudah diakses',
+      'Melakukan pembatasan akses pintu pada area berisiko tinggi (seperti atap gedung/rooftop, ruang utilitas tertutup, dan penyimpanan bahan berbahaya)',
+      'Mengadakan pelatihan manajemen stres dan kepekaan deteksi dini (mental health first aid) bagi kepala unit',
+    ],
+    owners: ['1. HSE', '2. HC'],
+  },
+  {
+    cat: 'Clinical/Patient Safety',
+    grp: 'Keselamatan',
+    risk: 'Bel Code Blue tidak berfungsi',
+    penyebab:
+      '1. Tidak terdengarnya bel pagging\n2. Kerusakan pada modul tombol tekan (push button), putusnya jalur kabel jaringan, atau gangguan pada panel kontrol induk nurse call/paging\n3. Gangguan suplai daya listrik atau baterai cadangan (UPS) pada sistem komunikasi darurat tidak berfungsi',
+    impact: [
+      'Keterlambatan respons tim medis (Tim Code Blue) saat terjadi kondisi henti jantung atau kegawatdaruratan klinis pasien',
+      'Meningkatnya risiko fatalitas/kematian pasien atau cedera permanen akibat hilangnya golden period penanganan',
+      'Komplain dari keluarga pasien dan penurunan kepercayaan terhadap kualitas keselamatan pasien rumah sakit',
+      'Potensi tuntutan hukum dan temuan ketidaksesuaian pada standar akreditasi rumah sakit (MFK)',
+    ],
+    s: 3,
+    l: 2,
+    mitigation: [
+      'Melakukan simulasi pagging code blue setiap 6 bulan sekali',
+      'Melaksanakan pemeliharaan preventif (PPM) berkala pada instalasi kabel, panel sentral nurse call, serta sistem paging/speaker darurat',
+      'Memastikan sistem bel Code Blue terhubung dengan jalur listrik darurat (UPS dan Genset) yang selalu siap pakai',
+      'Menyediakan prosedur komunikasi cadangan (seperti nomor ekstensi darurat khusus / HT / paging manual) apabila bel mengalami gangguan teknis',
+    ],
+    owners: ['1. FMS', '2. Unit terkait'],
+  },
 
   // ===================== GROUP 7: KONSTRUKSI DAN RENOVASI (3 Item) =====================
   {
     cat: 'Hazard',
-    grp: 'Renovasi Konstruksi',
+    grp: 'Konstruksi dan Renovasi',
     risk: 'Risiko kebisingan dan getaran karena aktivitas konstruksi dan renovasi yang menghasilkan kebisingan dan getaran',
     penyebab: 'Aktivitas konstruksi dan renovasi yang menghasilkan kebisingan dan getaran',
     impact: [
@@ -1213,7 +1256,7 @@ const RAW_84_RISK_SEEDS: RawRiskSeed[] = [
   },
   {
     cat: 'Operational',
-    grp: 'Renovasi Konstruksi',
+    grp: 'Konstruksi dan Renovasi',
     risk: 'Ketidakpatuhan pekerja konstruksi terhadap alur akses yang diberikan',
     penyebab: 'Pekerja konstruksi tidak patuh terhadap alur akses yang diberikan',
     impact: ['Risiko kecelakaan kerja (cedera atau korban jiwa)', 'Menimbulkan kerugian finansial'],
@@ -1226,7 +1269,7 @@ const RAW_84_RISK_SEEDS: RawRiskSeed[] = [
   },
   {
     cat: 'Strategic',
-    grp: 'Renovasi Konstruksi',
+    grp: 'Konstruksi dan Renovasi',
     risk: 'Pencurian material konstruksi dan renovasi karena kurangnya pengawasan security patroli',
     penyebab: 'Kurangnya pengawasan dari pihak kontraktor',
     impact: [

@@ -200,7 +200,7 @@ var RISK_GROUPS = [
   'Keselamatan Kebakaran',
   'Pengelolaan Kedaruratan dan Bencana',
   'Keamanan',
-  'Renovasi Konstruksi',
+  'Konstruksi dan Renovasi',
   'Bahan dan Limbah Berbahaya',
   'Utilitas',
   'Peralatan Medis'
@@ -211,7 +211,7 @@ var GROUP_BANNERS = {
   'Keselamatan Kebakaran': 'KESELAMATAN KEBAKARAN',
   'Pengelolaan Kedaruratan dan Bencana': 'PENGELOLAAN KEDARURATAN DAN BENCANA',
   'Keamanan': 'KEAMANAN',
-  'Renovasi Konstruksi': 'RENOVASI KONSTRUKSI',
+  'Konstruksi dan Renovasi': 'KONSTRUKSI DAN RENOVASI',
   'Bahan dan Limbah Berbahaya': 'BAHAN DAN LIMBAH BERBAHAYA',
   'Utilitas': 'UTILITAS',
   'Peralatan Medis': 'PERALATAN MEDIS'
@@ -324,10 +324,12 @@ function doGet(e) {
         var pInfo = prioMap[key];
         var eInfo = evalMap[key] || { implementationSem1: '', evalSeveritySem1: 0, evalLikelihoodSem1: 0 };
 
+        var normalizedGrp = grp.toLowerCase() === 'renovasi konstruksi' ? 'Konstruksi dan Renovasi' : grp;
+
         risks.push({
           uid: 'fms-risk-' + (risks.length + 1),
           riskCategory: cat,
-          riskGroup: RISK_GROUPS.indexOf(grp) !== -1 ? grp : 'Keselamatan',
+          riskGroup: RISK_GROUPS.indexOf(normalizedGrp) !== -1 ? normalizedGrp : 'Keselamatan',
           risk: riskTxt,
           penyebab: String(vals[i][4] || ''),
           impactDescription: String(vals[i][5] || ''),
@@ -423,8 +425,8 @@ function doPost(e) {
     ws2.getRange('A5:F5').merge().setValue('RISK ASSESSMENT FMSGA ' + meta.tahun + ' BERDASARKAN RISK CATEGORY').setBackground('#003B63').setFontColor('#FFFFFF').setFontWeight('bold').setHorizontalAlignment('center');
     ws2.getRange('H5:M5').merge().setValue('RISK ASSESSMENT FMSGA ' + meta.tahun + ' BERDASARKAN RISK GROUP').setBackground('#003B63').setFontColor('#FFFFFF').setFontWeight('bold').setHorizontalAlignment('center');
 
-    ws2.getRange(6, 1, 1, 6).setValues([['Nomor', 'RISK CATEGORY', 'Total Risks', 'Low', 'Medium', 'High']]).setFontWeight('bold').setHorizontalAlignment('center');
-    ws2.getRange(6, 8, 1, 6).setValues([['Nomor', 'RISK GROUP', 'Total Risks', 'Low', 'Medium', 'High']]).setFontWeight('bold').setHorizontalAlignment('center');
+    ws2.getRange(6, 1, 1, 6).setValues([['Nomor', 'RISK CATEGORY', 'Total Risks', 'Low', 'Moderate', 'High']]).setFontWeight('bold').setHorizontalAlignment('center');
+    ws2.getRange(6, 8, 1, 6).setValues([['Nomor', 'RISK GROUP', 'Total Risks', 'Low', 'Moderate', 'High']]).setFontWeight('bold').setHorizontalAlignment('center');
     ws2.getRange('A6:C6').setBackground('#005A9C').setFontColor('#FFFFFF');
     ws2.getRange('D6').setBackground('#009E49').setFontColor('#FFFFFF');
     ws2.getRange('E6').setBackground('#F59E0B').setFontColor('#0F172A');

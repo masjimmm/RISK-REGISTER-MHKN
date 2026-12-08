@@ -129,7 +129,7 @@ export function RiskAssessmentAllView({
     () => ({
       all: risks.length,
       high: risks.filter((r) => r.inherentLevel === 'High').length,
-      medium: risks.filter((r) => r.inherentLevel === 'Medium').length,
+      medium: risks.filter((r) => r.inherentLevel === 'Moderate').length,
       low: risks.filter((r) => r.inherentLevel === 'Low').length,
     }),
     [risks]
