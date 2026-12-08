@@ -161,7 +161,7 @@ export function PinAdminModal({
                     Mode Admin
                   </h2>
                   <p className="text-[11px] text-slate-500">
-                    MAYAPADA HOSPITAL KUNINGAN · Risk Register HSE
+                    MAYAPADA HOSPITAL KUNINGAN · Risk Register FMSGA
                   </p>
                 </div>
               </div>

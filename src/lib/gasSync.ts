@@ -160,12 +160,12 @@ export async function pullWorkbookFromSheets(
 
 /**
  * Complete, ready-to-paste Google Apps Script (Code.gs) for Mayapada Hospital Kuningan
- * CONSOLIDATED RISK ASSESSMENT FMS-GA TAHUN 2026 (5 Official Sheets + PIN 666666 & 888888).
+ * RISK ASSESSMENT FMSGA (5 Official Sheets + PIN 666666 & 888888).
  */
 export const GOOGLE_APPS_SCRIPT_CODE = `/**
  * ============================================================================
- * GOOGLE APPS SCRIPT (Code.gs) — RISK REGISTER HSE
- * MAYAPADA HOSPITAL KUNINGAN | CONSOLIDATED RISK ASSESSMENT FMS-GA TAHUN 2026
+ * GOOGLE APPS SCRIPT (Code.gs) — RISK REGISTER FMSGA
+ * MAYAPADA HOSPITAL KUNINGAN | RISK ASSESSMENT FMSGA
  * ============================================================================
  * PIN Admin Valid: 666666 & 888888
  * 5 Sheet Resmi:
@@ -236,14 +236,14 @@ function getOrCreateSheet_(ss, name) {
 function getRiskFill_(score) {
   var s = Number(score);
   if (!s || s <= 0) return '#FFFFFF';
-  if (s >= 12) return '#FEE2E2';
+  if (s >= 15) return '#FEE2E2';
   if (s >= 5) return '#FEF3C7';
   return '#DCFCE7';
 }
 
 function getRiskFontColor_(score) {
   var s = Number(score);
-  if (s >= 12) return '#B91C1C';
+  if (s >= 15) return '#B91C1C';
   if (s >= 5) return '#B45309';
   return '#15803D';
 }
@@ -271,12 +271,11 @@ function doGet(e) {
     // Ambil metadata dari header kop Sheet 1
     var unitLine = String(wsAll.getRange('A3').getValue() || '');
     var tahunMatch = unitLine.match(/Tahun\\s*:\\s*(\\d{4})/i);
-    var unitMatch = unitLine.match(/Unit\\s*:\\s*([^|·\\n]+)/i);
     var metadata = {
       namaInstansi: 'MAYAPADA HOSPITAL KUNINGAN',
-      unit: unitMatch ? unitMatch[1].trim() : 'FMS',
+      unit: 'FMSGA',
       unitFullName: 'Facility Management Service dan General Affairs',
-      tahun: tahunMatch ? tahunMatch[1].trim() : '2026'
+      tahun: tahunMatch ? tahunMatch[1].trim() : String(new Date().getFullYear())
     };
 
     // Indeks Priority Measurement berdasarkan teks risiko
@@ -368,7 +367,11 @@ function doPost(e) {
       return jsonOut_({ ok: false, error: 'PIN Admin tidak valid.' });
     }
 
-    var meta = payload.metadata || { namaInstansi: 'MAYAPADA HOSPITAL KUNINGAN', unit: 'FMS', tahun: '2026' };
+    var meta = payload.metadata || {
+      namaInstansi: 'MAYAPADA HOSPITAL KUNINGAN',
+      unit: 'FMSGA',
+      tahun: String(new Date().getFullYear())
+    };
     var rawRisks = Array.isArray(payload.risks) ? payload.risks : [];
     var ss = SpreadsheetApp.getActiveSpreadsheet();
 
@@ -382,9 +385,9 @@ function doPost(e) {
     // ==================== 1. Risk Assessment All Risk ====================
     var ws1 = getOrCreateSheet_(ss, 'Risk Assessment All Risk');
     ws1.clear();
-    ws1.getRange('A1:L1').merge().setValue('RISK ASSESSMENT ' + meta.tahun).setFontWeight('bold').setFontSize(14).setFontColor('#003B63');
-    ws1.getRange('A2:L2').merge().setValue(meta.namaInstansi + ' | Risk Register HSE').setFontWeight('bold').setFontSize(10).setFontColor('#005A9C');
-    ws1.getRange('A3:L3').merge().setValue('Unit : ' + meta.unit + '  |  Tahun : ' + meta.tahun).setFontSize(10);
+    ws1.getRange('A1:L1').merge().setValue('RISK ASSESSMENT FMSGA TAHUN ' + meta.tahun).setFontWeight('bold').setFontSize(14).setFontColor('#003B63');
+    ws1.getRange('A2:L2').merge().setValue(meta.namaInstansi).setFontWeight('bold').setFontSize(10).setFontColor('#005A9C');
+    ws1.getRange('A3:L3').merge().setValue('Tahun : ' + meta.tahun).setFontSize(10);
 
     var h1 = ['Nomor', 'RISK CATEGORY', 'RISK GROUP', 'RISK', 'PENYEBAB', 'IMPACT DESCRIPTION', 'SEVERITY', 'LIKELIHOOD', 'INHERENT RISK', 'MITIGATION PLAN', 'RISK OWNER', 'DUE DATE'];
     ws1.getRange(6, 1, 1, 12).setValues([h1]).setBackground('#003B63').setFontColor('#FFFFFF').setFontWeight('bold').setHorizontalAlignment('center').setVerticalAlignment('middle').setWrap(true);
@@ -414,11 +417,11 @@ function doPost(e) {
     // ==================== 2. Consolidated Risk ====================
     var ws2 = getOrCreateSheet_(ss, 'Consolidated Risk');
     ws2.clear();
-    ws2.getRange('A1:M1').merge().setValue('CONSOLIDATED RISK ASSESSMENT FMS-GA TAHUN ' + meta.tahun).setFontWeight('bold').setFontSize(14).setFontColor('#003B63');
-    ws2.getRange('A2:M2').merge().setValue('Unit : ' + meta.unit + ' · Facility Management Service dan General Affairs  |  Tahun : ' + meta.tahun).setFontSize(10);
+    ws2.getRange('A1:M1').merge().setValue('RISK ASSESSMENT FMSGA TAHUN ' + meta.tahun).setFontWeight('bold').setFontSize(14).setFontColor('#003B63');
+    ws2.getRange('A2:M2').merge().setValue(meta.namaInstansi + '  |  Tahun : ' + meta.tahun).setFontSize(10);
 
-    ws2.getRange('A5:F5').merge().setValue('CONSOLIDATED RISK ASSESSMENT DIVISI FMS-GA ' + meta.tahun + ' BERDASARKAN RISK CATEGORY').setBackground('#003B63').setFontColor('#FFFFFF').setFontWeight('bold').setHorizontalAlignment('center');
-    ws2.getRange('H5:M5').merge().setValue('CONSOLIDATED RISK ASSESSMENT DIVISI FMS-GA ' + meta.tahun + ' BERDASARKAN RISK GROUP').setBackground('#003B63').setFontColor('#FFFFFF').setFontWeight('bold').setHorizontalAlignment('center');
+    ws2.getRange('A5:F5').merge().setValue('RISK ASSESSMENT FMSGA ' + meta.tahun + ' BERDASARKAN RISK CATEGORY').setBackground('#003B63').setFontColor('#FFFFFF').setFontWeight('bold').setHorizontalAlignment('center');
+    ws2.getRange('H5:M5').merge().setValue('RISK ASSESSMENT FMSGA ' + meta.tahun + ' BERDASARKAN RISK GROUP').setBackground('#003B63').setFontColor('#FFFFFF').setFontWeight('bold').setHorizontalAlignment('center');
 
     ws2.getRange(6, 1, 1, 6).setValues([['Nomor', 'RISK CATEGORY', 'Total Risks', 'Low', 'Medium', 'High']]).setFontWeight('bold').setHorizontalAlignment('center');
     ws2.getRange(6, 8, 1, 6).setValues([['Nomor', 'RISK GROUP', 'Total Risks', 'Low', 'Medium', 'High']]).setFontWeight('bold').setHorizontalAlignment('center');
@@ -441,15 +444,15 @@ function doPost(e) {
         ci + 1, RISK_CATEGORIES[ci],
         '=COUNTIF(' + catRng + ',B' + cr + ')',
         '=SUMPRODUCT((' + catRng + '=B' + cr + ')*(ISNUMBER(' + scrRng + '))*(' + scrRng + '>=1)*(' + scrRng + '<=4))',
-        '=SUMPRODUCT((' + catRng + '=B' + cr + ')*(ISNUMBER(' + scrRng + '))*(' + scrRng + '>=5)*(' + scrRng + '<=11))',
-        '=SUMPRODUCT((' + catRng + '=B' + cr + ')*(ISNUMBER(' + scrRng + '))*(' + scrRng + '>=12))'
+        '=SUMPRODUCT((' + catRng + '=B' + cr + ')*(ISNUMBER(' + scrRng + '))*(' + scrRng + '>=5)*(' + scrRng + '<=12))',
+        '=SUMPRODUCT((' + catRng + '=B' + cr + ')*(ISNUMBER(' + scrRng + '))*(' + scrRng + '>=15))'
       ]]);
       ws2.getRange(cr, 8, 1, 6).setValues([[
         ci + 1, RISK_GROUPS[ci],
         '=COUNTIF(' + grpRng + ',I' + cr + ')',
         '=SUMPRODUCT((' + grpRng + '=I' + cr + ')*(ISNUMBER(' + scrRng + '))*(' + scrRng + '>=1)*(' + scrRng + '<=4))',
-        '=SUMPRODUCT((' + grpRng + '=I' + cr + ')*(ISNUMBER(' + scrRng + '))*(' + scrRng + '>=5)*(' + scrRng + '<=11))',
-        '=SUMPRODUCT((' + grpRng + '=I' + cr + ')*(ISNUMBER(' + scrRng + '))*(' + scrRng + '>=12))'
+        '=SUMPRODUCT((' + grpRng + '=I' + cr + ')*(ISNUMBER(' + scrRng + '))*(' + scrRng + '>=5)*(' + scrRng + '<=12))',
+        '=SUMPRODUCT((' + grpRng + '=I' + cr + ')*(ISNUMBER(' + scrRng + '))*(' + scrRng + '>=15))'
       ]]);
     }
     ws2.getRange('A15:B15').merge().setValue('Total Risks').setFontWeight('bold').setHorizontalAlignment('right');
@@ -461,7 +464,7 @@ function doPost(e) {
     var ws3 = getOrCreateSheet_(ss, 'Risk Assessment Priority');
     ws3.clear();
     ws3.getRange('A1:L1').merge().setValue('RISK ASSESSMENT PRIORITY TAHUN ' + meta.tahun).setFontWeight('bold').setFontSize(14).setFontColor('#003B63');
-    ws3.getRange('A2:L2').merge().setValue('Unit : ' + meta.unit + ' · Facility Management Service dan General Affairs  |  Tahun : ' + meta.tahun).setFontSize(10);
+    ws3.getRange('A2:L2').merge().setValue(meta.namaInstansi + '  |  Tahun : ' + meta.tahun).setFontSize(10);
     var h3 = ['Nomor', 'RISK CATEGORY', 'RISK', 'PENYEBAB', 'IMPACT DESCRIPTION', 'SEVERITY', 'LIKELIHOOD', 'INHERENT RISK', 'MITIGATION PLAN', 'MEASUREMENT', 'RISK OWNER', 'DUE DATE'];
     ws3.getRange(6, 1, 1, 12).setValues([h3]).setBackground('#003B63').setFontColor('#FFFFFF').setFontWeight('bold').setHorizontalAlignment('center').setWrap(true);
 
@@ -487,7 +490,7 @@ function doPost(e) {
     var ws4 = getOrCreateSheet_(ss, 'Evaluasi Semester 1 Risk Priority');
     ws4.clear();
     ws4.getRange('A1:N1').merge().setValue('EVALUASI SEMESTER 1 RISK PRIORITY TAHUN ' + meta.tahun).setFontWeight('bold').setFontSize(14).setFontColor('#003B63');
-    ws4.getRange('A2:N2').merge().setValue('Unit : ' + meta.unit + ' · Facility Management Service dan General Affairs  |  Tahun : ' + meta.tahun).setFontSize(10);
+    ws4.getRange('A2:N2').merge().setValue(meta.namaInstansi + '  |  Tahun : ' + meta.tahun).setFontSize(10);
 
     var h4Top = ['Nomor', 'RISK CATEGORY', 'RISK', 'PENYEBAB', 'IMPACT DESCRIPTION', 'SEVERITY', 'LIKELIHOOD', 'INHERENT RISK', 'MITIGATION PLAN', 'MEASUREMENT', 'MONITORING & EVALUASI', '', '', 'ACHIEVEMENTS OF RPN SEMESTER 1'];
     var h4Sub = ['', '', '', '', '', '', '', '', '', '', 'SEVERITY', 'LIKELIHOOD', 'RISK SCORE', ''];
@@ -529,7 +532,7 @@ function doPost(e) {
     var ws5 = getOrCreateSheet_(ss, 'Evaluasi Semester 1 All Risk');
     ws5.clear();
     ws5.getRange('A1:J1').merge().setValue('EVALUASI SEMESTER 1 ALL RISK TAHUN ' + meta.tahun).setFontWeight('bold').setFontSize(14).setFontColor('#003B63');
-    ws5.getRange('A2:J2').merge().setValue('Unit : ' + meta.unit + ' · Facility Management Service dan General Affairs  |  Tahun : ' + meta.tahun).setFontSize(10);
+    ws5.getRange('A2:J2').merge().setValue(meta.namaInstansi + '  |  Tahun : ' + meta.tahun).setFontSize(10);
 
     var h5Top = ['Nomor', 'RISK CATEGORY', 'RISK', 'PENYEBAB', 'IMPACT DESCRIPTION', 'IMPLEMENTATION OF MITIGATION SEMESTER 1', 'FIRST SEMESTER I RESIDUAL RISK', '', '', 'ACHIEVEMENTS OF RPN SEMESTER 1'];
     var h5Sub = ['', '', '', '', '', '', 'SEVERITY', 'LIKELIHOOD', 'RISK SCORE', ''];

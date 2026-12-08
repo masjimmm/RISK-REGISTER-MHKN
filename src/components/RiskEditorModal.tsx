@@ -24,6 +24,7 @@ import {
   RISK_CATEGORIES,
   RISK_GROUPS,
   SEVERITY_CRITERIA,
+  findDuplicateRisk,
   formatPercent,
   getRiskLevel,
 } from '../lib/riskEngine';
@@ -40,6 +41,7 @@ import { RiskScoreCell } from './RiskBadgeHeader';
 interface RiskEditorModalProps {
   open: boolean;
   initialRisk: HospitalRiskRow | null;
+  existingRisks?: HospitalRiskRow[];
   defaultPriority?: boolean;
   defaultYear?: string;
   onClose: () => void;
@@ -87,8 +89,9 @@ const PILLAR_LABELS: Record<RiskPillarField, string> = {
 export function RiskEditorModal({
   open,
   initialRisk,
+  existingRisks = [],
   defaultPriority = false,
-  defaultYear = '2026',
+  defaultYear = String(new Date().getFullYear()),
   onClose,
   onSave,
 }: RiskEditorModalProps) {
@@ -195,9 +198,22 @@ export function RiskEditorModal({
   const meaningfulCount = Object.values(pillarStatus).filter(Boolean).length;
   const emptyCount = 5 - meaningfulCount;
 
+  const duplicateMatch = findDuplicateRisk(existingRisks, {
+    uid: initialRisk?.uid,
+    riskGroup,
+    risk,
+    penyebab,
+  });
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!risk.trim()) return;
+    if (duplicateMatch) {
+      setAssistError(
+        `Isian duplikat terdeteksi pada kelompok ${duplicateMatch.riskGroup}. Mohon ubah pernyataan risiko agar tidak ganda.`
+      );
+      return;
+    }
     const uid = initialRisk?.uid || `fms-risk-${Date.now()}`;
     onSave({
       uid,
@@ -1069,6 +1085,23 @@ export function RiskEditorModal({
             </div>
           </div>
 
+          {/* Duplicate Warning Banner */}
+          {duplicateMatch && (
+            <div
+              role="alert"
+              className="rounded-xl bg-rose-50 border border-rose-300 px-3.5 py-2.5 flex items-start gap-2.5 text-rose-800"
+            >
+              <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+              <div className="text-[11.5px] leading-snug">
+                <div className="font-bold">Duplikat Risiko Terdeteksi — Tidak Dapat Disimpan</div>
+                <div className="mt-0.5 text-rose-700">
+                  Pernyataan risiko yang sama sudah terdaftar di kelompok{' '}
+                  <strong>{duplicateMatch.riskGroup}</strong>. Pastikan tidak ada isian ganda.
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* Actions */}
           <div className="pt-3 border-t border-slate-200/75 flex items-center justify-end gap-2">
             <button
@@ -1080,7 +1113,8 @@ export function RiskEditorModal({
             </button>
             <button
               type="submit"
-              className="px-5 py-2 rounded-xl bg-gradient-to-r from-[#003B63] to-[#005A9C] text-white font-semibold hover:opacity-95 shadow-sm cursor-pointer"
+              disabled={Boolean(duplicateMatch)}
+              className="px-5 py-2 rounded-xl bg-gradient-to-r from-[#003B63] to-[#005A9C] text-white font-semibold hover:opacity-95 shadow-sm cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
             >
               Simpan Data Risiko
             </button>

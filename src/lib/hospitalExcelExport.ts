@@ -133,13 +133,13 @@ function renderCleanSheetHeader(
 
   ws.mergeCells(`A2:${titleEndCol}2`);
   const instCell = ws.getCell('A2');
-  instCell.value = `${metadata.namaInstansi}  |  Risk Register HSE`;
+  instCell.value = metadata.namaInstansi;
   instCell.font = { name: FONT_NAME, size: 10.5, bold: true, color: { argb: COLOR.primaryBlue } };
   instCell.alignment = { vertical: 'middle', horizontal: 'left' };
 
   ws.mergeCells(`A3:${titleEndCol}3`);
   const unitCell = ws.getCell('A3');
-  unitCell.value = `Unit : ${metadata.unit} · ${unitDesc}   |   Tahun : ${metadata.tahun}`;
+  unitCell.value = `Tahun : ${metadata.tahun}`;
   unitCell.font = { name: FONT_NAME, size: 10, bold: true, color: { argb: COLOR.textDark } };
   unitCell.alignment = { vertical: 'middle', horizontal: 'left' };
 
@@ -174,7 +174,7 @@ export async function exportHospitalRiskRegisterExcel(
   state: HospitalWorkbookState
 ): Promise<void> {
   const wb = new ExcelJS.Workbook();
-  wb.creator = `${state.metadata.namaInstansi} - Risk Register HSE`;
+  wb.creator = `${state.metadata.namaInstansi} - Risk Register FMSGA`;
   wb.created = new Date();
   wb.calcProperties.fullCalcOnLoad = true;
 
@@ -343,20 +343,20 @@ export async function exportHospitalRiskRegisterExcel(
     ws2,
     logoImageId,
     13,
-    `CONSOLIDATED RISK ASSESSMENT FMS-GA TAHUN ${state.metadata.tahun}`,
+    `RISK ASSESSMENT FMSGA TAHUN ${state.metadata.tahun}`,
     state.metadata
   );
 
   ws2.mergeCells('A5:F5');
   const leftBanner = ws2.getCell('A5');
-  leftBanner.value = `CONSOLIDATED RISK ASSESSMENT DIVISI ${state.metadata.unit}-GA ${state.metadata.tahun} BERDASARKAN RISK CATEGORY`;
+  leftBanner.value = `RISK ASSESSMENT FMSGA ${state.metadata.tahun} BERDASARKAN RISK CATEGORY`;
   leftBanner.font = { name: FONT_NAME, size: 10, bold: true, color: { argb: COLOR.white } };
   leftBanner.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: COLOR.deepBlue } };
   leftBanner.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
 
   ws2.mergeCells('H5:M5');
   const rightBanner = ws2.getCell('H5');
-  rightBanner.value = `CONSOLIDATED RISK ASSESSMENT DIVISI ${state.metadata.unit}-GA ${state.metadata.tahun} BERDASARKAN RISK GROUP`;
+  rightBanner.value = `RISK ASSESSMENT FMSGA ${state.metadata.tahun} BERDASARKAN RISK GROUP`;
   rightBanner.font = { name: FONT_NAME, size: 10, bold: true, color: { argb: COLOR.white } };
   rightBanner.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: COLOR.deepBlue } };
   rightBanner.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
@@ -411,11 +411,11 @@ export async function exportHospitalRiskRegisterExcel(
       result: catStat.low,
     };
     row.getCell(5).value = {
-      formula: `SUMPRODUCT((${s1CatRange}=B${rowNum})*(ISNUMBER(${s1ScoreRange}))*(${s1ScoreRange}>=5)*(${s1ScoreRange}<=11))`,
+      formula: `SUMPRODUCT((${s1CatRange}=B${rowNum})*(ISNUMBER(${s1ScoreRange}))*(${s1ScoreRange}>=5)*(${s1ScoreRange}<=12))`,
       result: catStat.medium,
     };
     row.getCell(6).value = {
-      formula: `SUMPRODUCT((${s1CatRange}=B${rowNum})*(ISNUMBER(${s1ScoreRange}))*(${s1ScoreRange}>=12))`,
+      formula: `SUMPRODUCT((${s1CatRange}=B${rowNum})*(ISNUMBER(${s1ScoreRange}))*(${s1ScoreRange}>=15))`,
       result: catStat.high,
     };
 
@@ -427,11 +427,11 @@ export async function exportHospitalRiskRegisterExcel(
       result: grpStat.low,
     };
     row.getCell(12).value = {
-      formula: `SUMPRODUCT((${s1GrpRange}=I${rowNum})*(ISNUMBER(${s1ScoreRange}))*(${s1ScoreRange}>=5)*(${s1ScoreRange}<=11))`,
+      formula: `SUMPRODUCT((${s1GrpRange}=I${rowNum})*(ISNUMBER(${s1ScoreRange}))*(${s1ScoreRange}>=5)*(${s1ScoreRange}<=12))`,
       result: grpStat.medium,
     };
     row.getCell(13).value = {
-      formula: `SUMPRODUCT((${s1GrpRange}=I${rowNum})*(ISNUMBER(${s1ScoreRange}))*(${s1ScoreRange}>=12))`,
+      formula: `SUMPRODUCT((${s1GrpRange}=I${rowNum})*(ISNUMBER(${s1ScoreRange}))*(${s1ScoreRange}>=15))`,
       result: grpStat.high,
     };
 

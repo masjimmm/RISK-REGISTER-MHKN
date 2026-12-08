@@ -66,9 +66,9 @@ export function createDefaultPdfConfig(overrides?: {
 }): PdfExportConfig {
   return {
     namaInstansi: overrides?.namaInstansi || "MAYAPADA HOSPITAL KUNINGAN",
-    docTitle: "CONSOLIDATED RISK ASSESSMENT FMS-GA",
-    unitLabel: overrides?.unitLabel || "Unit : FMS · Facility Management Service dan General Affairs",
-    tahun: overrides?.tahun || "2026",
+    docTitle: "RISK ASSESSMENT FMSGA",
+    unitLabel: overrides?.unitLabel ?? "",
+    tahun: overrides?.tahun || String(new Date().getFullYear()),
     signatures: createDefaultPdfSignatures(),
   };
 }

@@ -1053,11 +1053,11 @@ async function createApp() {
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`[Risk Register HSE] Server aktif di http://0.0.0.0:${PORT}`);
+    console.log(`[Risk Register FMSGA] Server aktif di http://0.0.0.0:${PORT}`);
   });
 }
 
 createApp().catch((err) => {
-  console.error('[Risk Register HSE] Gagal memulai server:', err);
+  console.error('[Risk Register FMSGA] Gagal memulai server:', err);
   process.exit(1);
 });

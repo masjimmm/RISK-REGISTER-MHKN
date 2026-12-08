@@ -50,7 +50,7 @@ function loadSavedPdfConfig(metadata: DocumentMetadata): PdfExportConfig {
   const defaults = createDefaultPdfConfig({
     namaInstansi: metadata.namaInstansi,
     tahun: metadata.tahun,
-    unitLabel: `Unit : ${metadata.unit} · ${metadata.unitFullName}`,
+    unitLabel: '',
   });
 
   try {
@@ -79,23 +79,26 @@ function loadSavedPdfConfig(metadata: DocumentMetadata): PdfExportConfig {
       };
     });
 
+    const rawDocTitle =
+      typeof parsed.docTitle === 'string' && parsed.docTitle.trim()
+        ? parsed.docTitle.replace(/K3RS/gi, 'HSE')
+        : defaults.docTitle;
+    const normalizedDocTitle = /CONSOLIDATED\s+RISK\s+ASSESSMENT\s+FMS-GA/i.test(rawDocTitle)
+      ? 'RISK ASSESSMENT FMSGA'
+      : rawDocTitle;
+
+    const rawUnit =
+      typeof parsed.unitLabel === 'string' ? parsed.unitLabel.replace(/K3RS/gi, 'HSE') : '';
+    const cleanedUnit = /^Unit\s*:/i.test(rawUnit.trim()) ? '' : rawUnit;
+
     return {
       namaInstansi:
         typeof parsed.namaInstansi === 'string' && parsed.namaInstansi.trim()
           ? parsed.namaInstansi.replace(/K3RS/gi, 'HSE')
           : defaults.namaInstansi,
-      docTitle:
-        typeof parsed.docTitle === 'string' && parsed.docTitle.trim()
-          ? parsed.docTitle.replace(/K3RS/gi, 'HSE')
-          : defaults.docTitle,
-      unitLabel:
-        typeof parsed.unitLabel === 'string' && parsed.unitLabel.trim()
-          ? parsed.unitLabel.replace(/K3RS/gi, 'HSE')
-          : defaults.unitLabel,
-      tahun:
-        typeof parsed.tahun === 'string' && parsed.tahun.trim()
-          ? parsed.tahun
-          : defaults.tahun,
+      docTitle: normalizedDocTitle,
+      unitLabel: cleanedUnit,
+      tahun: metadata.tahun || defaults.tahun,
       signatures: normalizedSigs,
     };
   } catch {
@@ -192,8 +195,9 @@ export const PdfPreviewModal: React.FC<PdfPreviewModalProps> = ({
   useEffect(() => {
     if (open) {
       setScope(initialScope);
+      setConfig((prev) => ({ ...prev, tahun: metadata.tahun }));
     }
-  }, [open, initialScope]);
+  }, [open, initialScope, metadata.tahun]);
 
   useEffect(() => {
     try {
@@ -246,7 +250,7 @@ export const PdfPreviewModal: React.FC<PdfPreviewModalProps> = ({
     const reset = createDefaultPdfConfig({
       namaInstansi: metadata.namaInstansi,
       tahun: metadata.tahun,
-      unitLabel: `Unit : ${metadata.unit} · ${metadata.unitFullName}`,
+      unitLabel: '',
     });
     setConfig(reset);
     try {
@@ -283,8 +287,8 @@ export const PdfPreviewModal: React.FC<PdfPreviewModalProps> = ({
       : SHEET_SUBTITLE_MAP[scope];
 
   const cleanHeadline = (() => {
-    const t = (config.docTitle || 'CONSOLIDATED RISK ASSESSMENT FMS-GA').toUpperCase();
-    const y = (config.tahun || '2026').trim();
+    const t = (config.docTitle || 'RISK ASSESSMENT FMSGA').toUpperCase();
+    const y = (config.tahun || String(new Date().getFullYear())).trim();
     return y && !t.includes(y) ? `${t} TAHUN ${y}` : t;
   })();
 
@@ -297,9 +301,9 @@ export const PdfPreviewModal: React.FC<PdfPreviewModalProps> = ({
             <span className="text-slate-300">|</span>
             <span>Priority: {analytics.priorityRisks}</span>
             <span className="text-slate-300">|</span>
-            <span className="text-[#DC2626]">High (12-25): {analytics.highCount}</span>
+            <span className="text-[#DC2626]">High (15-25): {analytics.highCount}</span>
             <span className="text-slate-300">|</span>
-            <span className="text-amber-700">Medium (5-11): {analytics.mediumCount}</span>
+            <span className="text-amber-700">Medium (5-12): {analytics.mediumCount}</span>
             <span className="text-slate-300">|</span>
             <span className="text-[#009E49]">Low (1-4): {analytics.lowCount}</span>
           </div>
@@ -723,11 +727,12 @@ export const PdfPreviewModal: React.FC<PdfPreviewModalProps> = ({
                 </div>
                 <div>
                   <label className="block text-[10.5px] font-semibold text-slate-600 mb-1">
-                    Identitas Unit
+                    Sub-Keterangan (Opsional)
                   </label>
                   <input
                     type="text"
                     value={config.unitLabel}
+                    placeholder="Kosongkan untuk tampilan kop ringkas"
                     onChange={(e) =>
                       setConfig((prev) => ({ ...prev, unitLabel: e.target.value }))
                     }
@@ -925,13 +930,14 @@ export const PdfPreviewModal: React.FC<PdfPreviewModalProps> = ({
                     <div className="h-10 w-px bg-sky-200 shrink-0 hidden sm:block" />
                     <div className="min-w-0">
                       <div className="text-[9.5px] font-extrabold tracking-wider text-[#005A9C] uppercase truncate">
-                        {config.namaInstansi || 'MAYAPADA HOSPITAL KUNINGAN'} · RISK REGISTER HSE
+                        {config.namaInstansi || 'MAYAPADA HOSPITAL KUNINGAN'}
                       </div>
                       <h4 className="text-sm sm:text-[15px] font-extrabold text-[#003B63] tracking-tight leading-snug">
                         {cleanHeadline}
                       </h4>
                       <div className="text-[10px] text-slate-500 mt-0.5 truncate">
-                        {config.unitLabel} · Tahun : {config.tahun}
+                        {config.unitLabel?.trim() ? `${config.unitLabel} · ` : ''}Tahun :{' '}
+                        {config.tahun}
                       </div>
                     </div>
                   </div>
@@ -1021,7 +1027,7 @@ export const PdfPreviewModal: React.FC<PdfPreviewModalProps> = ({
               {/* Paper Footer Bar */}
               <div className="mt-6 pt-2.5 border-t border-slate-200 flex items-center justify-between text-[9.5px] text-slate-400">
                 <span>
-                  {config.namaInstansi} · Risk Register HSE · Tahun {config.tahun}
+                  {config.namaInstansi} · FMSGA · Tahun {config.tahun}
                 </span>
                 <span>Halaman 1 dari 1 (Pratinjau)</span>
               </div>

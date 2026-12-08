@@ -1,13 +1,16 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Award,
   BarChart3,
   BookOpen,
+  Calendar,
   CheckCircle2,
   ChevronDown,
   ClipboardCheck,
   Database,
   FileSpreadsheet,
   FileText,
+  HardHat,
   Layers,
   ListChecks,
   Lock,
@@ -27,6 +30,8 @@ import {
   EvalRatingScale,
   HospitalRiskRow,
   HospitalWorkbookState,
+  PcraProjectRow,
+  QualityIndicatorRow,
   ReferenceRegulation,
   RiskGroup,
   RiskLevel,
@@ -35,10 +40,12 @@ import {
   DEFAULT_METADATA,
   createEmptyWorkbookState,
   createInitialSampleState,
+  getCurrentYearString,
 } from './data/hospitalSampleData';
 import {
   computeDashboardAnalytics,
   computeHospitalRisks,
+  findDuplicateRisk,
 } from './lib/riskEngine';
 import { exportHospitalRiskRegisterExcel } from './lib/hospitalExcelExport';
 import {
@@ -58,6 +65,11 @@ import { ConsolidatedRiskView } from './components/ConsolidatedRiskView';
 import { RiskAssessmentPriorityView } from './components/RiskAssessmentPriorityView';
 import { EvalSem1PriorityView } from './components/EvalSem1PriorityView';
 import { EvalSem1AllView } from './components/EvalSem1AllView';
+import {
+  IndikatorMutuPrioritasView,
+  createDefaultQualityIndicators,
+} from './components/IndikatorMutuPrioritasView';
+import { PcraView, createDefaultPcraProjects } from './components/PcraView';
 import { DEFAULT_REGULATIONS, ReferensiView } from './components/ReferensiView';
 import { RiskEditorModal } from './components/RiskEditorModal';
 import { PinAdminModal } from './components/PinAdminModal';
@@ -66,9 +78,11 @@ import { DecisionAuditModal } from './components/DecisionAuditModal';
 import { PdfPreviewModal } from './components/PdfPreviewModal';
 import { mapTabToPdfScope, PdfSheetScope } from './lib/hospitalPdfExport';
 
-const STORAGE_KEY = 'hse_mhk_fms_ga_2026_v2';
+const STORAGE_KEY = 'fmsga_mhk_risk_v3_84';
 const SIDEBAR_STORAGE_KEY = 'hse_mhk_sidebar_collapsed_v1';
 const REGULATIONS_STORAGE_KEY = 'hse_mhk_regulations_v1';
+const QUALITY_INDICATORS_STORAGE_KEY = 'fmsga_mhk_indikator_mutu_v1';
+const PCRA_PROJECTS_STORAGE_KEY = 'fmsga_mhk_pcra_v1';
 
 interface NavItem {
   id: ActiveTab;
@@ -83,6 +97,8 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'priority', label: 'Risk Assessment Priority', icon: ShieldAlert },
   { id: 'eval-all', label: 'Evaluasi Semester 1 Risk All', icon: FileText },
   { id: 'eval-priority', label: 'Evaluasi Semester 1 Risk Priority', icon: ClipboardCheck },
+  { id: 'indikator-mutu', label: 'Indikator Mutu Prioritas', icon: Award },
+  { id: 'pcra', label: 'Risk Assessment PCRA', icon: HardHat },
   { id: 'referensi', label: 'Referensi', icon: BookOpen },
 ];
 
@@ -119,7 +135,7 @@ function normalizeWorkbookState(raw: unknown): HospitalWorkbookState {
         likelihood: r.likelihood >= 1 && r.likelihood <= 5 ? r.likelihood : 1,
         mitigationPlan: sanitizeHseString(r.mitigationPlan, ''),
         riskOwner: sanitizeHseString(r.riskOwner, '1. FMS\n2. HSE'),
-        dueDate: sanitizeHseString(r.dueDate, metadata.tahun || '2026'),
+        dueDate: sanitizeHseString(r.dueDate, metadata.tahun || getCurrentYearString()),
         isPriority: Boolean(r.isPriority),
         measurement: sanitizeHseString(r.measurement, ''),
         implementationSem1: sanitizeHseString(r.implementationSem1, ''),
@@ -224,6 +240,34 @@ export default function App() {
     }
   });
 
+  // Indikator Mutu Prioritas (persisted in localStorage)
+  const [qualityIndicators, setQualityIndicators] = useState<QualityIndicatorRow[]>(() => {
+    try {
+      const raw = localStorage.getItem(QUALITY_INDICATORS_STORAGE_KEY);
+      if (!raw) return createDefaultQualityIndicators(getCurrentYearString());
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) && parsed.length > 0
+        ? parsed
+        : createDefaultQualityIndicators(getCurrentYearString());
+    } catch {
+      return createDefaultQualityIndicators(getCurrentYearString());
+    }
+  });
+
+  // Risk Assessment PCRA (persisted in localStorage)
+  const [pcraProjects, setPcraProjects] = useState<PcraProjectRow[]>(() => {
+    try {
+      const raw = localStorage.getItem(PCRA_PROJECTS_STORAGE_KEY);
+      if (!raw) return createDefaultPcraProjects(getCurrentYearString());
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) && parsed.length > 0
+        ? parsed
+        : createDefaultPcraProjects(getCurrentYearString());
+    } catch {
+      return createDefaultPcraProjects(getCurrentYearString());
+    }
+  });
+
   // Export Excel & PDF Landscape controls
   const [exportingExcel, setExportingExcel] = useState(false);
   const [pdfMenuOpen, setPdfMenuOpen] = useState(false);
@@ -264,6 +308,24 @@ export default function App() {
       // ignore storage quota errors
     }
   }, [regulations]);
+
+  // Persist Indikator Mutu Prioritas to localStorage
+  useEffect(() => {
+    try {
+      localStorage.setItem(QUALITY_INDICATORS_STORAGE_KEY, JSON.stringify(qualityIndicators));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [qualityIndicators]);
+
+  // Persist PCRA projects to localStorage
+  useEffect(() => {
+    try {
+      localStorage.setItem(PCRA_PROJECTS_STORAGE_KEY, JSON.stringify(pcraProjects));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [pcraProjects]);
 
   // Close PDF dropdown on outside click
   useEffect(() => {
@@ -387,10 +449,50 @@ export default function App() {
 
   /* ======================== ADMIN DATA MUTATIONS ======================== */
 
+  const yearOptions = useMemo(() => {
+    const baseYear = new Date().getFullYear();
+    const set = new Set<string>();
+    for (let y = baseYear - 2; y <= baseYear + 5; y += 1) {
+      set.add(String(y));
+    }
+    if (state.metadata.tahun && /^\d{4}$/.test(state.metadata.tahun)) {
+      set.add(state.metadata.tahun);
+    }
+    return Array.from(set).sort();
+  }, [state.metadata.tahun]);
+
+  const handleChangeYear = useCallback(
+    (nextYear: string) => {
+      const cleaned = nextYear.replace(/[^0-9]/g, '').slice(0, 4);
+      if (!cleaned) return;
+      setState((prev) => {
+        if (prev.metadata.tahun === cleaned) return prev;
+        const nextState: HospitalWorkbookState = {
+          ...prev,
+          metadata: {
+            ...prev.metadata,
+            tahun: cleaned,
+          },
+        };
+        triggerAutoSync(nextState);
+        return nextState;
+      });
+      showToast(`Tahun aktif diubah ke ${cleaned}.`);
+    },
+    [triggerAutoSync, showToast]
+  );
+
   const handleSaveRisk = useCallback(
     (saved: HospitalRiskRow) => {
       if (!isAdmin) {
         notifyReadOnlyLock();
+        return;
+      }
+      const dup = findDuplicateRisk(state.risks, saved);
+      if (dup) {
+        showToast(
+          `Duplikat ditolak: risiko serupa sudah terdaftar di Risk Group "${dup.riskGroup}".`
+        );
         return;
       }
       setState((prev) => {
@@ -406,7 +508,7 @@ export default function App() {
       });
       showToast('Data risiko berhasil disimpan.');
     },
-    [isAdmin, notifyReadOnlyLock, triggerAutoSync, showToast]
+    [isAdmin, state.risks, notifyReadOnlyLock, triggerAutoSync, showToast]
   );
 
   const handleTogglePriority = useCallback(
@@ -562,6 +664,60 @@ export default function App() {
     [isAdmin, notifyReadOnlyLock, showToast]
   );
 
+  const handleSaveQualityIndicator = useCallback(
+    (item: QualityIndicatorRow) => {
+      if (!isAdmin) {
+        notifyReadOnlyLock();
+        return;
+      }
+      setQualityIndicators((prev) => {
+        const exists = prev.some((x) => x.id === item.id);
+        return exists ? prev.map((x) => (x.id === item.id ? item : x)) : [item, ...prev];
+      });
+      showToast('Indikator mutu prioritas berhasil disimpan.');
+    },
+    [isAdmin, notifyReadOnlyLock, showToast]
+  );
+
+  const handleDeleteQualityIndicator = useCallback(
+    (id: string) => {
+      if (!isAdmin) {
+        notifyReadOnlyLock();
+        return;
+      }
+      setQualityIndicators((prev) => prev.filter((x) => x.id !== id));
+      showToast('Indikator mutu prioritas dihapus.');
+    },
+    [isAdmin, notifyReadOnlyLock, showToast]
+  );
+
+  const handleSavePcraProject = useCallback(
+    (item: PcraProjectRow) => {
+      if (!isAdmin) {
+        notifyReadOnlyLock();
+        return;
+      }
+      setPcraProjects((prev) => {
+        const exists = prev.some((x) => x.id === item.id);
+        return exists ? prev.map((x) => (x.id === item.id ? item : x)) : [item, ...prev];
+      });
+      showToast('Kajian Risk Assessment PCRA berhasil disimpan.');
+    },
+    [isAdmin, notifyReadOnlyLock, showToast]
+  );
+
+  const handleDeletePcraProject = useCallback(
+    (id: string) => {
+      if (!isAdmin) {
+        notifyReadOnlyLock();
+        return;
+      }
+      setPcraProjects((prev) => prev.filter((x) => x.id !== id));
+      showToast('Kajian Risk Assessment PCRA dihapus.');
+    },
+    [isAdmin, notifyReadOnlyLock, showToast]
+  );
+
   /* ======================== BACKUP UTILITIES ======================== */
 
   const handleExportJson = useCallback(() => {
@@ -572,7 +728,7 @@ export default function App() {
     const a = document.createElement('a');
     const stamp = new Date().toISOString().slice(0, 10);
     a.href = url;
-    a.download = `Consolidated_Risk_Assessment_FMS-GA_${state.metadata.tahun}_${stamp}.json`;
+    a.download = `Risk_Assessment_FMSGA_${state.metadata.tahun}_${stamp}.json`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -606,7 +762,7 @@ export default function App() {
     const sample = createInitialSampleState();
     setState(sample);
     triggerAutoSync(sample);
-    showToast('13 data contoh resmi FMS-GA Rumah Sakit berhasil dimuat.');
+    showToast('84 data risiko resmi FMSGA Rumah Sakit berhasil dimuat.');
   }, [triggerAutoSync, showToast]);
 
   const handleClearWorkbook = useCallback(() => {
@@ -677,7 +833,7 @@ export default function App() {
             {sidebarCollapsed && (
               <div className="hidden lg:flex flex-col items-center gap-2.5">
                 <div
-                  title={`${state.metadata.namaInstansi} · Risk Register HSE`}
+                  title={`${state.metadata.namaInstansi} · Risk Register FMSGA`}
                   className="w-10 h-10 rounded-2xl bg-white/85 border border-white shadow-xs flex items-center justify-center shrink-0"
                 >
                   <div className="w-[34px] h-[30px] overflow-hidden flex items-center">
@@ -735,10 +891,22 @@ export default function App() {
                   {state.metadata.namaInstansi}
                 </div>
                 <div className="mt-0.5 text-[15px] font-bold text-[#003B63] tracking-tight truncate">
-                  Risk Register HSE
+                  Risk Register FMSGA
                 </div>
-                <div className="mt-0.5 text-[11px] text-slate-500 font-medium truncate">
-                  Unit : {state.metadata.unit} · Tahun : {state.metadata.tahun}
+                <div className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-500 font-medium">
+                  <span>Tahun :</span>
+                  <select
+                    aria-label="Ubah Tahun"
+                    value={state.metadata.tahun}
+                    onChange={(e) => handleChangeYear(e.target.value)}
+                    className="bg-white/80 border border-[#B8D9EE] rounded-lg px-1.5 py-0.5 text-[11px] font-bold text-[#003B63] focus:outline-none cursor-pointer"
+                  >
+                    {yearOptions.map((yr) => (
+                      <option key={yr} value={yr}>
+                        {yr}
+                      </option>
+                    ))}
+                  </select>
                 </div>
               </div>
             </div>
@@ -895,12 +1063,28 @@ export default function App() {
                 {state.metadata.namaInstansi}
               </span>
               <span aria-hidden="true">/</span>
-              <span className="whitespace-nowrap hidden sm:inline">Risk Register HSE</span>
-              <span aria-hidden="true" className="hidden sm:inline">
-                /
-              </span>
               <span className="font-semibold text-[#005A9C] truncate">{activeNav.label}</span>
             </div>
+
+            <label
+              className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-white/85 border border-[#B8D9EE] text-[#003B63] text-xs font-semibold shadow-xs shrink-0"
+              title="Ubah tahun berjalan"
+            >
+              <Calendar className="w-3.5 h-3.5 text-[#005A9C] shrink-0" />
+              <span className="text-[11px] text-slate-500 font-medium">Tahun</span>
+              <select
+                aria-label="Pilih Tahun Aktif"
+                value={state.metadata.tahun}
+                onChange={(e) => handleChangeYear(e.target.value)}
+                className="bg-transparent text-xs font-bold text-[#003B63] focus:outline-none cursor-pointer pr-0.5"
+              >
+                {yearOptions.map((yr) => (
+                  <option key={yr} value={yr}>
+                    {yr}
+                  </option>
+                ))}
+              </select>
+            </label>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
@@ -1066,6 +1250,28 @@ export default function App() {
             />
           )}
 
+          {activeTab === 'indikator-mutu' && (
+            <IndikatorMutuPrioritasView
+              metadata={state.metadata}
+              indicators={qualityIndicators}
+              isAdmin={isAdmin}
+              onSaveIndicator={handleSaveQualityIndicator}
+              onDeleteIndicator={handleDeleteQualityIndicator}
+              onRequireAdmin={notifyReadOnlyLock}
+            />
+          )}
+
+          {activeTab === 'pcra' && (
+            <PcraView
+              metadata={state.metadata}
+              projects={pcraProjects}
+              isAdmin={isAdmin}
+              onSaveProject={handleSavePcraProject}
+              onDeleteProject={handleDeletePcraProject}
+              onRequireAdmin={notifyReadOnlyLock}
+            />
+          )}
+
           {activeTab === 'referensi' && (
             <ReferensiView
               metadata={state.metadata}
@@ -1154,6 +1360,7 @@ export default function App() {
       <RiskEditorModal
         open={editorOpen}
         initialRisk={editingRisk}
+        existingRisks={state.risks}
         defaultPriority={editorDefaultPriority}
         defaultYear={state.metadata.tahun}
         onClose={() => setEditorOpen(false)}

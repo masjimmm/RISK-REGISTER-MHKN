@@ -272,7 +272,7 @@ export function HospitalDashboardView({
   return (
     <div className="space-y-5 animate-ios-in">
       <SheetDocumentHeader
-        title={`CONSOLIDATED RISK ASSESSMENT FMS-GA TAHUN ${metadata.tahun}`}
+        title={`RISK ASSESSMENT FMSGA TAHUN ${metadata.tahun}`}
         metadata={metadata}
       />
 

@@ -5,7 +5,7 @@ import { MAYAPADA_LOGO_DATA_URL } from '../assets/mayapadaLogo';
 
 /**
  * Shared 5x5 Hospital Risk Score pill badge styling:
- * Low 1–4 Green, Medium 5–11 Amber, High 12–25 Red.
+ * Low 1–4 Green, Medium 5–12 Amber, High 15–25 Red.
  */
 export function RiskScoreCell({
   score,
@@ -52,7 +52,7 @@ export function RiskScoreCell({
 
 /**
  * Official Mayapada Hospital Kuningan document header for Web & Landscape PDF.
- * Permanently embeds the official Mayapada Hospital logo on the left with full unit description.
+ * Permanently embeds the official Mayapada Hospital logo on the left without redundant Unit or Risk Register labels.
  */
 export function SheetDocumentHeader({
   title,
@@ -63,11 +63,6 @@ export function SheetDocumentHeader({
   metadata: DocumentMetadata;
   rightExtra?: React.ReactNode;
 }) {
-  const unitDescription =
-    metadata.unitFullName && !metadata.unitFullName.includes('(')
-      ? metadata.unitFullName
-      : 'Facility Management Service dan General Affairs';
-
   return (
     <div className="liquid-glass overflow-hidden print-break-avoid">
       <div className="h-1.5 mayapada-accent-bar" />
@@ -88,19 +83,12 @@ export function SheetDocumentHeader({
 
           <div className="min-w-0">
             <div className="text-[11px] font-bold tracking-wider text-[#005A9C] uppercase">
-              {metadata.namaInstansi} · Risk Register HSE
+              {metadata.namaInstansi}
             </div>
             <h1 className="mt-0.5 text-lg md:text-xl font-bold text-[#003B63] tracking-tight leading-snug">
               {title}
             </h1>
             <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-slate-600">
-              <span>
-                Unit : <strong className="text-slate-800">{metadata.unit}</strong> ·{' '}
-                <span>{unitDescription}</span>
-              </span>
-              <span aria-hidden="true" className="text-slate-300">
-                |
-              </span>
               <span className="tabular-nums">
                 Tahun : <strong className="text-slate-800">{metadata.tahun}</strong>
               </span>

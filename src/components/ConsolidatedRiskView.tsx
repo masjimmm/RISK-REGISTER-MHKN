@@ -94,7 +94,7 @@ export function ConsolidatedRiskView({
   return (
     <div className="space-y-5 animate-ios-in">
       <SheetDocumentHeader
-        title={`CONSOLIDATED RISK ASSESSMENT FMS-GA TAHUN ${metadata.tahun}`}
+        title={`RISK ASSESSMENT FMSGA TAHUN ${metadata.tahun}`}
         metadata={metadata}
       />
 
@@ -102,8 +102,8 @@ export function ConsolidatedRiskView({
       {!printOnlyMode && (
         <div className="no-print flex flex-wrap items-center justify-between gap-3">
           <div className="text-xs text-slate-600">
-            Rekapitulasi otomatis berdasarkan skor Inherent Risk: Low 1–4 · Medium 5–11 · High
-            12–25.
+            Rekapitulasi otomatis berdasarkan skor Inherent Risk: Low 1–4 · Medium 5–12 · High
+            15–25.
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {(hasCatFilters || hasGrpFilters) && (
@@ -162,8 +162,7 @@ export function ConsolidatedRiskView({
         {/* LEFT TABLE: RISK CATEGORY */}
         <div className="liquid-glass overflow-hidden">
           <div className="bg-[#003B63] text-white px-4 py-3 text-center font-bold text-xs tracking-wide uppercase">
-            CONSOLIDATED RISK ASSESSMENT DIVISI {metadata.unit}-GA {metadata.tahun} BERDASARKAN
-            RISK CATEGORY
+            RISK ASSESSMENT FMSGA {metadata.tahun} BERDASARKAN RISK CATEGORY
           </div>
           <div className="overflow-x-auto ehs-scroll">
             <table className="w-full text-xs border-collapse">
@@ -333,8 +332,7 @@ export function ConsolidatedRiskView({
         {/* RIGHT TABLE: RISK GROUP */}
         <div className="liquid-glass overflow-hidden">
           <div className="bg-[#003B63] text-white px-4 py-3 text-center font-bold text-xs tracking-wide uppercase">
-            CONSOLIDATED RISK ASSESSMENT DIVISI {metadata.unit}-GA {metadata.tahun} BERDASARKAN
-            RISK GROUP
+            RISK ASSESSMENT FMSGA {metadata.tahun} BERDASARKAN RISK GROUP
           </div>
           <div className="overflow-x-auto ehs-scroll">
             <table className="w-full text-xs border-collapse">

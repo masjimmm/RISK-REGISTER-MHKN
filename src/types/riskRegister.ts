@@ -29,7 +29,56 @@ export type ActiveTab =
   | 'priority'
   | 'eval-all'
   | 'eval-priority'
+  | 'indikator-mutu'
+  | 'pcra'
   | 'referensi';
+
+export type QualityDimension =
+  | 'Keselamatan'
+  | 'Efektivitas'
+  | 'Ketepatan Waktu'
+  | 'Kepatuhan'
+  | 'Efisiensi';
+
+export interface QualityIndicatorRow {
+  id: string;
+  judul: string;
+  dimensi: QualityDimension;
+  unitTerkait: string;
+  numeratorLabel: string;
+  denominatorLabel: string;
+  numeratorValue: number;
+  denominatorValue: number;
+  targetPct: number;
+  targetText: string;
+  periode: string;
+  rtl: string;
+}
+
+export type PcraConstructionType = 'Tipe A' | 'Tipe B' | 'Tipe C' | 'Tipe D';
+export type PcraPatientRiskGroup = 'Rendah' | 'Sedang' | 'Tinggi' | 'Sangat Tinggi';
+export type PcraPrecautionClass = 'Kelas I' | 'Kelas II' | 'Kelas III' | 'Kelas IV';
+export type PcraStatus = 'Perencanaan' | 'Berjalan' | 'Selesai';
+
+export interface PcraProjectRow {
+  id: string;
+  kode: string;
+  namaProyek: string;
+  lokasi: string;
+  kontraktor: string;
+  pic: string;
+  periode: string;
+  tipeKonstruksi: PcraConstructionType;
+  kelompokPasien: PcraPatientRiskGroup;
+  status: PcraStatus;
+  pengendalianUdara: string;
+  pengendalianInfeksi: string;
+  pengendalianUtilitas: string;
+  pengendalianKebisingan: string;
+  pengendalianKebakaran: string;
+  pengendalianB3Puing: string;
+  alurAksesKeamanan: string;
+}
 
 export interface ReferenceRegulation {
   id: string;

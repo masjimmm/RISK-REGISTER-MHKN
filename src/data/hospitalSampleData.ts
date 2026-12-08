@@ -1,307 +1,1407 @@
-import { DocumentMetadata, HospitalRiskRow, HospitalWorkbookState } from '../types/riskRegister';
+import {
+  DocumentMetadata,
+  HospitalRiskRow,
+  HospitalWorkbookState,
+  RatingScale,
+  RiskCategory,
+  RiskGroup,
+} from '../types/riskRegister';
+
+export function getCurrentYearString(): string {
+  return String(new Date().getFullYear());
+}
 
 export const DEFAULT_METADATA: DocumentMetadata = {
   namaInstansi: 'MAYAPADA HOSPITAL KUNINGAN',
-  unit: 'FMS',
+  unit: 'FMSGA',
   unitFullName: 'Facility Management Service dan General Affairs',
-  tahun: '2026',
+  tahun: getCurrentYearString(),
 };
 
-export const SAMPLE_HOSPITAL_RISKS: HospitalRiskRow[] = [
-  // ===================== KESELAMATAN (8 Skenario) =====================
+interface RawRiskSeed {
+  cat: RiskCategory;
+  grp: RiskGroup;
+  risk: string;
+  penyebab: string;
+  impact: string[];
+  s: RatingScale;
+  l: RatingScale;
+  mitigation?: string[];
+  owners?: string[];
+  priority?: boolean;
+  evalS?: 0 | 1 | 2 | 3 | 4 | 5;
+  evalL?: 0 | 1 | 2 | 3 | 4 | 5;
+  impl?: string;
+}
+
+function buildMitigationForSeed(seed: RawRiskSeed): string[] {
+  if (seed.mitigation && seed.mitigation.length > 0) return seed.mitigation;
+  const text = `${seed.risk} ${seed.penyebab}`.toLowerCase();
+
+  if (text.includes('pln') || text.includes('listrik') || text.includes('lvmdp') || text.includes('konsleting') || text.includes('kabel')) {
+    return [
+      'Melaksanakan inspeksi termografi, pengukuran beban, dan pemeliharaan preventif panel LVMDP serta instalasi kabel sesuai jadwal berkala.',
+      'Memastikan sistem backup UPS, ATS/AMF genset, dan pendingin ruang panel berfungsi optimal dengan monitoring temperatur harian.',
+      'Menerapkan penertiban instalasi terminal standar SNI, pelindung kabel anti hewan pengerat, serta koordinasi respon cepat dengan PLN.',
+    ];
+  }
+  if (text.includes('genset') || text.includes('solar')) {
+    return [
+      'Menjaga stok cadangan BBM solar harian minimal 80% kapasitas tangki dengan pencatatan level tangki setiap shift.',
+      'Melaksanakan pemanasan (warming up) genset mingguan, uji beban bulanan, dan servis berkala sesuai jam operasi oleh teknisi FMS.',
+      'Memastikan sistem proteksi tegangan (AVR/surge arrester) dan sinkronisasi ATS-AMF teruji untuk mengantisipasi kedip/trips PLN.',
+    ];
+  }
+  if (text.includes('gas medis') || text.includes('oksigen') || text.includes('tabung')) {
+    return [
+      'Menerapkan checklist monitoring tekanan sentral gas medis dan stok tabung per shift (3x sehari) terverifikasi Supervisor FMS.',
+      'Memastikan sistem auto-changeover manifold sekunder, alarm tekanan rendah, rantai pengikat tabung ganda, dan buffer stok minimal 3 hari operasional.',
+      'Melaksanakan inspeksi kebocoran regulator, valve, dan seal berkala serta menjaga SLA pengiriman darurat 24 jam bersama pemasok.',
+    ];
+  }
+  if (text.includes('lpg')) {
+    return [
+      'Memasang dan menguji fungsi gas leak detector otomatis serta katup shut-off darurat di ruang manifold LPG lantai 10.',
+      'Melakukan inspeksi rutin regulator, selang fleksibel, valve, rubber seal, dan rambu larangan sumber api sebelum operasional dapur.',
+      'Menyediakan APAR CO2/Powder di area LPG serta melaksanakan pelatihan tanggap darurat kebocoran gas bagi teknisi FMS dan staf dapur.',
+    ];
+  }
+  if (text.includes('pdam') || text.includes('air bersih') || text.includes('pompa supply')) {
+    return [
+      'Memastikan kapasitas Ground Water Tank (GWT) cadangan mencukupi minimal 48 jam operasional serta menyiapkan perjanjian suplai air tangki darurat.',
+      'Melaksanakan checklist operasional harian pompa transfer/booster, pemeliharaan preventif valve, dan monitoring tekanan pipa distribusi.',
+      'Melakukan pengujian kualitas air bersih (fisika, kimia, mikrobiologi) secara berkala di laboratorium terakreditasi sesuai standar Kemenkes.',
+    ];
+  }
+  if (text.includes('hydrant') || text.includes('proteksi kebakaran') || text.includes('sprinkler') || text.includes('alarm') || text.includes('evakuasi') || text.includes('kebakaran')) {
+    return [
+      'Melaksanakan inspeksi rutin dan uji fungsi berkala pompa hydrant, sprinkler, smoke/heat detector, alarm kebakaran, dan exhaust tangga darurat.',
+      'Menyediakan dan memelihara rambu jalur evakuasi bercahaya (photoluminescent), APAR terkalibrasi, serta menjaga akses bebas hambatan.',
+      'Melaksanakan sosialisasi pencegahan kebakaran (Code Red), pembersihan hood/ducting dapur berkala, dan pelatihan keselamatan bagi seluruh staf.',
+    ];
+  }
+  if (text.includes('hvac') || text.includes('jamur') || text.includes('tata udara') || text.includes('lembab')) {
+    return [
+      'Melakukan pemantauan suhu dan kelembaban ruangan (40–60% RH) harian menggunakan thermo-hygrometer terkalibrasi.',
+      'Melaksanakan preventive maintenance (PM) AHU, exhaust fan, tekanan udara positif/negatif, dan pembersihan filter/coil sesuai jadwal terkelola.',
+      'Menindaklanjuti area lembab dengan pemasangan dehumidifier serta pembersihan dinding dan furnitur anti-jamur bersama Housekeeping.',
+    ];
+  }
+  if (text.includes('water heater')) {
+    return [
+      'Menyiapkan daftar suku cadang kritis (fast-moving spare parts) water heater serta evaluasi kinerja vendor pemeliharaan.',
+      'Melaksanakan inspeksi berkala suhu air panas dan elemen pemanas serta memastikan unit cadangan tersedia untuk area pelayanan prioritas.',
+      'Menyusun jadwal preventive maintenance rutin dan mekanisme eskalasi pengadaan cepat saat terjadi gangguan unit.',
+    ];
+  }
+  if (text.includes('tools kit') || text.includes('labelling') || text.includes('signage')) {
+    return [
+      'Melaksanakan inventarisasi berkala, audit kelayakan peralatan kerja (tools kit), dan penggantian segera alat rusak atau hilang.',
+      'Melakukan pemetaan dan pembaruan label/signage kontrol utilitas tahan air (listrik, air, gas medis, hydrant) di seluruh ruang mekanikal.',
+      'Menerapkan logbook peminjaman alat kerja serta inspeksi kepatuhan penandaan utilitas setiap triwulan oleh tim FMS dan K3L.',
+    ];
+  }
+  if (seed.grp === 'Bahan dan Limbah Berbahaya') {
+    return [
+      'Mewajibkan penggunaan APD lengkap khusus B3, menyediakan stok APD cadangan di TPS B3, serta melakukan inspeksi kepatuhan harian bagi petugas internal dan pihak ke-3.',
+      'Menerapkan segregasi limbah B3 sesuai karakteristiknya, pencatatan logbook serah terima dan neraca limbah harian, serta pembaruan inventaris B3 beserta MSDS/LDKB.',
+      'Melengkapi lemari penyimpanan B3 standar, spill kit, emergency eye/body washer, dan melaksanakan pelatihan pertolongan pertama paparan B3 secara berkala.',
+    ];
+  }
+  if (seed.grp === 'Keamanan') {
+    return [
+      'Menerapkan pemeriksaan akses masuk ketat (HHMD/inspection mirror, penukaran ID Card Visitor, dan kartu akses elektronik pada unit IPD/Perinatologi/Office).',
+      'Memastikan pemeliharaan preventif server CCTV, akses pintu elektronik, dan UPS cadangan agar pemantauan keamanan berjalan 24/7 tanpa gangguan.',
+      'Melaksanakan patroli keamanan terjadwal, aktivasi protokol tanggap darurat keamanan (Code Black/Code Pink/Code Grey), serta edukasi keamanan bagi staf dan pengunjung.',
+    ];
+  }
+  if (seed.grp === 'Pengelolaan Kedaruratan dan Bencana') {
+    return [
+      'Menyiapkan prosedur tanggap darurat bencana (HDP/Hospital Disaster Plan), jalur evakuasi aman, dan simulasi kedaruratan tahunan bagi seluruh karyawan.',
+      'Melaksanakan pembersihan rutin saluran drainase, grease trap dapur lantai 9, pemisahan bertahap jalur pipa kitchen, dan inspeksi kebocoran pipa air.',
+      'Memastikan kesiapan sistem utilitas darurat (genset backup, pompa sumpit banjir, dan stok logistik darurat) menghadapi cuaca ekstrem.',
+    ];
+  }
+  if (seed.grp === 'Renovasi Konstruksi') {
+    return [
+      'Menerapkan dokumen PCRA dan ICRA sebelum pekerjaan dimulai, termasuk pembatas debu kedap (barikade), pengaturan jam kerja bising, dan monitoring kebisingan/getaran.',
+      'Mewajibkan izin kerja (Permit to Work), induksi K3L kontraktor, penggunaan kartu akses pekerja, dan jalur mobilisasi material terpisah dari alur pasien.',
+      'Melaksanakan patroli pengawasan bersama Security dan pengawas proyek kontraktor untuk menjamin keamanan material serta kepatuhan akses.',
+    ];
+  }
+  if (seed.grp === 'Peralatan Medis' || text.includes('alat medis') || text.includes('biomedis') || text.includes('kalibrasi') || text.includes('recall')) {
+    return [
+      'Melaksanakan pemeliharaan preventif (PM), kalibrasi berkala oleh institusi terakreditasi, dan verifikasi stiker laik pakai sebelum alat digunakan.',
+      'Menerapkan sistem pelaporan kerusakan/request terintegrasi dari unit ke tim Biomedis serta pembaruan daftar inventaris alat medis (Internal/KSO) secara berkala.',
+      'Melakukan inspeksi rutin penggunaan alat medis di unit pelayanan dan menjalankan mekanisme penelusuran cepat (tracking) terhadap informasi recall alat medis.',
+    ];
+  }
+  // Keselamatan default tailored controls
+  return [
+    'Melaksanakan inspeksi keselamatan fasilitas berkala (dinding, plafon, pintu, kanopi, lantai, handrail, nurse call, dan toilet) disertai tindak lanjut perbaikan segera.',
+    'Mewajibkan penggunaan APD sesuai jenis pekerjaan, pemasangan rambu peringatan keselamatan/lantai licin, serta riksa uji peralatan kerja secara rutin.',
+    'Meningkatkan edukasi keselamatan kerja, pelaporan insiden K3L tepat waktu, dan koordinasi lintas unit (FMS, K3L, GA, Keperawatan) untuk pencegahan cedera.',
+  ];
+}
+
+function buildOwnersForSeed(seed: RawRiskSeed): string[] {
+  if (seed.owners && seed.owners.length > 0) return seed.owners;
+  const text = `${seed.risk} ${seed.penyebab}`.toLowerCase();
+  if (seed.grp === 'Peralatan Medis' || text.includes('biomedis') || text.includes('alat medis') || text.includes('kalibrasi')) {
+    return ['1. Biomedis', '2. FMS', '3. K3L'];
+  }
+  if (seed.grp === 'Bahan dan Limbah Berbahaya') {
+    return ['1. K3L', '2. GA', '3. FMS'];
+  }
+  if (seed.grp === 'Keamanan') {
+    return ['1. GA', '2. K3L', '3. FMS'];
+  }
+  if (seed.grp === 'Renovasi Konstruksi') {
+    return ['1. FMS', '2. K3L', '3. GA'];
+  }
+  if (seed.grp === 'Keselamatan Kebakaran' || seed.grp === 'Pengelolaan Kedaruratan dan Bencana') {
+    return ['1. FMS', '2. K3L', '3. GA'];
+  }
+  if (text.includes('radiasi') || text.includes('magnet') || text.includes('mri')) {
+    return ['1. Radiologi', '2. K3L', '3. FMS', '4. Biomedis'];
+  }
+  return ['1. FMS', '2. K3L', '3. GA'];
+}
+
+function buildMeasurementForSeed(seed: RawRiskSeed): string {
+  const shortRisk = seed.risk
+    .replace(/^Risiko\s+/i, '')
+    .replace(/\.$/, '')
+    .trim();
+  const focus = shortRisk.length > 90 ? `${shortRisk.slice(0, 87)}...` : shortRisk;
+  return [
+    `1. Kepatuhan pelaksanaan rencana mitigasi dan inspeksi berkala terkait ${focus} — Target 100%`,
+    `Numerator : Jumlah inspeksi/tindak lanjut mitigasi yang terlaksana sesuai standar pada periode berjalan`,
+    `Denominator : Total jadwal inspeksi/tindak lanjut mitigasi yang direncanakan pada periode berjalan`,
+    '',
+    `2. Tidak ada kejadian ${shortRisk.toLowerCase()} — Target 0 kejadian`,
+  ].join('\n');
+}
+
+const RAW_84_RISK_SEEDS: RawRiskSeed[] = [
+  // ===================== GROUP 1: SISTEM UTILITAS (26 Item) =====================
   {
-    uid: 'fms-risk-001',
-    riskCategory: 'Hazard',
-    riskGroup: 'Keselamatan',
-    risk: 'Risiko pertumbuhan jamur di area yang lembab pada furniture dan dinding ruangan karena sistem tata udara HVAC yang tidak baik',
-    penyebab: 'Kelembaban ruangan melebihi standar (>60% RH) akibat pengaturan suhu/RH AHU tidak optimal dan keterlambatan pembersihan ducting serta filter HVAC.',
-    impactDescription:
-      '1. Penurunan kualitas udara dalam ruangan (IAQ) yang memicu gangguan pernapasan bagi pasien, pengunjung, dan staf.\n2. Kerusakan pada furniture, plafon, dan dinding ruangan perawatan.\n3. Risiko peningkatan infeksi terkait layanan kesehatan (HAIs).',
-    severity: 1,
-    likelihood: 5,
-    mitigationPlan:
-      '1. Melakukan pemantauan suhu dan kelembaban harian menggunakan thermo-hygrometer terkalibrasi.\n2. Pelaksanaan preventive maintenance (PM) AHU, pembersihan coil, dan penggantian filter HVAC berkala.\n3. Pemasangan dehumidifier pada area berisiko lembab dan pembersihan dinding anti-jamur bersama Housekeeping.',
-    riskOwner: '1. FMS\n2. HSE\n3. Housekeeping / GA',
-    dueDate: '2026',
-    isPriority: true,
-    measurement:
-      '1. Kepatuhan pelaksanaan PM HVAC sesuai jadwal tahunan.\n2. Kepatuhan parameter kelembaban ruangan 40–60% RH.\nTarget 100%\nNumerator : Jumlah ruangan dengan kelembaban sesuai standar (40–60% RH) & PM HVAC terlaksana tepat waktu\nDenominator : Total ruangan yang dipantau & jadwal PM HVAC bulanan',
-    implementationSem1: '100%',
-    evalSeveritySem1: 1,
-    evalLikelihoodSem1: 3,
+    cat: 'Operational',
+    grp: 'Utilitas',
+    risk: 'Risiko kegagalan supply listrik PLN karena perbaikan instalasi sistem jaringan',
+    penyebab: 'Perbaikan instalasi sistem jaringan',
+    impact: ['Gangguan Operasional', 'Kerugian finansial'],
+    s: 5,
+    l: 2,
   },
   {
-    uid: 'fms-risk-002',
-    riskCategory: 'Hazard',
-    riskGroup: 'Keselamatan',
-    risk: 'Risiko kecelakaan akibat petugas FMS tidak memakai APD saat bekerja',
-    penyebab: 'Kurangnya kesadaran kepatuhan keselamatan kerja, ketergesaan saat pekerjaan perbaikan darurat, serta supervisi penggunaan APD di area mekanikal/elektrikal belum konsisten.',
-    impactDescription:
-      '1. Cedera fisik pada petugas (luka gores, kejatuhan material, tersengat listrik, atau iritasi mata).\n2. Kehilangan hari kerja (Lost Time Injury) dan terganggunya respon pemeliharaan fasilitas.\n3. Peningkatan biaya pengobatan dan klaim kecelakaan kerja.',
-    severity: 3,
-    likelihood: 2,
-    mitigationPlan:
-      '1. Mewajibkan penggunaan APD lengkap sesuai jenis pekerjaan (helm safety, sepatu safety, sarung tangan isolasi, kacamata pelindung, full body harness untuk pekerjaan ketinggian).\n2. Penerapan Permit to Work (PTW) & safety briefing sebelum pekerjaan berisiko tinggi.\n3. Inspeksi kepatuhan APD mingguan oleh HSE dan Supervisor FMS.',
-    riskOwner: '1. FMS\n2. HSE',
-    dueDate: '2026',
-    isPriority: true,
-    measurement:
-      '1. Persentase kepatuhan penggunaan APD petugas FMS saat bekerja.\nTarget 100%\nNumerator : Jumlah observasi petugas FMS yang menggunakan APD lengkap sesuai standar\nDenominator : Total observasi aktivitas kerja petugas FMS',
-    implementationSem1: '100%',
-    evalSeveritySem1: 2,
-    evalLikelihoodSem1: 2,
+    cat: 'Operational',
+    grp: 'Utilitas',
+    risk: 'Risiko kegagalan supply listrik PLN karena gagal sistem kelistrikan di dalam gedung',
+    penyebab: 'Gagal sistem kelistrikan di dalam gedung',
+    impact: ['Gangguan Operasional', 'Kerugian finansial'],
+    s: 5,
+    l: 2,
   },
   {
-    uid: 'fms-risk-003',
-    riskCategory: 'Hazard',
-    riskGroup: 'Keselamatan',
-    risk: 'Risiko kekerasan pada petugas rumah sakit',
-    penyebab: 'Ketidakpuasan pasien/keluarga terhadap waktu tunggu atau kondisi klinis, kurangnya sistem peringatan dini (panic button), serta kontrol akses area rawan belum optimal.',
-    impactDescription:
-      '1. Cedera fisik maupun trauma psikologis pada petugas kesehatan dan staf frontliner.\n2. Terganggunya pelayanan pasien lain dan rasa aman di lingkungan rumah sakit.\n3. Kerusakan properti rumah sakit dan potensi risiko reputasi.',
-    severity: 3,
-    likelihood: 2,
-    mitigationPlan:
-      '1. Pemasangan dan uji fungsi berkala tombol panic button di IGD, kasir, admission, dan nurse station.\n2. Aktivasi prosedur Code Grey dan pelatihan de-eskalasi konflik bagi staf frontliner & security.\n3. Pengaturan akses kontrol pintu khusus staf serta penempatan petugas keamanan 24/7 di area berisiko tinggi.',
-    riskOwner: '1. Security / GA\n2. HSE\n3. Keperawatan & Front Office',
-    dueDate: '2026',
-    isPriority: true,
-    measurement:
-      '1. Zero insiden kekerasan fisik terhadap petugas & kesiapan respon Code Grey < 3 menit.\nTarget 100%\nNumerator : Jumlah uji respon Code Grey & inspeksi fungsi panic button yang memenuhi standar\nDenominator : Total jadwal simulasi Code Grey & pengecekan panic button',
-    implementationSem1: '90%',
-    evalSeveritySem1: 3,
-    evalLikelihoodSem1: 1,
+    cat: 'Operational',
+    grp: 'Utilitas',
+    risk: 'Kegagalan supply listrik genset saat listrik PLN padam karena ketersediaan BBM Solar tidak mencukupi',
+    penyebab: 'Ketersediaan BBM Solar tidak mencukupi',
+    impact: [
+      'Gangguan pelayanan operasional RS',
+      'Dapat terjadinya code emergency seperti code purple',
+      'Komplain dari pihak keluarga dan pasien',
+      'Adanya indikasi pasien rujuk ke sesama Group RS atau RS terdekat',
+      'Kematian pasien',
+      'Depresi akut bagi keluarga pasien dan karyawan RS karena buruknya pelayanan',
+      'Kerugian finansial',
+      'Kerusakan pada peralatan dan equipment yang ada di RS',
+    ],
+    s: 5,
+    l: 1,
   },
   {
-    uid: 'fms-risk-004',
-    riskCategory: 'Hazard',
-    riskGroup: 'Keselamatan',
-    risk: 'Risiko terbentur pintu otomatis IGD dan lobby',
-    penyebab: 'Sensor gerak/safety beam pintu otomatis kurang responsif, kecepatan penutupan daun pintu terlalu cepat, atau kurangnya marka stiker keselamatan pada kaca pintu.',
-    impactDescription:
-      '1. Pasien, pengunjung, atau petugas terbentur/terjepit daun pintu otomatis saat melintas.\n2. Kerusakan brankar/kursi roda maupun rel motor pintu otomatis.\n3. Keluhan pasien dan keluarga terkait kenyamanan akses masuk.',
-    severity: 1,
-    likelihood: 3,
-    mitigationPlan:
-      '1. Kalibrasi rutin sensor gerak dan safety beam pintu otomatis IGD serta Lobby Utama setiap bulan.\n2. Penyesuaian kecepatan buka-tutup pintu agar aman bagi pengguna kursi roda dan brankar.\n3. Pemasangan stiker penanda kaca (safety marking) sejajar pandangan mata.',
-    riskOwner: '1. FMS\n2. HSE',
-    dueDate: '2026',
-    isPriority: false,
-    measurement:
-      '1. Kepatuhan pemeriksaan & kalibrasi sensor pintu otomatis IGD dan Lobby.\nTarget 100%\nNumerator : Jumlah pemeriksaan pintu otomatis yang lolos uji sensor & kecepatan\nDenominator : Total jadwal pemeriksaan bulanan pintu otomatis',
-    implementationSem1: '100%',
-    evalSeveritySem1: 1,
-    evalLikelihoodSem1: 2,
+    cat: 'Operational',
+    grp: 'Utilitas',
+    risk: 'Kegagalan supply listrik genset saat listrik PLN padam karena PPM maintenance dan service genset tidak berjalan secara konsisten',
+    penyebab: 'PPM maintenance dan service genset tidak berjalan secara konsisten',
+    impact: [
+      'Gangguan pelayanan operasional RS',
+      'Dapat terjadinya code emergency seperti code purple',
+      'Komplain dari pihak keluarga dan pasien',
+      'Adanya indikasi pasien rujuk ke sesama Group RS atau RS terdekat',
+      'Kematian pasien',
+      'Depresi akut bagi keluarga pasien dan karyawan RS karena buruknya pelayanan',
+      'Kerugian finansial',
+      'Kerusakan pada peralatan dan equipment yang ada di RS',
+    ],
+    s: 5,
+    l: 1,
   },
   {
-    uid: 'fms-risk-005',
-    riskCategory: 'Clinical/Patient Safety',
-    riskGroup: 'Keselamatan',
-    risk: 'Risiko pasien atau pengunjung kepleset karena hujan di lobby karena kebocoran kanopi',
-    penyebab: 'Sealant sambungan kanopi kaca lobby mengalami pelapukan dan saluran talang air hujan tersumbat sehingga air hujan merembes ke lantai lobby saat hujan deras.',
-    impactDescription:
-      '1. Pasien, lansia, ibu hamil, atau pengunjung terpeleset dan mengalami cedera jatuh (fraktur/luka memar).\n2. Insiden keselamatan pasien (IKP) dan klaim komplain layanan rumah sakit.\n3. Hambatan alur keluar-masuk drop-off lobby utama.',
-    severity: 5,
-    likelihood: 1,
-    mitigationPlan:
-      '1. Perbaikan waterproofing, penggantian sealant kanopi, dan pembersihan rutin talang air sebelum musim hujan.\n2. Pemasangan keset anti-slip (matting) berdaya serap tinggi serta papan peringatan "Lantai Licin" saat hujan.\n3. Siaga petugas Housekeeping untuk pengeringan lantai lobby secara kontinu saat hujan.',
-    riskOwner: '1. FMS\n2. Housekeeping / GA\n3. HSE',
-    dueDate: '2026',
-    isPriority: true,
-    measurement:
-      '1. Zero insiden terpeleset di area lobby akibat kebocoran kanopi.\nTarget 100%\nNumerator : Jumlah inspeksi kanopi & area drop-off lobby yang bebas kebocoran dan terpasang anti-slip\nDenominator : Total inspeksi fasilitas mingguan & pasca hujan',
-    implementationSem1: '100%',
-    evalSeveritySem1: 3,
-    evalLikelihoodSem1: 1,
+    cat: 'Operational',
+    grp: 'Utilitas',
+    risk: 'Kegagalan supply listrik genset saat listrik PLN padam karena seringnya terjadi trips/kedip (pemadaman sesaat tanpa informasi dari PLN) sehingga membuat sistem error',
+    penyebab: 'Seringnya terjadi trips/kedip (pemadaman sesaat tanpa informasi dari PLN) sehingga membuat sistem error',
+    impact: [
+      'Gangguan pelayanan operasional RS',
+      'Dapat terjadinya code emergency seperti code purple',
+      'Komplain dari pihak keluarga dan pasien',
+      'Adanya indikasi pasien rujuk ke sesama Group RS atau RS terdekat',
+      'Kematian pasien',
+      'Depresi akut bagi keluarga pasien dan karyawan RS karena buruknya pelayanan',
+      'Kerugian finansial',
+      'Kerusakan pada peralatan dan equipment yang ada di RS',
+    ],
+    s: 5,
+    l: 1,
   },
   {
-    uid: 'fms-risk-006',
-    riskCategory: 'Hazard',
-    riskGroup: 'Keselamatan',
-    risk: 'Sling Gondola Putus karena kerusakan pada sensor berat',
-    penyebab: 'Kerusakan overload weight sensor, korosi/keausan wire rope sling gondola, atau keterlambatan riksa uji berkala peralatan angkat-angkut.',
-    impactDescription:
-      '1. Potensi kecelakaan fatal (jatuh dari ketinggian) pada operator pembersih kaca fasad.\n2. Kerusakan parah pada fasad gedung dan risiko material jatuh ke area publik bawah.\n3. Penghentian operasional area sekitar gedung serta sanksi hukum ketenagakerjaan.',
-    severity: 2,
-    likelihood: 1,
-    mitigationPlan:
-      '1. Pelaksanaan riksa uji K3 berkala (sertifikasi Disnaker/PJK3) untuk unit gondola, sling baja, dan overload sensor.\n2. Checklist pra-operasi wajib sebelum gondola dioperasikan & pengujian beban maksimum.\n3. Wajib penggunaan full body harness dengan lifeline independen serta barikade area bawah fasad.',
-    riskOwner: '1. FMS\n2. HSE\n3. Vendor Fasilitas',
-    dueDate: '2026',
-    isPriority: false,
-    measurement:
-      '1. Sertifikasi riksa uji gondola masih berlaku dan 100% lulus checklist pra-operasi.\nTarget 100%\nNumerator : Jumlah operasi gondola yang lulus checklist sensor berat & sling\nDenominator : Total aktivitas pengoperasian gondola',
-    implementationSem1: '',
-    evalSeveritySem1: 0,
-    evalLikelihoodSem1: 0,
+    cat: 'Operational',
+    grp: 'Utilitas',
+    risk: 'Risiko kerusakan mesin pompa supply & sistem pipa air bersih karena monitoring dan check list tidak berjalan',
+    penyebab: 'Monitoring dan check list tidak berjalan',
+    impact: ['Gangguan pelayanan', 'Komplain pasien, pengunjung dan karyawan'],
+    s: 3,
+    l: 1,
   },
   {
-    uid: 'fms-risk-007',
-    riskCategory: 'Hazard',
-    riskGroup: 'Keselamatan',
-    risk: 'Petugas beresiko terpapar radiasi',
-    penyebab: 'Kebocoran proteksi ruang radiologi, ketidakpatuhan penggunaan apron timbal/TLD badge, atau kalibrasi peralatan sinar-X/CT-Scan tidak sesuai jadwal BAPETEN.',
-    impactDescription:
-      '1. Paparan radiasi pengion melebihi Nilai Batas Dosis (NBD) yang berdampak pada kesehatan jangka panjang petugas.\n2. Ketidakpatuhan terhadap regulasi BAPETEN dan potensi pencabutan izin operasional alat radiologi.\n3. Penurunan rasa aman tenaga radiografer dan staf pendukung.',
-    severity: 4,
-    likelihood: 1,
-    mitigationPlan:
-      '1. Monitoring dosis radiasi personal (TLD badge) berkala setiap triwulan dan evaluasi oleh PPR (Petugas Proteksi Radiasi).\n2. Uji kesesuaian pesawat sinar-X dan uji paparan kebocoran ruangan radiologi sesuai ketentuan BAPETEN.\n3. Penyediaan dan inspeksi kelayakan apron timbal, thyroid shield, serta lampu indikator peringatan radiasi.',
-    riskOwner: '1. Radiologi (PPR)\n2. HSE\n3. FMS / Elektromedis',
-    dueDate: '2026',
-    isPriority: false,
-    measurement:
-      '1. 100% hasil evaluasi TLD petugas di bawah Nilai Batas Dosis (NBD) & izin BAPETEN aktif.\nTarget 100%\nNumerator : Jumlah petugas radiasi dengan dosis di bawah NBD\nDenominator : Total petugas pekerja radiasi aktif',
-    implementationSem1: '100%',
-    evalSeveritySem1: 4,
-    evalLikelihoodSem1: 1,
+    cat: 'Operational',
+    grp: 'Utilitas',
+    risk: 'Risiko kerusakan pada sistem pompa dan instalasi pipa hydrant pemadam kebakaran karena monitoring dan check list tidak berjalan',
+    penyebab: 'Monitoring dan check list tidak berjalan',
+    impact: [
+      'Gangguan pelayanan dan perizinan operasional',
+      'Risiko penanggulangan bahaya kebakaran yang tinggi',
+      'Dampak finansial',
+      'Kredibilitas rumah sakit',
+    ],
+    s: 5,
+    l: 1,
   },
   {
-    uid: 'fms-risk-008',
-    riskCategory: 'Hazard',
-    riskGroup: 'Keselamatan',
-    risk: 'Risiko tertarik oleh medan magnet di Radiologi',
-    penyebab: 'Benda feromagnetik (tabung oksigen non-MRI, kursi roda logam, alat kerja FMS, atau aksesori logam) terbawa masuk ke Zona IV MRI akibat screening pra-masuk tidak ketat.',
-    impactDescription:
-      '1. Efek proyektil benda logam yang dapat mencederai pasien maupun petugas secara fatal.\n2. Kerusakan magnet MRI (quench darurat) dengan biaya perbaikan dan downtime layanan sangat tinggi.\n3. Kegagalan keselamatan pasien di instalasi Radiologi.',
-    severity: 5,
-    likelihood: 1,
-    mitigationPlan:
-      '1. Penerapan pembagian 4 Zona Keselamatan MRI, akses kartu terbatas, dan pemasangan ferromagnetic detector di pintu masuk ruang MRI.\n2. Screening formulir & pemeriksaan fisik wajib bagi pasien, keluarga, serta petugas FMS/Housekeeping sebelum masuk ruang MRI.\n3. Penyediaan peralatan medis dan perkakas kerja khusus MRI-safe (non-feromagnetik) serta rambu bahaya medan magnet tinggi.',
-    riskOwner: '1. Radiologi\n2. HSE\n3. FMS',
-    dueDate: '2026',
-    isPriority: true,
-    measurement:
-      '1. Zero insiden benda feromagnetik masuk ke Zona IV MRI.\nTarget 100%\nNumerator : Jumlah prosedur & akses petugas ke ruang MRI yang melalui screening ketat tanpa temuan logam\nDenominator : Total akses pasien & petugas ke ruang MRI',
-    implementationSem1: '100%',
-    evalSeveritySem1: 5,
-    evalLikelihoodSem1: 1,
+    cat: 'Operational',
+    grp: 'Utilitas',
+    risk: 'Risiko ketidaktersediaan tools kit yang memadai sebagai tindak lanjut untuk melakukan preventive dan corrective karena tools yang sudah ada dalam kondisi rusak dan hilang',
+    penyebab: 'Tools yang sudah ada dalam kondisi rusak dan hilang',
+    impact: [
+      'Gangguan pelayanan',
+      'Dampak finansial',
+      'Kendala proses maintenance dan service alat',
+      'Komplain dari pihak pasien, keluarga dan karyawan',
+      'Kredibilitas rumah sakit',
+    ],
+    s: 3,
+    l: 1,
+  },
+  {
+    cat: 'Hazard',
+    grp: 'Utilitas',
+    risk: 'Kegagalan sistem LVMDP atau panel induk karena tidak adanya monitoring sistem pendingin untuk menjaga temperatur pada sistem ruang LVMDP atau panel induk',
+    penyebab: 'Tidak adanya monitoring sistem pendingin untuk menjaga temperatur pada sistem ruang LVMDP atau panel induk',
+    impact: [
+      'Kegagalan sistem LVMDP atau panel induk karena tidak adanya monitoring sistem pendingin untuk menjaga temperatur pada sistem ruang LVMDP atau panel induk',
+    ],
+    s: 5,
+    l: 1,
+  },
+  {
+    cat: 'Hazard',
+    grp: 'Utilitas',
+    risk: 'Risiko terminasi/konsleting listrik karena adanya isolasi kabel terkelupas',
+    penyebab: 'Adanya isolasi kabel terkelupas',
+    impact: ['Risiko terminasi/konsleting listrik karena adanya isolasi kabel terkelupas'],
+    s: 5,
+    l: 2,
+  },
+  {
+    cat: 'Hazard',
+    grp: 'Utilitas',
+    risk: 'Risiko terminasi/konsleting listrik karena gangguan hewan pengerat',
+    penyebab: 'Gangguan hewan pengerat',
+    impact: ['Risiko terminasi/konsleting listrik karena gangguan hewan pengerat'],
+    s: 5,
+    l: 2,
+  },
+  {
+    cat: 'Hazard',
+    grp: 'Utilitas',
+    risk: 'Risiko terminasi/konsleting listrik karena overload beban pemakaian pada suatu instalasi kabel',
+    penyebab: 'Overload beban pemakaian pada suatu instalasi kabel',
+    impact: ['Risiko terminasi/konsleting listrik karena overload beban pemakaian pada suatu instalasi kabel'],
+    s: 5,
+    l: 1,
+  },
+  {
+    cat: 'Hazard',
+    grp: 'Utilitas',
+    risk: 'Risiko sistem water heater tidak berfungsi karena kendala proses pergantian part dan unit',
+    penyebab: 'Kendala proses pergantian part dan unit',
+    impact: [
+      'Kekurangan oksigen pada pasien',
+      'Kematian pada pasien',
+      'Komplain dari pasien dan keluarga pasien',
+      'Gangguan operasional',
+      'Gangguan medis',
+      'Gangguan finansial',
+    ],
+    s: 5,
+    l: 1,
+  },
+  {
+    cat: 'Hazard',
+    grp: 'Utilitas',
+    risk: 'Risiko pertumbuhan jamur di area yang lembab pada furniture dan dinding ruangan karena temperatur ruangan yang lembab',
+    penyebab: 'Temperatur ruangan yang lembab',
+    impact: [
+      'Ruangan tidak layak digunakan atau dijual',
+      'Dampak finansial',
+      'Gangguan medis',
+      'Gangguan operasional',
+      'Komplain dari pasien, keluarga dan karyawan',
+    ],
+    s: 5,
+    l: 1,
+  },
+  {
+    cat: 'Hazard',
+    grp: 'Utilitas',
+    risk: 'Risiko pertumbuhan jamur di area yang lembab pada furniture dan dinding ruangan karena sistem tata udara HVAC yang tidak baik/rusak',
+    penyebab: 'Sistem tata udara HVAC yang tidak baik/rusak',
+    impact: [
+      'Ruangan tidak layak digunakan / dijual',
+      'Dampak finansial',
+      'Gangguan medis',
+      'Gangguan operasional',
+      'Komplain dari pasien, keluarga dan karyawan',
+    ],
+    s: 5,
+    l: 1,
+  },
+  {
+    cat: 'Hazard',
+    grp: 'Utilitas',
+    risk: 'Risiko sistem tata udara tidak berfungsi (exhaust fan, AC, sistem udara positif dan negatif) karena pelaksanaan jadwal PPM & Service tidak di-reschedule',
+    penyebab: 'Pelaksanaan jadwal PPM & Service tidak di-reschedule',
+    impact: [
+      'Ruangan tidak layak digunakan / dijual',
+      'Dampak finansial',
+      'Gangguan medis',
+      'Gangguan operasional',
+      'Komplain dari pasien, keluarga dan karyawan',
+    ],
+    s: 5,
+    l: 1,
+  },
+  {
+    cat: 'Clinical/Patient Safety',
+    grp: 'Utilitas',
+    risk: 'Risiko supply air utama mati (PDAM) karena kerusakan dari sistem valve dari PDAM',
+    penyebab: 'Kerusakan dari sistem valve dari PDAM',
+    impact: [
+      'Tidak berfungsi sistem air ke MHKN',
+      'Gangguan operasional',
+      'Komplain pasien',
+      'Kredibilitas Rumah Sakit',
+    ],
+    s: 5,
+    l: 3,
+    priority: true,
+    impl: '100%',
+    evalS: 4,
+    evalL: 2,
+  },
+  {
+    cat: 'Clinical/Patient Safety',
+    grp: 'Utilitas',
+    risk: 'Risiko kontaminasi supply air bersih karena terlewatnya pengujian kualitas air bersih',
+    penyebab: 'Terlewatnya pengujian kualitas air bersih',
+    impact: [
+      'Gangguan medis (seperti penyakit kulit dan infeksi nosokomial, saluran pencernaan)',
+      'Keracunan massal',
+      'Komplain pasien',
+      'Peningkatan biaya perawatan',
+    ],
+    s: 5,
+    l: 1,
+  },
+  {
+    cat: 'Clinical/Patient Safety',
+    grp: 'Utilitas',
+    risk: 'Risiko pasokan gas medis habis karena monitoring dan check list terhadap sistem pasokan gas medis tidak berjalan dengan baik',
+    penyebab: 'Monitoring dan check list terhadap sistem pasokan gas medis tidak berjalan dengan baik',
+    impact: [
+      'Kekurangan oksigen pada pasien',
+      'Kematian pada pasien',
+      'Komplain dari pasien dan keluarga pasien',
+      'Gangguan operasional',
+      'Gangguan medis',
+      'Gangguan finansial',
+    ],
+    s: 5,
+    l: 1,
+  },
+  {
+    cat: 'Clinical/Patient Safety',
+    grp: 'Utilitas',
+    risk: 'Risiko pasokan gas medis habis karena gangguan pada pemasok seperti keterlambatan pengiriman',
+    penyebab: 'Gangguan pada pemasok seperti keterlambatan pengiriman',
+    impact: [
+      'Kekurangan oksigen pada pasien',
+      'Kematian pada pasien',
+      'Komplain dari pasien dan keluarga pasien',
+      'Gangguan operasional',
+      'Gangguan medis',
+      'Gangguan finansial',
+    ],
+    s: 5,
+    l: 1,
+  },
+  {
+    cat: 'Clinical/Patient Safety',
+    grp: 'Utilitas',
+    risk: 'Risiko pasokan gas medis habis karena kerusakan pada sistem central gas medis',
+    penyebab: 'Kerusakan pada sistem central gas medis',
+    impact: [
+      'Kekurangan oksigen pada pasien',
+      'Kematian pada pasien',
+      'Komplain dari pasien dan keluarga pasien',
+      'Gangguan operasional',
+      'Gangguan medis',
+      'Gangguan finansial',
+    ],
+    s: 5,
+    l: 1,
+  },
+  {
+    cat: 'Clinical/Patient Safety',
+    grp: 'Utilitas',
+    risk: 'Risiko kerusakan pada sistem mulai pipa supply dan tabung gas medis karena monitoring dan check list terhadap sistem pasokan gas medis tidak berjalan dengan baik',
+    penyebab: 'Monitoring dan check list terhadap sistem pasokan gas medis tidak berjalan dengan baik',
+    impact: [
+      'Kekurangan oksigen pada pasien',
+      'Kematian pada pasien',
+      'Komplain dari pasien dan keluarga pasien',
+      'Gangguan operasional',
+      'Gangguan medis',
+      'Gangguan finansial',
+    ],
+    s: 5,
+    l: 1,
+  },
+  {
+    cat: 'Strategic',
+    grp: 'Utilitas',
+    risk: 'Risiko labelling pada tuas kontrol pada beberapa sistem utilitas tidak lengkap karena signage labelling pudar atau hilang',
+    penyebab: 'Signage labelling pudar atau hilang',
+    impact: [
+      'Risiko penanggulangan bahaya kebakaran yang tinggi',
+      'Kelayakan dan gangguan fungsi utilitas',
+      'Komplain dari pihak pasien, keluarga dan karyawan',
+      'Teguran dan sanksi yang akan dikeluarkan oleh dinas terkait',
+      'Sistem utilitas tidak berfungsi dengan baik',
+      'Keamanan dan keselamatan pasien, pengunjung dan karyawan tidak sesuai standar K3L',
+    ],
+    s: 4,
+    l: 2,
+  },
+  {
+    cat: 'Strategic',
+    grp: 'Utilitas',
+    risk: 'Risiko ketidakpatuhan pelaporan request terkait alat kesehatan dari unit kepada tim biomedis',
+    penyebab: 'Ketidakpatuhan pelaporan request terkait alat kesehatan dari unit kepada tim biomedis',
+    impact: [
+      'Banyak alat medis yang rusak tidak tertangani',
+      'Operasional terganggu',
+      'Delay pengobatan',
+      'Kerugian finansial',
+    ],
+    s: 5,
+    l: 1,
+  },
+  {
+    cat: 'Technology',
+    grp: 'Utilitas',
+    risk: 'Risiko kerusakan alat medis akibat kurangnya monitoring dari setiap unit',
+    penyebab: 'Kurangnya monitoring dari setiap unit',
+    impact: ['Kerugian finansial', 'Gangguan operasional', 'Keterlambatan pelayanan'],
+    s: 5,
+    l: 1,
+  },
+  {
+    cat: 'Technology',
+    grp: 'Utilitas',
+    risk: 'Risiko kerusakan alat akibat monitoring alat tidak berjalan di unit',
+    penyebab: 'Monitoring alat tidak berjalan di unit',
+    impact: [
+      'Alat medis tidak berfungsi dengan baik',
+      'Kegagalan fungsi',
+      'Pemakaian alat tidak bisa segera digunakan sehingga mengganggu operasional',
+      'Diagnosis yang kurang tepat',
+      'Risiko cedera pada pasien karena alat yang rusak tidak berfungsi sesuai dengan spesifikasinya',
+      'Risiko cedera pada user karena alat yang rusak atau tidak berfungsi sesuai dengan spesifikasinya',
+      'Kerugian finansial',
+      'Menurunnya kepercayaan pasien terhadap rumah sakit (reputasi)',
+    ],
+    s: 3,
+    l: 1,
   },
 
-  // ===================== KEAMANAN (2 Skenario) =====================
+  // ===================== GROUP 2: BAHAN DAN LIMBAH BERBAHAYA (B3) (7 Item) =====================
   {
-    uid: 'fms-risk-009',
-    riskCategory: 'Hazard',
-    riskGroup: 'Keamanan',
+    cat: 'Hazard',
+    grp: 'Bahan dan Limbah Berbahaya',
+    risk: 'Petugas pengangkut limbah tidak menggunakan APD sesuai standar (berlaku untuk petugas cleaning service dan pihak ke-3 transporter Limbah B3)',
+    penyebab: 'Kurangnya kesadaran dan kedisiplinan petugas (pihak ke-3) terhadap kepatuhan keselamatan kerja, serta kurangnya pengawasan lapangan',
+    impact: [
+      'Risiko kecelakaan kerja (tumpahan bahan kimia, kebocoran wadah)',
+      'Risiko paparan B3 bagi staff cleaning service',
+      'Risiko tercampurnya limbah B3 dan non B3',
+    ],
+    s: 2,
+    l: 3,
+  },
+  {
+    cat: 'Hazard',
+    grp: 'Bahan dan Limbah Berbahaya',
+    risk: 'Kesalahan penyimpanan limbah B3 di TPS Limbah B3 (penyimpanan tidak sesuai jenis keterangan limbah)',
+    penyebab: 'Kurangnya pemahaman, sosialisasi, atau kelalaian petugas mengenai tata cara pemilahan (segregasi) limbah B3 sesuai dengan karakteristik jenisnya',
+    impact: [
+      'Meningkatkan potensi paparan bahan berbahaya',
+      'Tidak sesuai dengan regulasi & berpotensi kena sanksi',
+    ],
+    s: 4,
+    l: 3,
+    priority: true,
+    impl: '90%',
+    evalS: 3,
+    evalL: 2,
+  },
+  {
+    cat: 'Hazard',
+    grp: 'Bahan dan Limbah Berbahaya',
+    risk: 'Tidak tercatatnya limbah yang masuk pada TPS B3',
+    penyebab: 'Kelalaian petugas dalam mengisi buku pencatatan (logbook) harian atau kurang disiplinnya prosedur serah terima limbah',
+    impact: [
+      'Ketidaksesuaian data dan hilangnya akurasi pelaporan limbah',
+      'Menghambat traceability (pelacakan) limbah',
+      'Berisiko menimbulkan ketidaksesuaian pada proses pengangkutan dan pemusnahan',
+    ],
+    s: 3,
+    l: 2,
+  },
+  {
+    cat: 'Hazard',
+    grp: 'Bahan dan Limbah Berbahaya',
+    risk: 'Ketidaktersediaan alat pelindung diri di TPS bagi petugas penanganan limbah',
+    penyebab: 'Tidak dilakukannya pemantauan/kontrol stok APD secara rutin di area TPS',
+    impact: [
+      'Paparan langsung terhadap limbah berbahaya dan beracun',
+      'Meningkatkan risiko tumpahan dan insiden K3',
+      'Penurunan kualitas dan keselamatan kerja',
+    ],
+    s: 3,
+    l: 2,
+  },
+  {
+    cat: 'Operational',
+    grp: 'Bahan dan Limbah Berbahaya',
+    risk: 'Inventaris bahan B3 tidak update',
+    penyebab: 'Ketidakpatuhan monitoring inventaris bahan B3',
+    impact: [
+      'Inventarisasi tidak terupdate',
+      'Risiko paparan B3 bagi staff',
+      'Staf tidak mengetahui cara menangani paparan',
+    ],
+    s: 2,
+    l: 3,
+  },
+  {
+    cat: 'Clinical/Patient Safety',
+    grp: 'Bahan dan Limbah Berbahaya',
+    risk: 'Risiko paparan bahan kimia (B3) kepada petugas',
+    penyebab: 'Ketidakpatuhan petugas dalam penanganan B3',
+    impact: [
+      'Meningkatkan risiko kecelakaan kerja dari tumpahan bahan kimia dan kebocoran wadah akibat belum mempunyai tempat penyimpanan B3 yang standar (bahan B3 tidak diletakkan di lemari)',
+      'Terjadinya kecelakaan kerja yang serius karena tidak adanya alat emergency (body dan eye washer) saat terjadi paparan',
+    ],
+    s: 4,
+    l: 3,
+    priority: true,
+    impl: '85%',
+    evalS: 3,
+    evalL: 2,
+  },
+  {
+    cat: 'Clinical/Patient Safety',
+    grp: 'Bahan dan Limbah Berbahaya',
+    risk: 'Staff di rumah sakit tidak paham cara penanganan pertolongan pertama dari paparan B3',
+    penyebab: 'Kurangnya sosialisasi, edukasi, atau pelatihan rutin kepada staf di unit kerja mengenai prosedur penanganan darurat dan pertolongan pertama terhadap paparan bahan B3',
+    impact: [
+      'Kesulitan dalam penanganan keadaan darurat',
+      'Memperparah keparahan cedera',
+      'Kerugian finansial',
+    ],
+    s: 4,
+    l: 3,
+  },
+
+  // ===================== GROUP 3: KEAMANAN (7 Item) =====================
+  {
+    cat: 'Hazard',
+    grp: 'Keamanan',
     risk: 'Risiko serangan teroris karena tidak ada alat pendeteksi bom',
-    penyebab: 'Belum tersedianya perangkat pendeteksi bahan peledak/metal detector di seluruh pintu masuk kendaraan dan lobi serta keterbatasan pemeriksaan barang bawaan pengunjung.',
-    impactDescription:
-      '1. Ancaman keselamatan jiwa massal terhadap pasien, pengunjung, dan seluruh karyawan rumah sakit.\n2. Kerusakan total infrastruktur gedung dan terhentinya operasional rumah sakit.\n3. Kepanikan massal dan krisis reputasi institusi.',
-    severity: 5,
-    likelihood: 1,
-    mitigationPlan:
-      '1. Pengadaan dan penggunaan Inspection Mirror (under-vehicle mirror) serta Handheld Metal Detector (HHMD) di pintu masuk kendaraan dan lobby.\n2. Pemantauan CCTV 24 jam pada seluruh titik akses perimeter dan area parkir.\n3. Koordinasi protokol keamanan tanggap ancaman bom (Code Black) bersama Kepolisian setempat dan pelatihan rutin petugas keamanan.',
-    riskOwner: '1. Security / GA\n2. HSE\n3. FMS',
-    dueDate: '2026',
-    isPriority: true,
-    measurement:
-      '1. Kesiapsiagaan pemeriksaan keamanan akses masuk dan pelaksanaan simulasi Code Black.\nTarget 100%\nNumerator : Jumlah titik akses utama dengan pemeriksaan HHMD/mirror & CCTV aktif 24 jam\nDenominator : Total titik akses utama rumah sakit',
-    implementationSem1: '',
-    evalSeveritySem1: 0,
-    evalLikelihoodSem1: 0,
+    penyebab: 'Tidak ada alat pendeteksi bom',
+    impact: [
+      'Menimbulkan korban jiwa atau korban cedera',
+      'Menimbulkan situasi yang tidak nyaman dan gaduh',
+      'Terjadinya potensi kerusakan pada fasilitas dan aset rumah sakit',
+      'Menimbulkan komplain pasien lain',
+      'Tuntutan hukum kepada rumah sakit',
+      'Kredibilitas Rumah Sakit',
+      'Gangguan Operasional (kerusakan sistem utilitas)',
+    ],
+    s: 5,
+    l: 1,
   },
   {
-    uid: 'fms-risk-010',
-    riskCategory: 'Hazard',
-    riskGroup: 'Keamanan',
+    cat: 'Hazard',
+    grp: 'Keamanan',
     risk: 'Pasien melarikan diri',
-    penyebab: 'Pengawasan pasien berisiko tinggi (pasien psikiatri, demensia, atau rawat inap tertentu) belum optimal, akses keluar tangga darurat/parkir kurang terkontrol, serta respon koordinasi antar unit lambat.',
-    impactDescription:
-      '1. Ancaman keselamatan jiwa pasien di luar pengawasan medis rumah sakit.\n2. Tuntutan hukum dan keluhan berat dari keluarga pasien.\n3. Kerugian finansial dan penurunan citra mutu pelayanan rumah sakit.',
-    severity: 5,
-    likelihood: 1,
-    mitigationPlan:
-      '1. Identifikasi dini pasien berisiko melarikan diri saat asesmen awal dan pemasangan gelang identitas/monitoring khusus.\n2. Pengamanan akses pintu keluar lantai rawat inap, integrasi alarm pintu tangga darurat, dan pemantauan CCTV 24/7.\n3. Sosialisasi dan simulasi alur tanggap cepat pencarian pasien hilang bersama Security dan Keperawatan.',
-    riskOwner: '1. Security / GA\n2. Keperawatan\n3. HSE',
-    dueDate: '2026',
-    isPriority: true,
-    measurement:
-      '1. Zero kejadian pasien melarikan diri (elopement) dari area rawat inap & IGD.\nTarget 100%\nNumerator : Jumlah hari operasional tanpa kejadian pasien melarikan diri\nDenominator : Total hari operasional rumah sakit dalam semester',
-    implementationSem1: '95%',
-    evalSeveritySem1: 3,
-    evalLikelihoodSem1: 1,
+    penyebab: '1. Ketidakpuasan keluarga pasien terhadap pelayanan, komunikasi, atau waktu tunggu yang lama\n2. Kendala finansial atau ketidakmampuan pasien dalam membayar biaya administrasi/perawatan rumah sakit',
+    impact: [
+      'Terjadinya kekerasan',
+      'Kerugian finansial',
+      'Menimbulkan situasi yang tidak nyaman dan gaduh',
+      'Menimbulkan potensi masalah hukum',
+      'Menimbulkan komplain pasien lain',
+    ],
+    s: 3,
+    l: 2,
+  },
+  {
+    cat: 'Hazard',
+    grp: 'Keamanan',
+    risk: 'Risiko penyusup masuk ke unit IPD dan Office manajemen',
+    penyebab: 'Kerusakan/tidak berfungsinya sistem pintu dan kartu akses, hilangnya kartu akses, atau kelalaian dalam memastikan penutupan pintu akses',
+    impact: [
+      'Kehilangan barang',
+      'Kerugian finansial',
+      'Menimbulkan situasi yang tidak nyaman dan gaduh',
+      'Menimbulkan potensi masalah hukum',
+      'Menimbulkan komplain pasien',
+    ],
+    s: 4,
+    l: 2,
+  },
+  {
+    cat: 'Operational',
+    grp: 'Keamanan',
+    risk: 'Server CCTV dan atau server akses pintu mati',
+    penyebab: '1. Gangguan listrik/listrik tidak stabil\n2. Kabel server putus\n3. System error\n4. Kesalahan instalasi server CCTV dan atau akses pintu\n5. Ketidakpatuhan PPM pada instalasi server CCTV dan atau akses pintu',
+    impact: [
+      'Tidak terpantau area tertentu',
+      'Rumah sakit tidak aman',
+      'Menimbulkan potensi pencurian, dan atau gangguan keamanan lainnya',
+      'Kesulitan dalam melakukan identifikasi dalam pelacakan kasus jika terjadi insiden',
+      'Tuntutan hukum bagi rumah sakit',
+    ],
+    s: 4,
+    l: 1,
+  },
+  {
+    cat: 'Operational',
+    grp: 'Keamanan',
+    risk: 'Risiko tamu tidak menukar ID Card Visitor kepada security',
+    penyebab: '1. Kurangnya pengawasan (skrining) oleh petugas security di pintu masuk\n2. Ketidaktahuan/ketidakpatuhan tamu terhadap tata tertib penukaran identitas',
+    impact: [
+      'Orang tidak berkepentingan menyusup ke area rumah sakit',
+      'Menurunnya tingkat keamanan lingkungan rumah sakit',
+      'Kesulitan melakukan penelusuran (investigasi) apabila terjadi insiden keamanan (seperti pencurian atau kekerasan)',
+    ],
+    s: 4,
+    l: 3,
+  },
+  {
+    cat: 'Clinical/Patient Safety',
+    grp: 'Keamanan',
+    risk: 'Penculikan bayi',
+    penyebab: 'Kurangnya pengawasan (patroli security) di area perinatologi/kamar bayi atau pintu akses yang tidak tertutup/terjaga dengan baik',
+    impact: ['Sentinel'],
+    s: 5,
+    l: 1,
+  },
+  {
+    cat: 'Strategic',
+    grp: 'Keamanan',
+    risk: 'Risiko kehilangan barang di area parkiran',
+    penyebab: 'Kurangnya kesadaran dari pengunjung dan karyawan terkait barang pribadi yang disimpan di motor',
+    impact: ['Kehilangan barang', 'Kerugian finansial'],
+    s: 4,
+    l: 1,
   },
 
-  // ===================== BAHAN DAN LIMBAH BERBAHAYA (B3) (1 Skenario) =====================
+  // ===================== GROUP 4: KEDARURATAN DAN BENCANA (5 Item) =====================
   {
-    uid: 'fms-risk-011',
-    riskCategory: 'Hazard',
-    riskGroup: 'Bahan dan Limbah Berbahaya',
-    risk: 'Kurangnya kesadaran dan kedisiplinan petugas (pihak ke-3) terhadap kepatuhan keselamatan kerja & penggunaan APD limbah B3',
-    penyebab: 'Tingginya turnover petugas outsource pengangkut limbah B3, kurangnya induksi HSE berkala, dan belum optimalnya pengawasan penggunaan APD saat pemilahan serta pengangkutan ke TPS B3.',
-    impactDescription:
-      '1. Paparan infeksius, tertusuk jarum (NSI), atau tumpahan bahan kimia berbahaya bagi petugas dan lingkungan.\n2. Pencemaran lingkungan sekitar TPS B3 dan temuan audit lingkungan (KLHK/Dinas LH).\n3. Potensi sanksi administratif dan teguran akreditasi rumah sakit.',
-    severity: 2,
-    likelihood: 3,
-    mitigationPlan:
-      '1. Pelaksanaan induksi HSE wajib dan refreshment training pengelolaan limbah B3 serta penggunaan spill kit bagi seluruh petugas pihak ke-3.\n2. Penyediaan APD khusus limbah B3 (sarung tangan nitrile/heavy duty, apron tahan cairan, sepatu boots, masker, kacamata goggle) dan inspeksi kepatuhan harian.\n3. Evaluasi kinerja keselamatan kerja (KPI HSE) sebagai syarat perpanjangan kontrak vendor pihak ke-3.',
-    riskOwner: '1. Kesling / HSE\n2. GA / Vendor Outsource\n3. FMS',
-    dueDate: '2026',
-    isPriority: true,
-    measurement:
-      '1. Kepatuhan penggunaan APD limbah B3 oleh petugas pihak ke-3.\nTarget 100%\nNumerator : Jumlah observasi petugas limbah B3 pihak ke-3 yang patuh menggunakan APD lengkap\nDenominator : Total observasi pengelolaan & pengangkutan limbah B3',
-    implementationSem1: '100%',
-    evalSeveritySem1: 2,
-    evalLikelihoodSem1: 2,
+    cat: 'Hazard',
+    grp: 'Pengelolaan Kedaruratan dan Bencana',
+    risk: 'Risiko gempa bumi karena pergerakan lempeng tektonik',
+    penyebab: 'Pergerakan lempeng tektonik',
+    impact: [
+      'Kerusakan bangunan dan infrastruktur rumah sakit',
+      'Kebakaran',
+      'Korban jiwa dan luka-luka',
+      'Kerugian finansial',
+      'Gangguan operasional (kerusakan sistem utilitas)',
+    ],
+    s: 5,
+    l: 2,
+  },
+  {
+    cat: 'Hazard',
+    grp: 'Pengelolaan Kedaruratan dan Bencana',
+    risk: 'Risiko angin topan dan angin puting beliung atau badai karena faktor cuaca',
+    penyebab: 'Faktor cuaca',
+    impact: [
+      'Kerusakan bangunan dan infrastruktur rumah sakit',
+      'Kebakaran',
+      'Korban jiwa dan luka-luka',
+      'Kerugian finansial',
+      'Gangguan operasional (kerusakan sistem utilitas)',
+      'Material di ruang gedung hilang terbawa angin',
+    ],
+    s: 5,
+    l: 2,
+  },
+  {
+    cat: 'Hazard',
+    grp: 'Pengelolaan Kedaruratan dan Bencana',
+    risk: 'Risiko banjir eksternal karena faktor alam (curah hujan tinggi, meluapnya sungai, pasang air laut atau banjir rob, tanah yang tidak mampu menyerap air, dan pendangkalan sungai), dan faktor manusia (penebangan hutan liar, pembangunan di daerah resapan air, pembuangan sampah sembarangan, dan perencanaan tata ruang seperti sistem drainase)',
+    penyebab: 'Faktor alam dan faktor manusia',
+    impact: [
+      'Kerusakan bangunan dan infrastruktur rumah sakit',
+      'Kebakaran',
+      'Korban jiwa dan luka-luka',
+      'Kerugian finansial',
+      'Gangguan operasional (kerusakan sistem utilitas)',
+      'Kerusakan lingkungan',
+    ],
+    s: 5,
+    l: 2,
+  },
+  {
+    cat: 'Hazard',
+    grp: 'Pengelolaan Kedaruratan dan Bencana',
+    risk: 'Risiko banjir internal karena kebocoran pipa air atau saluran air, penumpukan lemak yang membeku existing dari kitchen lantai 9, sistem drainase yang kurang baik, dan instalasi jalur pipa masih tergabung (pipa pembuangan kitchen dengan pipa pembuangan umum dalam 1 jalur)',
+    penyebab: 'Kebocoran pipa air atau saluran air, penumpukan lemak yang membeku existing dari kitchen lantai 9, sistem drainase yang kurang baik, dan instalasi jalur pipa masih tergabung',
+    impact: [
+      'Kerusakan bangunan dan infrastruktur rumah sakit',
+      'Kebakaran',
+      'Korban jiwa dan luka-luka',
+      'Kerugian finansial',
+      'Gangguan operasional (kerusakan sistem utilitas)',
+      'Kerusakan lingkungan',
+    ],
+    s: 4,
+    l: 3,
+  },
+  {
+    cat: 'Operational',
+    grp: 'Pengelolaan Kedaruratan dan Bencana',
+    risk: 'Kegagalan supply listrik genset saat listrik PLN padam karena gangguan alam atau cuaca ekstrem',
+    penyebab: 'Gangguan alam atau cuaca ekstrem',
+    impact: [
+      'Gangguan pelayanan operasional RS',
+      'Dapat terjadinya code emergency seperti code purple',
+      'Komplain dari pihak keluarga dan pasien',
+      'Adanya indikasi pasien rujuk ke sesama Group RS atau RS terdekat',
+      'Kematian pasien',
+      'Depresi akut bagi keluarga pasien dan karyawan RS karena buruknya pelayanan',
+      'Kerugian finansial',
+      'Kerusakan pada peralatan dan equipment yang ada di RS',
+    ],
+    s: 5,
+    l: 3,
+    priority: true,
+    impl: '100%',
+    evalS: 4,
+    evalL: 2,
   },
 
-  // ===================== UTILITAS (1 Skenario) =====================
+  // ===================== GROUP 5: KESELAMATAN KEBAKARAN (8 Item) =====================
   {
-    uid: 'fms-risk-012',
-    riskCategory: 'Operational',
-    riskGroup: 'Utilitas',
-    risk: 'Risiko pasokan gas medis habis karena monitoring dan check list tidak berjalan dengan baik',
-    penyebab: 'Pemeriksaan tekanan manifold sentral gas medis (O2, N2O, Vacuum, Compressed Air) tidak dilakukan sesuai jadwal shift, alarm tekanan rendah tidak terpantau, atau keterlambatan pemesanan ulang ke vendor.',
-    impactDescription:
-      '1. Terhentinya suplai oksigen pada pasien kritis di ICU, NICU, Kamar Operasi (OK), dan IGD yang berakibat fatal.\n2. Insiden keselamatan pasien kategori sentinel dan tuntutan hukum.\n3. Terganggunya seluruh layanan tindakan bedah dan rawat intensif.',
-    severity: 5,
-    likelihood: 3,
-    mitigationPlan:
-      '1. Penerapan checklist monitoring tekanan sentral gas medis per shift (3x sehari) dan digital logbook terverifikasi Supervisor FMS.\n2. Uji fungsi berkala master alarm & area alarm gas medis serta sistem auto-changeover manifold sekunder/cadangan.\n3. Penetapan batas minimum reorder stock (buffer minimal 3 hari operasional) dan perjanjian SLA pengiriman darurat 24 jam dengan pemasok gas medis.',
-    riskOwner: '1. FMS\n2. HSE\n3. Procurement & Farmasi',
-    dueDate: '2026',
-    isPriority: true,
-    measurement:
-      '1. Ketersediaan pasokan gas medis 24/7 tanpa kekosongan & kepatuhan checklist per shift.\nTarget 100%\nNumerator : Jumlah shift dengan monitoring gas medis terlaksana lengkap & tekanan dalam batas aman\nDenominator : Total shift operasional dalam periode evaluasi',
-    implementationSem1: '100%',
-    evalSeveritySem1: 4,
-    evalLikelihoodSem1: 1,
+    cat: 'Hazard',
+    grp: 'Keselamatan Kebakaran',
+    risk: 'Risiko kebakaran karena konsleting listrik',
+    penyebab: 'Penumpukan terminal yang tidak standar; overload penggunaan',
+    impact: [
+      'Kerusakan bangunan dan infrastruktur rumah sakit',
+      'Kebakaran',
+      'Korban jiwa dan luka-luka',
+      'Kerugian finansial',
+      'Gangguan operasional (kerusakan sistem utilitas)',
+      'Kerusakan lingkungan',
+    ],
+    s: 5,
+    l: 1,
+  },
+  {
+    cat: 'Hazard',
+    grp: 'Keselamatan Kebakaran',
+    risk: 'Risiko kebakaran karena alat utilitas (instalasi listrik, genset, chiller, UPS, R. Mesin radiologi, R. mesin cathlab, r. mesin lab)',
+    penyebab: 'Panas pada area utilitas',
+    impact: [
+      'Kerusakan bangunan dan infrastruktur rumah sakit',
+      'Kebakaran',
+      'Korban jiwa dan luka-luka',
+      'Kerugian finansial',
+      'Gangguan operasional (kerusakan sistem utilitas)',
+      'Kerusakan lingkungan',
+    ],
+    s: 5,
+    l: 3,
+    priority: true,
+    impl: '100%',
+    evalS: 4,
+    evalL: 2,
+  },
+  {
+    cat: 'Hazard',
+    grp: 'Keselamatan Kebakaran',
+    risk: 'Risiko kebakaran karena nyala api dari minyak masak di dapur',
+    penyebab: 'Pembersihan belum maksimal pada hood atau ducting pada area dapur',
+    impact: [
+      'Kerusakan bangunan dan infrastruktur rumah sakit',
+      'Kebakaran',
+      'Korban jiwa dan luka-luka',
+      'Kerugian finansial',
+      'Gangguan operasional (kerusakan sistem utilitas)',
+      'Kerusakan lingkungan',
+    ],
+    s: 5,
+    l: 1,
+  },
+  {
+    cat: 'Hazard',
+    grp: 'Keselamatan Kebakaran',
+    risk: 'Risiko ledakan sistem utilitas karena kebocoran gas medis lantai 1',
+    penyebab: '1. Pemasangan regulator yang tidak tepat atau rusak\n2. Kerusakan pada katup (valve) tabung gas medis\n3. Karet pengaman (rubber seal) yang rusak',
+    impact: [
+      'Kerusakan bangunan dan infrastruktur rumah sakit',
+      'Kebakaran',
+      'Korban jiwa dan luka-luka',
+      'Kerugian finansial',
+      'Gangguan operasional (kerusakan sistem utilitas)',
+      'Kerusakan lingkungan',
+    ],
+    s: 5,
+    l: 3,
+    priority: true,
+    impl: '100%',
+    evalS: 4,
+    evalL: 1,
+  },
+  {
+    cat: 'Hazard',
+    grp: 'Keselamatan Kebakaran',
+    risk: 'Risiko ledakan sistem utilitas karena kebocoran gas LPG lantai 10',
+    penyebab: '1. Tersenggol oleh petugas ketika sedang pemeliharaan\n2. Pemasangan regulator yang tidak tepat atau rusak\n3. Kerusakan pada katup (valve) tabung LPG\n4. Karet pengaman (rubber seal) yang rusak',
+    impact: [
+      'Kerusakan bangunan dan infrastruktur rumah sakit',
+      'Kebakaran',
+      'Korban jiwa dan luka-luka',
+      'Kerugian finansial',
+      'Gangguan operasional (kerusakan sistem utilitas)',
+      'Kerusakan lingkungan',
+    ],
+    s: 5,
+    l: 3,
+    priority: true,
+    impl: '95%',
+    evalS: 4,
+    evalL: 2,
+  },
+  {
+    cat: 'Hazard',
+    grp: 'Keselamatan Kebakaran',
+    risk: 'Tidak ada petunjuk keselamatan (jalur evakuasi)',
+    penyebab: 'Jumlah petunjuk jalur evakuasi tidak memadai',
+    impact: ['Staff/pengunjung tidak mengetahui arah evakuasi', 'Terdapatnya korban jiwa'],
+    s: 5,
+    l: 1,
+  },
+  {
+    cat: 'Hazard',
+    grp: 'Keselamatan Kebakaran',
+    risk: 'Risiko kegagalan sistem proteksi kebakaran aktif (sprinkler, smoke detector/heat detector, hydrant, alarm kebakaran, pompa hydrant, flow switch dan exhaust fan tangga darurat)',
+    penyebab: '1. Tidak konsisten dalam melakukan pemeriksaan berkala\n2. Faktor lingkungan seperti debu dan binatang\n3. Flow switch dan tamper switch mengalami kegagalan',
+    impact: [
+      'Sistem proteksi kebakaran aktif tidak berfungsi',
+      'Berisiko memperburuk kondisi kebakaran',
+      'Gangguan operasional',
+    ],
+    s: 4,
+    l: 2,
+  },
+  {
+    cat: 'Technology',
+    grp: 'Keselamatan Kebakaran',
+    risk: 'Kejadian alarm palsu yang disebabkan oleh kesalahan atau kelalaian karyawan di area rumah sakit',
+    penyebab: '1. Sistem detector kotor atau berdebu\n2. Perbuatan tidak aman contohnya memanaskan makanan di microwave',
+    impact: ['Gangguan pelayanan'],
+    s: 5,
+    l: 3,
+    priority: true,
+    impl: '90%',
+    evalS: 3,
+    evalL: 2,
   },
 
-  // ===================== PERALATAN MEDIS (1 Skenario) =====================
+  // ===================== GROUP 6: KESELAMATAN (19 Item) =====================
   {
-    uid: 'fms-risk-013',
-    riskCategory: 'Clinical/Patient Safety',
-    riskGroup: 'Peralatan Medis',
-    risk: 'Kegagalan fungsi peralatan medis life support akibat keterlambatan kalibrasi & preventive maintenance',
-    penyebab: 'Penjadwalan kalibrasi eksternal BPFK/institusi terakreditasi belum terintegrasi dengan jadwal pemakaian alat di unit kritis, serta keterbatasan unit backup saat alat ditarik untuk preventive maintenance.',
-    impactDescription:
-      '1. Ketidakakuratan pembacaan atau kegagalan fungsi ventilator, defibrilator, syringe pump, dan patient monitor saat kondisi gawat darurat.\n2. Risiko cedera serius atau kematian pasien (sentinel event).\n3. Temuan mayor pada survei akreditasi rumah sakit terkait pengelolaan peralatan medis.',
-    severity: 5,
-    likelihood: 3,
-    mitigationPlan:
-      '1. Pemetaan inventaris seluruh alat medis life support beserta pengingat otomatis H-30 sebelum jatuh tempo kalibrasi & PM.\n2. Penyiapan unit cadangan (backup) untuk peralatan life support utama saat jadwal kalibrasi/PM berlangsung.\n3. Verifikasi stiker laik pakai, sertifikat kalibrasi aktif, dan uji fungsi harian oleh pengguna unit kritis bersama Elektromedis.',
-    riskOwner: '1. Elektromedis / FMS\n2. Keperawatan (ICU/OK/IGD)\n3. HSE',
-    dueDate: '2026',
-    isPriority: true,
-    measurement:
-      '1. Persentase peralatan medis life support yang terkalibrasi aktif & terlaksana PM tepat waktu.\nTarget 100%\nNumerator : Jumlah alat medis life support berstiker laik pakai (kalibrasi & PM tepat waktu)\nDenominator : Total inventaris peralatan medis life support aktif',
-    implementationSem1: '90%',
-    evalSeveritySem1: 5,
-    evalLikelihoodSem1: 1,
+    cat: 'Hazard',
+    grp: 'Keselamatan',
+    risk: 'Risiko pertumbuhan jamur di area yang lembab pada furniture dan dinding ruangan karena sistem tata udara HVAC yang tidak baik',
+    penyebab: 'Sistem tata udara HVAC yang tidak baik',
+    impact: [
+      'Ruangan tidak layak digunakan / dijual',
+      'Dampak finansial',
+      'Gangguan medis',
+      'Gangguan operasional',
+      'Komplain dari pasien, keluarga dan karyawan',
+    ],
+    s: 1,
+    l: 5,
+  },
+  {
+    cat: 'Hazard',
+    grp: 'Keselamatan',
+    risk: 'Risiko kecelakaan akibat petugas FMS tidak memakai APD saat bekerja karena kurangnya kesadaran terhadap bahaya keselamatan',
+    penyebab: 'Kurangnya kesadaran petugas terhadap bahaya keselamatan',
+    impact: ['Kecelakaan kerja (cedera)', 'Menimbulkan korban jiwa', 'Kerugian finansial'],
+    s: 3,
+    l: 2,
+  },
+  {
+    cat: 'Hazard',
+    grp: 'Keselamatan',
+    risk: 'Risiko kekerasan pada petugas rumah sakit',
+    penyebab: 'Ketidakpuasan keluarga/pasien terhadap pelayanan, komunikasi, atau waktu tunggu yang lama',
+    impact: ['Cedera pada tenaga kesehatan', 'Menimbulkan korban jiwa', 'Kerugian finansial'],
+    s: 3,
+    l: 2,
+  },
+  {
+    cat: 'Hazard',
+    grp: 'Keselamatan',
+    risk: 'Risiko terbentur pintu otomatis IGD dan lobby karena ketidaktahuan tentang cara kerja pintu otomatis',
+    penyebab: 'Ketidaktahuan tentang cara kerja pintu otomatis',
+    impact: ['Insiden keselamatan pasien', 'Kecelakaan kerja'],
+    s: 1,
+    l: 3,
+  },
+  {
+    cat: 'Clinical/Patient Safety',
+    grp: 'Keselamatan',
+    risk: 'Risiko pasien atau pengunjung terpeleset karena hujan di lobby karena masih terdapat beberapa titik kebocoran di kanopi lobby',
+    penyebab: 'Terdapat beberapa titik kebocoran di area kanopi lobby utama',
+    impact: [
+      'Kecelakaan kerja',
+      'Cedera, luka',
+      'Kredibilitas rumah sakit menurun',
+      'Potensi terjadinya tuntutan hukum',
+    ],
+    s: 5,
+    l: 3,
+    priority: true,
+    impl: '100%',
+    evalS: 3,
+    evalL: 1,
+  },
+  {
+    cat: 'Clinical/Patient Safety',
+    grp: 'Keselamatan',
+    risk: 'Risiko pasien atau pengunjung terpeleset karena hujan di lobby karena lantai licin jika terkena air',
+    penyebab: 'Lantai licin',
+    impact: [
+      'Kecelakaan kerja',
+      'Cedera, luka',
+      'Kredibilitas rumah sakit menurun',
+      'Potensi terjadinya tuntutan hukum',
+    ],
+    s: 5,
+    l: 3,
+    priority: true,
+    impl: '100%',
+    evalS: 3,
+    evalL: 2,
+  },
+  {
+    cat: 'Hazard',
+    grp: 'Keselamatan',
+    risk: 'Risiko pasien atau pengunjung terpeleset karena hujan di lobby karena kurangnya warning sign sebagai penanda ada genangan',
+    penyebab: 'Kurangnya warning sign sebagai penanda ada genangan air',
+    impact: [
+      'Kecelakaan kerja',
+      'Cedera, luka',
+      'Kredibilitas rumah sakit menurun',
+      'Potensi terjadinya tuntutan hukum',
+    ],
+    s: 5,
+    l: 2,
+  },
+  {
+    cat: 'Hazard',
+    grp: 'Keselamatan',
+    risk: 'Sling gondola putus karena kerusakan pada sensor berat',
+    penyebab: 'Kerusakan pada sensor berat',
+    impact: [
+      'Kecelakaan kerja (cedera)',
+      'Menimbulkan korban jiwa',
+      'Kerugian finansial',
+      'Gangguan operasional',
+    ],
+    s: 2,
+    l: 1,
+  },
+  {
+    cat: 'Hazard',
+    grp: 'Keselamatan',
+    risk: 'Pelaporan insiden K3 yang dilaporkan tidak tepat waktu',
+    penyebab: 'Karyawan tidak peduli melaporkan kejadian kecelakaan kerja',
+    impact: [
+      'Kecelakaan kerja',
+      'Cedera, luka',
+      'Kredibilitas rumah sakit menurun',
+      'Potensi terjadinya tuntutan hukum',
+    ],
+    s: 5,
+    l: 3,
+    priority: true,
+    impl: '90%',
+    evalS: 3,
+    evalL: 2,
+  },
+  {
+    cat: 'Hazard',
+    grp: 'Keselamatan',
+    risk: 'Petugas berisiko terpapar radiasi',
+    penyebab: 'Petugas tidak menggunakan APD sesuai jenis pekerjaannya',
+    impact: [
+      'Kecelakaan kerja',
+      'Cedera, luka',
+      'Kredibilitas rumah sakit menurun',
+      'Potensi terjadinya tuntutan hukum',
+    ],
+    s: 4,
+    l: 2,
+  },
+  {
+    cat: 'Hazard',
+    grp: 'Keselamatan',
+    risk: 'Risiko terpapar kontaminasi spesimen',
+    penyebab: 'Ketidakpatuhan staff dalam menggunakan APD',
+    impact: ['Kecelakaan kerja', 'Penyakit akibat kerja'],
+    s: 5,
+    l: 1,
+  },
+  {
+    cat: 'Hazard',
+    grp: 'Keselamatan',
+    risk: 'Risiko tertarik oleh medan magnet di Radiologi',
+    penyebab: '1. Staff unit lain tidak memahami tentang bahaya medan magnet di MRI\n2. Kurangnya edukasi mengenai bahaya medan magnet di ruang MRI dan zona-zona di radiologi',
+    impact: [
+      'Kecelakaan kerja',
+      'Kerusakan fasilitas alat',
+      'Kematian pasien akibat pacemaker',
+    ],
+    s: 5,
+    l: 1,
+  },
+  {
+    cat: 'Hazard',
+    grp: 'Keselamatan',
+    risk: 'Risiko infeksi atau tertimpa material dinding',
+    penyebab: 'Dinding kotor, acian rusak, atau cat mengelupas',
+    impact: ['Gangguan kesehatan atau cedera ringan'],
+    s: 5,
+    l: 1,
+  },
+  {
+    cat: 'Hazard',
+    grp: 'Keselamatan',
+    risk: 'Risiko kejatuhan material plafon yang rusak',
+    penyebab: 'Plafon kotor, bernoda, atau rusak/lapuk',
+    impact: ['Cedera pada pasien, pengunjung, atau karyawan'],
+    s: 5,
+    l: 1,
+  },
+  {
+    cat: 'Hazard',
+    grp: 'Keselamatan',
+    risk: 'Risiko terjepit pintu atau kesulitan evakuasi',
+    penyebab: 'Engsel pintu rusak, kurang pelumasan, atau kotor',
+    impact: ['Cedera terjepit atau terhambatnya proses evakuasi darurat'],
+    s: 5,
+    l: 3,
+    priority: true,
+    impl: '95%',
+    evalS: 3,
+    evalL: 2,
+  },
+  {
+    cat: 'Hazard',
+    grp: 'Keselamatan',
+    risk: 'Risiko terpeleset di toilet atau penyebaran infeksi',
+    penyebab: 'Toilet kotor, basah, atau fasilitas rusak',
+    impact: ['Cedera jatuh atau infeksi nosokomial'],
+    s: 5,
+    l: 1,
+  },
+  {
+    cat: 'Hazard',
+    grp: 'Keselamatan',
+    risk: 'Risiko pengunjung jatuh atau tersandung',
+    penyebab: 'Handrail/furniture kotor atau rusak, tidak ada sign peringatan, tidak ada handrub',
+    impact: ['Cedera pada pengunjung atau penyebaran infeksi'],
+    s: 5,
+    l: 1,
+  },
+  {
+    cat: 'Hazard',
+    grp: 'Keselamatan',
+    risk: 'Risiko kecelakaan kerja atau paparan infeksi pada karyawan',
+    penyebab: 'Ketersediaan APD tidak sesuai kebutuhan atau karyawan tidak patuh menggunakan APD',
+    impact: ['Penyakit akibat kerja atau cedera pada karyawan'],
+    s: 5,
+    l: 3,
+    priority: true,
+    impl: '100%',
+    evalS: 3,
+    evalL: 2,
+  },
+  {
+    cat: 'Hazard',
+    grp: 'Keselamatan',
+    risk: 'Risiko pasien jatuh atau tidak tertangani saat darurat',
+    penyebab: 'Nurse call mati, handrail kotor/rusak, tidak ada sign peringatan, CCTV mati',
+    impact: ['Cedera pada pasien atau keterlambatan penanganan medis'],
+    s: 5,
+    l: 1,
+  },
+
+  // ===================== GROUP 7: KONSTRUKSI DAN RENOVASI (3 Item) =====================
+  {
+    cat: 'Hazard',
+    grp: 'Renovasi Konstruksi',
+    risk: 'Risiko kebisingan dan getaran karena aktivitas konstruksi dan renovasi yang menghasilkan kebisingan dan getaran',
+    penyebab: 'Aktivitas konstruksi dan renovasi yang menghasilkan kebisingan dan getaran',
+    impact: [
+      'Pasien komplain',
+      'Berdampak pada kredibilitas rumah sakit',
+      'Gangguan pelayanan',
+      'Perubahan alur kerja sementara',
+      'Gangguan kenyamanan',
+    ],
+    s: 5,
+    l: 3,
+    priority: true,
+    impl: '90%',
+    evalS: 3,
+    evalL: 2,
+  },
+  {
+    cat: 'Operational',
+    grp: 'Renovasi Konstruksi',
+    risk: 'Ketidakpatuhan pekerja konstruksi terhadap alur akses yang diberikan',
+    penyebab: 'Pekerja konstruksi tidak patuh terhadap alur akses yang diberikan',
+    impact: ['Risiko kecelakaan kerja (cedera atau korban jiwa)', 'Menimbulkan kerugian finansial'],
+    s: 5,
+    l: 3,
+    priority: true,
+    impl: '100%',
+    evalS: 3,
+    evalL: 1,
+  },
+  {
+    cat: 'Strategic',
+    grp: 'Renovasi Konstruksi',
+    risk: 'Pencurian material konstruksi dan renovasi karena kurangnya pengawasan security patroli',
+    penyebab: 'Kurangnya pengawasan dari pihak kontraktor',
+    impact: [
+      'Kerugian material dan finansial rumah sakit',
+      'Kredibilitas rumah sakit',
+      'Tuntutan hukum kepada rumah sakit',
+      'Rumah sakit dianggap tidak aman',
+    ],
+    s: 3,
+    l: 1,
+  },
+
+  // ===================== GROUP 8: PERALATAN MEDIS (9 Item) =====================
+  {
+    cat: 'Clinical/Patient Safety',
+    grp: 'Peralatan Medis',
+    risk: 'Risiko pasokan gas medis habis karena monitoring dan check list terhadap sistem pasokan gas medis tidak berjalan dengan baik',
+    penyebab: 'Monitoring dan check list terhadap sistem pasokan gas medis tidak berjalan dengan baik',
+    impact: [
+      'Kekurangan oksigen pada pasien',
+      'Kematian pada pasien',
+      'Komplain dari pasien dan keluarga pasien',
+      'Gangguan operasional',
+      'Gangguan medis',
+      'Gangguan finansial',
+    ],
+    s: 5,
+    l: 1,
+  },
+  {
+    cat: 'Clinical/Patient Safety',
+    grp: 'Peralatan Medis',
+    risk: 'Risiko pasokan gas medis habis karena gangguan pada pemasok seperti keterlambatan pengiriman',
+    penyebab: 'Gangguan pada pemasok seperti keterlambatan pengiriman',
+    impact: [
+      'Kekurangan oksigen pada pasien',
+      'Kematian pada pasien',
+      'Komplain dari pasien dan keluarga pasien',
+      'Gangguan operasional',
+      'Gangguan medis',
+      'Gangguan finansial',
+    ],
+    s: 5,
+    l: 1,
+  },
+  {
+    cat: 'Clinical/Patient Safety',
+    grp: 'Peralatan Medis',
+    risk: 'Risiko pasokan gas medis habis karena kerusakan pada sistem central gas medis',
+    penyebab: 'Kerusakan pada sistem central gas medis',
+    impact: [
+      'Kekurangan oksigen pada pasien',
+      'Kematian pada pasien',
+      'Komplain dari pasien dan keluarga pasien',
+      'Gangguan operasional',
+      'Gangguan medis',
+      'Gangguan finansial',
+    ],
+    s: 5,
+    l: 1,
+  },
+  {
+    cat: 'Technology',
+    grp: 'Peralatan Medis',
+    risk: 'Risiko kerusakan alat akibat monitoring alat tidak berjalan di unit',
+    penyebab: 'Monitoring alat tidak berjalan di unit',
+    impact: [
+      'Alat medis tidak berfungsi dengan baik',
+      'Kegagalan fungsi',
+      'Pemakaian alat tidak bisa segera digunakan sehingga mengganggu operasional',
+      'Diagnosis yang kurang tepat',
+      'Risiko cedera pada pasien karena alat yang rusak tidak berfungsi sesuai dengan spesifikasinya',
+      'Risiko cedera pada user karena alat yang rusak atau tidak berfungsi sesuai dengan spesifikasinya',
+      'Kerugian finansial',
+      'Menurunnya kepercayaan pasien terhadap rumah sakit (reputasi)',
+    ],
+    s: 3,
+    l: 1,
+  },
+  {
+    cat: 'Clinical/Patient Safety',
+    grp: 'Peralatan Medis',
+    risk: 'Keterlambatan kalibrasi alat medis',
+    penyebab: 'Keterlambatan kalibrasi alat medis',
+    impact: ['Keselamatan pasien', 'Ketidakakuratan alat medis'],
+    s: 2,
+    l: 1,
+  },
+  {
+    cat: 'Operational',
+    grp: 'Peralatan Medis',
+    risk: 'Rantai pada tabung gas medis tidak terikat dengan baik (rantai kendur)',
+    penyebab: 'Rantai pada tabung gas medis tidak terikat dengan baik',
+    impact: ['Keselamatan staf pengunjung', 'Risiko meledak'],
+    s: 4,
+    l: 4,
+    priority: true,
+    impl: '100%',
+    evalS: 3,
+    evalL: 1,
+  },
+  {
+    cat: 'Operational',
+    grp: 'Peralatan Medis',
+    risk: 'Risiko tidak terdatanya alat medis pada Daftar Inventaris (Internal/KSO)',
+    penyebab: 'Tidak terdatanya alat medis pada Daftar Inventaris',
+    impact: ['Kehilangan barang/aset', 'Kerugian finansial'],
+    s: 3,
+    l: 1,
+  },
+  {
+    cat: 'Clinical/Patient Safety',
+    grp: 'Peralatan Medis',
+    risk: 'Tidak ada inspeksi rutin penggunaan alat medis di unit kerja',
+    penyebab: 'Tidak ada inspeksi rutin penggunaan alat medis di unit kerja',
+    impact: ['Keselamatan pasien'],
+    s: 3,
+    l: 1,
+  },
+  {
+    cat: 'Clinical/Patient Safety',
+    grp: 'Peralatan Medis',
+    risk: 'Tidak terdatanya recall alat medis',
+    penyebab: 'Tidak adanya alat medis yang di-recall',
+    impact: ['Keselamatan pasien', 'Ketidakakuratan inventaris alat medis'],
+    s: 2,
+    l: 1,
   },
 ];
 
-export function createInitialSampleState(): HospitalWorkbookState {
+export const SAMPLE_HOSPITAL_RISKS: HospitalRiskRow[] = RAW_84_RISK_SEEDS.map((seed, index) => {
+  const score = seed.s * seed.l;
+  const isPriority = Boolean(seed.priority || score >= 15);
+  const currentYear = getCurrentYearString();
+  const mitigationLines = buildMitigationForSeed(seed);
+  const ownerLines = buildOwnersForSeed(seed);
+
   return {
-    metadata: { ...DEFAULT_METADATA },
-    risks: SAMPLE_HOSPITAL_RISKS.map((r) => ({ ...r })),
+    uid: `fms-risk-${String(index + 1).padStart(3, '0')}`,
+    riskCategory: seed.cat,
+    riskGroup: seed.grp,
+    risk: seed.risk,
+    penyebab: seed.penyebab,
+    impactDescription: seed.impact.map((line, i) => `${i + 1}. ${line}`).join('\n'),
+    severity: seed.s,
+    likelihood: seed.l,
+    mitigationPlan: mitigationLines.map((line, i) => `${i + 1}. ${line}`).join('\n'),
+    riskOwner: ownerLines.join('\n'),
+    dueDate: currentYear,
+    isPriority,
+    measurement: isPriority ? buildMeasurementForSeed(seed) : '',
+    implementationSem1: seed.impl ?? '',
+    evalSeveritySem1: seed.evalS ?? 0,
+    evalLikelihoodSem1: seed.evalL ?? 0,
+  };
+});
+
+export function createInitialSampleState(tahun?: string): HospitalWorkbookState {
+  const year = tahun || getCurrentYearString();
+  return {
+    metadata: {
+      ...DEFAULT_METADATA,
+      tahun: year,
+    },
+    risks: SAMPLE_HOSPITAL_RISKS.map((r) => ({ ...r, dueDate: year })),
   };
 }
 
-export function createEmptyWorkbookState(): HospitalWorkbookState {
+export function createEmptyWorkbookState(tahun?: string): HospitalWorkbookState {
+  const year = tahun || getCurrentYearString();
   return {
-    metadata: { ...DEFAULT_METADATA },
+    metadata: {
+      ...DEFAULT_METADATA,
+      tahun: year,
+    },
     risks: [],
   };
 }

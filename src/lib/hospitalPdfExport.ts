@@ -55,7 +55,7 @@ export const PDF_SCOPE_OPTIONS: Array<{
 ];
 
 export const SHEET_SUBTITLE_MAP: Record<Exclude<PdfSheetScope, 'full'>, string> = {
-  consolidated: 'CONSOLIDATED RISK REGISTER',
+  consolidated: 'CONSOLIDATED RISK',
   'all-risk': 'RISK ASSESSMENT ALL',
   priority: 'RISK ASSESSMENT PRIORITY',
   'eval-all': 'EVALUASI SEMESTER 1 RISK ALL',
@@ -158,16 +158,12 @@ function drawDocumentKop(
   doc.setLineWidth(0.35);
   doc.line(margin + 41, 12.2, margin + 41, 25.2);
 
-  // Instansi + Risk Register HSE eyebrow
+  // Instansi eyebrow
   const titleX = margin + 44.5;
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.2);
   doc.setTextColor(0, 90, 156);
-  doc.text(
-    `${sanitizePdfText(config.namaInstansi).toUpperCase()}  |  RISK REGISTER HSE`,
-    titleX,
-    15.3
-  );
+  doc.text(sanitizePdfText(config.namaInstansi).toUpperCase(), titleX, 15.3);
 
   // Main editable document title + year
   const cleanTitle = sanitizePdfText(config.docTitle).toUpperCase();
@@ -181,16 +177,14 @@ function drawDocumentKop(
   doc.setTextColor(0, 59, 99);
   doc.text(fullHeadline, titleX, 20.6, { maxWidth: contentWidth - 110 });
 
-  // Unit & sheet descriptor line
+  // Clean Year / optional subtitle line
+  const optionalSub = config.unitLabel?.trim() ? `${sanitizePdfText(config.unitLabel)}  |  ` : '';
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.8);
   doc.setTextColor(71, 85, 105);
-  doc.text(
-    `${sanitizePdfText(config.unitLabel)}  |  Tahun : ${cleanTahun}`,
-    titleX,
-    24.9,
-    { maxWidth: contentWidth - 110 }
-  );
+  doc.text(`${optionalSub}Tahun : ${cleanTahun}`, titleX, 24.9, {
+    maxWidth: contentWidth - 110,
+  });
 
   // Right-side clean sheet badge box (sharp vector rectangle + text)
   const badgeW = 62;
@@ -234,7 +228,7 @@ function renderConsolidatedSheet(
   doc.setFontSize(8.2);
   doc.setTextColor(0, 59, 99);
   doc.text(
-    `Ringkasan Risiko :  Total ${analytics.totalRisks} Risiko   |   Priority: ${analytics.priorityRisks}   |   High (12-25): ${analytics.highCount}   |   Medium (5-11): ${analytics.mediumCount}   |   Low (1-4): ${analytics.lowCount}   |   Dievaluasi Sem.1: ${analytics.evaluatedCount}/${analytics.totalRisks}`,
+    `Ringkasan Risiko :  Total ${analytics.totalRisks} Risiko   |   Priority: ${analytics.priorityRisks}   |   High (15-25): ${analytics.highCount}   |   Medium (5-12): ${analytics.mediumCount}   |   Low (1-4): ${analytics.lowCount}   |   Dievaluasi Sem.1: ${analytics.evaluatedCount}/${analytics.totalRisks}`,
     margin,
     startY + 2.5
   );
@@ -265,7 +259,7 @@ function renderConsolidatedSheet(
   autoTable(doc, {
     startY: startY + 10.5,
     margin: { left: margin, right: margin },
-    head: [['No', 'Risk Category', 'Total', 'Low (1-4)', 'Medium (5-11)', 'High (12-25)']],
+    head: [['No', 'Risk Category', 'Total', 'Low (1-4)', 'Medium (5-12)', 'High (15-25)']],
     body: catBody,
     theme: 'grid',
     styles: {
@@ -336,7 +330,7 @@ function renderConsolidatedSheet(
   autoTable(doc, {
     startY: afterCatY + 9,
     margin: { left: margin, right: margin },
-    head: [['No', 'Risk Group (MFK)', 'Total', 'Low (1-4)', 'Medium (5-11)', 'High (12-25)']],
+    head: [['No', 'Risk Group (MFK)', 'Total', 'Low (1-4)', 'Medium (5-12)', 'High (15-25)']],
     body: grpBody,
     theme: 'grid',
     styles: {
@@ -1031,7 +1025,7 @@ function drawPageFooters(doc: jsPDF, config: PdfExportConfig): void {
     doc.setFontSize(7.2);
     doc.setTextColor(100, 116, 139);
     doc.text(
-      `${sanitizePdfText(config.namaInstansi)}  ·  Risk Register HSE  ·  Tahun ${sanitizePdfText(config.tahun)}`,
+      `${sanitizePdfText(config.namaInstansi)}  ·  FMSGA  ·  Tahun ${sanitizePdfText(config.tahun)}`,
       margin,
       pageHeight - 5.2
     );
@@ -1099,7 +1093,7 @@ export function exportHospitalPdfDocument(params: {
               ? 'Evaluasi_Sem1_All'
               : 'Evaluasi_Sem1_Priority';
 
-  const safeYear = (config.tahun || '2026').replace(/[^0-9A-Za-z_-]/g, '');
+  const safeYear = (config.tahun || String(new Date().getFullYear())).replace(/[^0-9A-Za-z_-]/g, '');
   const stamp = new Date().toISOString().slice(0, 10);
-  doc.save(`Risk_Register_HSE_MHK_${safeScopeSlug}_${safeYear}_${stamp}.pdf`);
+  doc.save(`Risk_Assessment_FMSGA_MHK_${safeScopeSlug}_${safeYear}_${stamp}.pdf`);
 }

@@ -245,7 +245,7 @@ export function SmartSearchModal({
                       {imageName || 'Foto temuan lapangan'}
                     </div>
                     <div className="text-[11px] text-slate-500">
-                      Siap dicocokkan secara multimodal bersama daftar Risk Register HSE
+                      Siap dicocokkan secara multimodal bersama daftar risiko FMSGA
                     </div>
                   </div>
                 </div>

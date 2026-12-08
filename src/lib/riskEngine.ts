@@ -107,13 +107,52 @@ export const LIKELIHOOD_CRITERIA: ScaleCriterion[] = [
 /**
  * 5x5 Hospital Risk Level classification:
  * - Low: 1–4
- * - Medium: 5–11
- * - High: 12–25
+ * - Medium: 5–12
+ * - High: 15–25
  */
 export function getRiskLevel(score: number): RiskLevel {
-  if (score >= 12) return 'High';
+  if (score >= 15) return 'High';
   if (score >= 5) return 'Medium';
   return 'Low';
+}
+
+export function normalizeTextForDuplicate(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Checks whether a candidate risk duplicates an existing row in the same Risk Group
+ * (identical normalized risk statement, or identical normalized risk + penyebab).
+ */
+export function findDuplicateRisk(
+  existingRisks: HospitalRiskRow[],
+  candidate: {
+    uid?: string;
+    riskGroup: RiskGroup;
+    risk: string;
+    penyebab: string;
+  }
+): HospitalRiskRow | null {
+  const normRisk = normalizeTextForDuplicate(candidate.risk);
+  const normCause = normalizeTextForDuplicate(candidate.penyebab);
+  if (!normRisk) return null;
+
+  for (const row of existingRisks) {
+    if (candidate.uid && row.uid === candidate.uid) continue;
+    const rowRisk = normalizeTextForDuplicate(row.risk);
+    const rowCause = normalizeTextForDuplicate(row.penyebab);
+    if (row.riskGroup === candidate.riskGroup && rowRisk === normRisk) {
+      return row;
+    }
+    if (rowRisk === normRisk && normCause && rowCause === normCause && row.riskGroup === candidate.riskGroup) {
+      return row;
+    }
+  }
+  return null;
 }
 
 export function clampRatingScale(val: unknown, fallback: RatingScale = 1): RatingScale {
