@@ -1,11 +1,93 @@
 import { HospitalWorkbookState } from '../types/riskRegister';
 
+const ENV_GAS_URL =
+  typeof import.meta !== 'undefined' &&
+  import.meta.env &&
+  typeof import.meta.env.VITE_GAS_WEB_APP_URL === 'string'
+    ? import.meta.env.VITE_GAS_WEB_APP_URL.trim()
+    : '';
+
+export const VERIFIED_DEFAULT_GAS_URL =
+  'https://script.google.com/macros/s/AKfycbwBvDU1-a-kGz0hahqSNHvWNVqpqPX7v-vzaY0MyvPq-qAKLnpTydR7y1ZsuVeItj_Log/exec';
+
 export const DEFAULT_GAS_URL =
-  'https://script.google.com/macros/s/AKfycbywZA41Dwky3oeCWtxxMCoMVqW0bi06MdGXSi5BdcioYTd6gm2kBDIY-GhOv6Jc5gElyQ/exec';
+  ENV_GAS_URL && ENV_GAS_URL.startsWith('https://script.google.com/')
+    ? ENV_GAS_URL
+    : VERIFIED_DEFAULT_GAS_URL;
 
 export const VALID_ADMIN_PINS = ['666666', '888888'] as const;
-export const GAS_URL_STORAGE_KEY = 'hse_mhk_gas_web_app_url_v3';
-export const GAS_AUTOSYNC_STORAGE_KEY = 'hse_mhk_gas_autosync_v3';
+export const GAS_URL_STORAGE_KEY = 'hse_mhk_gas_web_app_url_v4';
+export const GAS_AUTOSYNC_STORAGE_KEY = 'hse_mhk_gas_autosync_v4';
+export const GAS_SYNC_LOGS_STORAGE_KEY = 'hse_mhk_gas_sync_logs_v1';
+
+export type SyncActionType =
+  | 'AUTO_PULL'
+  | 'FORCE_PULL'
+  | 'MANUAL_PULL'
+  | 'PUSH'
+  | 'AUTO_SYNC'
+  | 'TEST_URL';
+
+export interface SyncLogEntry {
+  id: string;
+  timestamp: string;
+  action: SyncActionType;
+  status: 'ok' | 'error';
+  message: string;
+  riskCount?: number;
+  tahun?: string;
+  availableYears?: string[];
+  httpStatus?: number;
+  durationMs?: number;
+  urlShort?: string;
+}
+
+export function loadSyncLogs(): SyncLogEntry[] {
+  try {
+    const raw = localStorage.getItem(GAS_SYNC_LOGS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as SyncLogEntry[]).slice(0, 20) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveSyncLogs(logs: SyncLogEntry[]): void {
+  try {
+    localStorage.setItem(GAS_SYNC_LOGS_STORAGE_KEY, JSON.stringify(logs.slice(0, 20)));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function formatGasUrlShort(url: string): string {
+  const clean = (url || '').trim();
+  const match = clean.match(/\/macros\/s\/([^/]+)\/exec/i);
+  if (match && match[1]) {
+    const id = match[1];
+    return `.../${id.slice(0, 8)}...${id.slice(-6)}/exec`;
+  }
+  return clean.length > 42 ? `${clean.slice(0, 24)}...${clean.slice(-14)}` : clean;
+}
+
+export function createSyncLogEntry(
+  partial: Omit<SyncLogEntry, 'id' | 'timestamp'>
+): SyncLogEntry {
+  const now = new Date();
+  const stamp = now.toLocaleString('id-ID', {
+    day: '2-digit',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  });
+  return {
+    id: `log-${now.getTime()}-${Math.random().toString(36).slice(2, 6)}`,
+    timestamp: stamp,
+    ...partial,
+  };
+}
 
 export function isValidAdminPin(pin: string): boolean {
   const clean = pin.trim();
@@ -17,14 +99,69 @@ export function isValidGasUrl(url: string): boolean {
   if (!trimmed) return false;
   try {
     const parsed = new URL(trimmed);
-    return (
-      parsed.protocol === 'https:' &&
-      (parsed.hostname === 'script.google.com' ||
-        parsed.hostname === 'script.googleusercontent.com')
-    );
+    const isGoogleScriptHost =
+      parsed.hostname === 'script.google.com' ||
+      parsed.hostname === 'script.googleusercontent.com';
+    return parsed.protocol === 'https:' && isGoogleScriptHost && trimmed.includes('/exec');
   } catch {
     return false;
   }
+}
+
+export function validateGasUrlFormat(url: string): { valid: boolean; reason?: string } {
+  const trimmed = url.trim();
+  if (!trimmed) {
+    return { valid: false, reason: 'URL kosong. Gunakan URL Web App berakhiran /exec.' };
+  }
+  if (!trimmed.startsWith('https://')) {
+    return { valid: false, reason: 'URL harus diawali https://.' };
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (
+      parsed.hostname !== 'script.google.com' &&
+      parsed.hostname !== 'script.googleusercontent.com'
+    ) {
+      return {
+        valid: false,
+        reason: 'Domain harus script.google.com (bukan docs.google.com/spreadsheets).',
+      };
+    }
+    if (trimmed.includes('/dev')) {
+      return {
+        valid: false,
+        reason: 'URL berakhiran /dev hanya bisa diakses pemilik. Gunakan URL deployment /exec.',
+      };
+    }
+    if (!trimmed.includes('/exec')) {
+      return {
+        valid: false,
+        reason: 'URL harus diakhiri /exec hasil Deploy -> Web app.',
+      };
+    }
+    return { valid: true };
+  } catch {
+    return { valid: false, reason: 'Format URL tidak valid.' };
+  }
+}
+
+function diagnoseNonJsonResponse(text: string, httpStatus: number): string {
+  const lower = text.toLowerCase();
+  if (
+    lower.includes('accounts.google.com') ||
+    lower.includes('servicelogin') ||
+    lower.includes('ppconfig') ||
+    lower.includes('sign in')
+  ) {
+    return `HTTP ${httpStatus}: Apps Script mengembalikan halaman Login Google (bukan JSON). Buka Apps Script -> Deploy -> Manage deployments -> ubah "Who has access" menjadi "Anyone", pilih Version "New version", lalu Deploy.`;
+  }
+  if (lower.includes('script function not found') || lower.includes('doget')) {
+    return `HTTP ${httpStatus}: Fungsi doGet/doPost tidak ditemukan. Pastikan Code.gs sudah disimpan lalu Deploy versi baru.`;
+  }
+  if (lower.includes('page not found') || lower.includes('sorry, unable to open the file') || httpStatus === 404) {
+    return `HTTP ${httpStatus}: URL deployment /exec tidak ditemukan atau sudah diarsipkan. Buat deployment Web app baru di Apps Script.`;
+  }
+  return `HTTP ${httpStatus}: Respon Apps Script bukan JSON valid. Pastikan Deploy Web App: Execute as "Me" & Who has access "Anyone" (New version).`;
 }
 
 export interface GasSyncResult {
@@ -33,6 +170,10 @@ export interface GasSyncResult {
   data?: Partial<HospitalWorkbookState>;
   availableYears?: string[];
   timestamp?: string;
+  httpStatus?: number;
+  durationMs?: number;
+  riskCount?: number;
+  detectedYear?: string;
 }
 
 export async function pushWorkbookToSheets(
@@ -41,20 +182,26 @@ export async function pushWorkbookToSheets(
   state: HospitalWorkbookState
 ): Promise<GasSyncResult> {
   const targetUrl = (webAppUrl || DEFAULT_GAS_URL).trim();
-  if (!isValidGasUrl(targetUrl)) {
+  const urlCheck = validateGasUrlFormat(targetUrl);
+  if (!urlCheck.valid) {
     return {
       ok: false,
-      message:
-        'URL Web App Google Apps Script tidak valid. Pastikan diawali https://script.google.com/ dan diakhiri /exec.',
+      message: `URL Web App Google Apps Script tidak valid: ${urlCheck.reason}`,
     };
   }
   if (!isValidAdminPin(pin)) {
     return { ok: false, message: 'PIN Admin tidak valid.' };
   }
 
+  const startedAt = Date.now();
   try {
     const res = await fetch(targetUrl, {
       method: 'POST',
+      headers: {
+        'Content-Type': 'text/plain;charset=utf-8',
+      },
+      cache: 'no-store',
+      redirect: 'follow',
       body: JSON.stringify({
         action: 'push',
         pin: pin.trim(),
@@ -64,35 +211,54 @@ export async function pushWorkbookToSheets(
       }),
     });
 
+    const durationMs = Date.now() - startedAt;
     const text = await res.text();
-    let parsed: { ok?: boolean; message?: string; error?: string; timestamp?: string } = {};
+    let parsed: {
+      ok?: boolean;
+      message?: string;
+      error?: string;
+      timestamp?: string;
+      riskCount?: number;
+    } = {};
     try {
       parsed = JSON.parse(text);
     } catch {
       return {
         ok: false,
-        message:
-          'Respon Apps Script bukan JSON. Pastikan Deploy Web App: Execute as Me & Who has access: Anyone.',
+        httpStatus: res.status,
+        durationMs,
+        message: diagnoseNonJsonResponse(text, res.status),
       };
     }
 
     if (parsed.ok) {
       return {
         ok: true,
+        httpStatus: res.status,
+        durationMs,
+        riskCount: parsed.riskCount ?? state.risks.length,
+        detectedYear: state.metadata.tahun,
         message:
           parsed.message ||
-          `Berhasil mengirim 5 sheet Tahun ${state.metadata.tahun} ke Google Sheets.`,
-        timestamp: parsed.timestamp || new Date().toLocaleTimeString('id-ID'),
+          `Berhasil mengirim ${state.risks.length} risiko (5 sheet Tahun ${state.metadata.tahun}) ke Google Sheets.`,
+        timestamp: new Date().toLocaleTimeString('id-ID', {
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+        }),
       };
     }
 
     return {
       ok: false,
+      httpStatus: res.status,
+      durationMs,
       message: parsed.error || parsed.message || 'Gagal menyinkronkan ke Google Sheets.',
     };
   } catch (err) {
     return {
       ok: false,
+      durationMs: Date.now() - startedAt,
       message:
         err instanceof Error
           ? `Gagal terhubung ke Google Apps Script: ${err.message}`
@@ -104,24 +270,35 @@ export async function pushWorkbookToSheets(
 export async function pullWorkbookFromSheets(
   webAppUrl: string,
   pin?: string | null,
-  tahun?: string
+  tahun?: string,
+  options?: { fallbackLatest?: boolean }
 ): Promise<GasSyncResult> {
   const targetUrl = (webAppUrl || DEFAULT_GAS_URL).trim();
-  if (!isValidGasUrl(targetUrl)) {
+  const urlCheck = validateGasUrlFormat(targetUrl);
+  if (!urlCheck.valid) {
     return {
       ok: false,
-      message: 'URL Web App Google Apps Script tidak valid.',
+      message: `URL Web App Google Apps Script tidak valid: ${urlCheck.reason}`,
     };
   }
 
+  const startedAt = Date.now();
   try {
     const sep = targetUrl.includes('?') ? '&' : '?';
     const pinParam =
       pin && pin.trim() ? `&pin=${encodeURIComponent(pin.trim())}` : '';
     const tahunParam =
       tahun && tahun.trim() ? `&tahun=${encodeURIComponent(tahun.trim())}` : '';
-    const url = `${targetUrl}${sep}action=pull${tahunParam}${pinParam}&_t=${Date.now()}`;
-    const res = await fetch(url);
+    const fallbackParam = options?.fallbackLatest ? '&fallbackLatest=1' : '';
+    const antiCache = `&_t=${Date.now()}&_r=${Math.random().toString(36).slice(2, 8)}`;
+    const url = `${targetUrl}${sep}action=pull${tahunParam}${pinParam}${fallbackParam}${antiCache}`;
+
+    const res = await fetch(url, {
+      method: 'GET',
+      cache: 'no-store',
+      redirect: 'follow',
+    });
+    const durationMs = Date.now() - startedAt;
     const text = await res.text();
 
     let parsed: {
@@ -138,7 +315,9 @@ export async function pullWorkbookFromSheets(
     } catch {
       return {
         ok: false,
-        message: 'Respon Apps Script bukan JSON. Pastikan akses Web App disetel ke Anyone.',
+        httpStatus: res.status,
+        durationMs,
+        message: diagnoseNonJsonResponse(text, res.status),
       };
     }
 
@@ -146,6 +325,10 @@ export async function pullWorkbookFromSheets(
       const yrLabel = parsed.metadata?.tahun || tahun || '';
       return {
         ok: true,
+        httpStatus: res.status,
+        durationMs,
+        riskCount: parsed.risks.length,
+        detectedYear: yrLabel,
         message:
           parsed.message ||
           `Berhasil menarik ${parsed.risks.length} risiko${yrLabel ? ` (Tahun ${yrLabel})` : ''} dari Google Sheets.`,
@@ -157,23 +340,35 @@ export async function pullWorkbookFromSheets(
         timestamp: new Date().toLocaleTimeString('id-ID', {
           hour: '2-digit',
           minute: '2-digit',
+          second: '2-digit',
         }),
       };
     }
 
     return {
       ok: false,
+      httpStatus: res.status,
+      durationMs,
       message: parsed.error || parsed.message || 'Data tidak ditemukan di Google Sheets.',
     };
   } catch (err) {
     return {
       ok: false,
+      durationMs: Date.now() - startedAt,
       message:
         err instanceof Error
           ? `Gagal menarik data dari Google Sheets: ${err.message}`
           : 'Gagal menarik data dari Google Sheets.',
     };
   }
+}
+
+export async function testGasEndpointConnection(
+  webAppUrl: string
+): Promise<GasSyncResult> {
+  return pullWorkbookFromSheets(webAppUrl, undefined, undefined, {
+    fallbackLatest: true,
+  });
 }
 
 export function downloadTextFile(
@@ -225,7 +420,7 @@ export function buildConnectHtmlFile(appUrl: string, gasUrl: string): string {
     '    </div>',
     '    <div class="actions">',
     `      <a class="btn btn-primary" href="${safeAppUrl}" target="_blank" rel="noopener">Buka Tab Penuh</a>`,
-    `      <a class="btn btn-green" href="${safeGasUrl}?action=pull" target="_blank" rel="noopener">Cek Endpoint Web App</a>`,
+    `      <a class="btn btn-green" href="${safeGasUrl}?action=pull" target="_blank" rel="noopener">Cek Endpoint JSON</a>`,
     '    </div>',
     '  </header>',
     '  <div class="bar">',
@@ -241,15 +436,18 @@ export function buildConnectHtmlFile(appUrl: string, gasUrl: string): string {
 const GOOGLE_APPS_SCRIPT_LINES: string[] = [
   '/**',
   ' * ============================================================================',
-  ' * GOOGLE APPS SCRIPT (Code.gs) — RISK REGISTER FMSGA (MULTI-TAHUN DALAM 1 FILE)',
+  ' * GOOGLE APPS SCRIPT (Code.gs) — RISK REGISTER FMSGA (MULTI-TAHUN & ANTI-GAGAL)',
   ' * MAYAPADA HOSPITAL KUNINGAN | RISK ASSESSMENT FMSGA',
+  ' * - doGet  : Terbuka publik (semua perangkat langsung memuat data terbaru)',
+  ' * - doPost : Terkunci PIN Admin (666666 / 888888) + SpreadsheetApp.flush()',
+  ' * - Deploy : Execute as "Me" | Who has access "Anyone" | Version "New version"',
   ' * ============================================================================',
   ' */',
   '',
   "var VALID_PINS = ['666666', '888888'];",
   '',
   'var DEFAULT_EXEC_URL =',
-  "  'https://script.google.com/macros/s/AKfycbywZA41Dwky3oeCWtxxMCoMVqW0bi06MdGXSi5BdcioYTd6gm2kBDIY-GhOv6Jc5gElyQ/exec';",
+  `  '${VERIFIED_DEFAULT_GAS_URL}';`,
   '',
   'var RISK_CATEGORIES = [',
   "  'Operational',",
@@ -294,6 +492,29 @@ const GOOGLE_APPS_SCRIPT_LINES: string[] = [
   '  return ContentService',
   '    .createTextOutput(JSON.stringify(obj))',
   '    .setMimeType(ContentService.MimeType.JSON);',
+  '}',
+  '',
+  'function normalizeCategory_(raw) {',
+  "  var clean = String(raw || '').trim();",
+  "  if (!clean) return '';",
+  '  for (var i = 0; i < RISK_CATEGORIES.length; i++) {',
+  '    if (RISK_CATEGORIES[i].toLowerCase() === clean.toLowerCase()) {',
+  '      return RISK_CATEGORIES[i];',
+  '    }',
+  '  }',
+  "  return '';",
+  '}',
+  '',
+  'function normalizeGroup_(raw) {',
+  "  var clean = String(raw || '').trim();",
+  "  if (!clean) return 'Keselamatan';",
+  "  if (clean.toLowerCase() === 'renovasi konstruksi') return 'Konstruksi dan Renovasi';",
+  '  for (var i = 0; i < RISK_GROUPS.length; i++) {',
+  '    if (RISK_GROUPS[i].toLowerCase() === clean.toLowerCase()) {',
+  '      return RISK_GROUPS[i];',
+  '    }',
+  '  }',
+  "  return 'Lainnya';",
   '}',
   '',
   'function getOrCreateSheet_(ss, name) {',
@@ -344,9 +565,10 @@ const GOOGLE_APPS_SCRIPT_LINES: string[] = [
   '  if (wsPrio && wsPrio.getLastRow() >= 6) {',
   '    var pVals = wsPrio.getRange(6, 1, wsPrio.getLastRow() - 5, 12).getValues();',
   '    for (var p = 0; p < pVals.length; p++) {',
-  "      var pCat = String(pVals[p][1] || '').trim();",
-  '      if (!pCat || RISK_CATEGORIES.indexOf(pCat) === -1) continue;',
+  '      var pCat = normalizeCategory_(pVals[p][1]);',
+  '      if (!pCat) continue;',
   "      var pRiskKey = String(pVals[p][2] || '').trim().toLowerCase();",
+  '      if (!pRiskKey) continue;',
   '      prioMap[pRiskKey] = {',
   "        measurement: String(pVals[p][9] || '')",
   '      };',
@@ -357,9 +579,10 @@ const GOOGLE_APPS_SCRIPT_LINES: string[] = [
   '  if (wsEvalAll && wsEvalAll.getLastRow() >= 7) {',
   '    var eVals = wsEvalAll.getRange(7, 1, wsEvalAll.getLastRow() - 6, 10).getValues();',
   '    for (var k = 0; k < eVals.length; k++) {',
-  "      var eCat = String(eVals[k][1] || '').trim();",
-  '      if (!eCat || RISK_CATEGORIES.indexOf(eCat) === -1) continue;',
+  '      var eCat = normalizeCategory_(eVals[k][1]);',
+  '      if (!eCat) continue;',
   "      var eRiskKey = String(eVals[k][2] || '').trim().toLowerCase();",
+  '      if (!eRiskKey) continue;',
   '      evalMap[eRiskKey] = {',
   "        implementationSem1: String(eVals[k][5] || ''),",
   '        evalSeveritySem1: Number(eVals[k][6]) || 0,',
@@ -372,22 +595,25 @@ const GOOGLE_APPS_SCRIPT_LINES: string[] = [
   '  if (wsAll.getLastRow() >= 6) {',
   '    var vals = wsAll.getRange(6, 1, wsAll.getLastRow() - 5, 12).getValues();',
   '    for (var i = 0; i < vals.length; i++) {',
-  "      var cat = String(vals[i][1] || '').trim();",
-  "      var grp = String(vals[i][2] || '').trim();",
+  '      var rawCat = String(vals[i][1] || \'\').trim();',
+  "      var rawGrp = String(vals[i][2] || '').trim();",
   "      var riskTxt = String(vals[i][3] || '').trim();",
-  '      if (!riskTxt || RISK_CATEGORIES.indexOf(cat) === -1) continue;',
+  '      if (!riskTxt) continue;',
+  "      if (rawCat.toUpperCase() === 'RISK CATEGORY' || riskTxt.toUpperCase() === 'RISK') continue;",
+  '      var cat = normalizeCategory_(rawCat);',
+  '      if (!cat) continue;',
   '',
   '      var key = riskTxt.toLowerCase();',
   '      var sev = Math.min(5, Math.max(1, Number(vals[i][6]) || 1));',
   '      var lik = Math.min(5, Math.max(1, Number(vals[i][7]) || 1));',
   '      var pInfo = prioMap[key];',
   "      var eInfo = evalMap[key] || { implementationSem1: '', evalSeveritySem1: 0, evalLikelihoodSem1: 0 };",
-  "      var normalizedGrp = grp.toLowerCase() === 'renovasi konstruksi' ? 'Konstruksi dan Renovasi' : grp;",
+  '      var normalizedGrp = normalizeGroup_(rawGrp);',
   '',
   '      risks.push({',
   "        uid: 'fms-' + detectedYear + '-risk-' + (risks.length + 1),",
   '        riskCategory: cat,',
-  "        riskGroup: RISK_GROUPS.indexOf(normalizedGrp) !== -1 ? normalizedGrp : 'Keselamatan',",
+  '        riskGroup: normalizedGrp,',
   '        risk: riskTxt,',
   "        penyebab: String(vals[i][4] || ''),",
   "        impactDescription: String(vals[i][5] || ''),",
@@ -449,11 +675,31 @@ const GOOGLE_APPS_SCRIPT_LINES: string[] = [
   '    }',
   '',
   '    if (availableYears.length === 0) {',
-  '      return jsonOut_({ ok: false, error: \'Belum ada data Risk Assessment di Google Sheets.\' });',
+  "      return jsonOut_({ ok: false, error: 'Belum ada data Risk Assessment di Google Sheets.' });",
   '    }',
   '',
   "    var requestedYear = String(params.tahun || params.year || '').trim();",
-  '    if (requestedYear && !yearsMap[requestedYear]) {',
+  "    var fallbackLatest = String(params.fallbackLatest || '') === '1';",
+  '',
+  '    var populatedYears = availableYears.filter(function(yr) {',
+  '      return yearsMap[yr] && yearsMap[yr].risks && yearsMap[yr].risks.length > 0;',
+  '    });',
+  '    var bestDefaultYear = populatedYears.length > 0',
+  '      ? populatedYears[populatedYears.length - 1]',
+  '      : availableYears[availableYears.length - 1];',
+  '',
+  '    if (requestedYear && (!yearsMap[requestedYear] || (fallbackLatest && yearsMap[requestedYear].risks.length === 0))) {',
+  '      if (fallbackLatest && yearsMap[bestDefaultYear]) {',
+  '        var fallbackBundle = yearsMap[bestDefaultYear];',
+  '        return jsonOut_({',
+  '          ok: true,',
+  '          availableYears: availableYears,',
+  '          metadata: fallbackBundle.metadata,',
+  '          risks: fallbackBundle.risks,',
+  "          message: 'Menampilkan ' + fallbackBundle.risks.length + ' risiko terbaru (Tahun ' + fallbackBundle.tahun + ') dari Google Sheets.',",
+  '          timestamp: new Date().toISOString()',
+  '        });',
+  '      }',
   '      return jsonOut_({',
   '        ok: true,',
   '        availableYears: availableYears,',
@@ -468,7 +714,7 @@ const GOOGLE_APPS_SCRIPT_LINES: string[] = [
   '      });',
   '    }',
   '',
-  '    var targetYear = requestedYear || availableYears[availableYears.length - 1];',
+  '    var targetYear = requestedYear || bestDefaultYear;',
   '    var activeBundle = yearsMap[targetYear];',
   '',
   '    return jsonOut_({',
@@ -484,7 +730,9 @@ const GOOGLE_APPS_SCRIPT_LINES: string[] = [
   '}',
   '',
   'function doPost(e) {',
+  '  var lock = LockService.getScriptLock();',
   '  try {',
+  '    lock.waitLock(25000);',
   '    if (!e || !e.postData || !e.postData.contents) {',
   "      return jsonOut_({ ok: false, error: 'Data POST kosong.' });",
   '    }',
@@ -512,7 +760,7 @@ const GOOGLE_APPS_SCRIPT_LINES: string[] = [
   '',
   '    var grouped = [];',
   '    RISK_GROUPS.forEach(function(g) {',
-  '      var list = rawRisks.filter(function(r) { return r.riskGroup === g; });',
+  '      var list = rawRisks.filter(function(r) { return normalizeGroup_(r.riskGroup) === g; });',
   '      if (list.length > 0) grouped.push({ group: g, banner: GROUP_BANNERS[g] || g.toUpperCase(), items: list });',
   '    });',
   '',
@@ -534,7 +782,7 @@ const GOOGLE_APPS_SCRIPT_LINES: string[] = [
   '        sheet1RowByUid[item.uid] = r1;',
   '        var score = Number(item.severity) * Number(item.likelihood);',
   '        ws1.getRange(r1, 1, 1, 12).setValues([[',
-  '          idx + 1, item.riskCategory, item.riskGroup, item.risk, item.penyebab, item.impactDescription,',
+  '          idx + 1, item.riskCategory, normalizeGroup_(item.riskGroup), item.risk, item.penyebab, item.impactDescription,',
   "          Number(item.severity), Number(item.likelihood), '=G' + r1 + '*H' + r1,",
   '          item.mitigationPlan, item.riskOwner, item.dueDate || yr',
   "        ]]).setVerticalAlignment('middle').setWrap(true);",
@@ -706,13 +954,19 @@ const GOOGLE_APPS_SCRIPT_LINES: string[] = [
   '      });',
   '    });',
   '',
+  '    SpreadsheetApp.flush();',
+  '',
   '    return jsonOut_({',
   '      ok: true,',
-  "      message: 'Berhasil menyinkronkan 5 sheet Tahun ' + yr + ' berisi ' + rawRisks.length + ' risiko ke Google Sheets.',",
+  '      riskCount: rawRisks.length,',
+  '      tahun: yr,',
+  "      message: 'Berhasil menyinkronkan ' + rawRisks.length + ' risiko (5 sheet Tahun ' + yr + ') ke Google Sheets.',",
   '      timestamp: new Date().toISOString()',
   '    });',
   '  } catch (err) {',
   '    return jsonOut_({ ok: false, error: String(err) });',
+  '  } finally {',
+  '    try { lock.releaseLock(); } catch (lockErr) {}',
   '  }',
   '}',
 ];

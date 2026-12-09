@@ -61,9 +61,17 @@ import {
   DEFAULT_GAS_URL,
   GAS_AUTOSYNC_STORAGE_KEY,
   GAS_URL_STORAGE_KEY,
+  GasSyncResult,
+  SyncActionType,
+  SyncLogEntry,
+  createSyncLogEntry,
+  formatGasUrlShort,
   isValidGasUrl,
+  loadSyncLogs,
   pullWorkbookFromSheets,
   pushWorkbookToSheets,
+  saveSyncLogs,
+  testGasEndpointConnection,
 } from './lib/gasSync';
 import { MAYAPADA_LOGO_DATA_URL } from './assets/mayapadaLogo';
 import {
@@ -260,11 +268,12 @@ export default function App() {
   const isAdmin = activePin !== null;
   const [adminModalOpen, setAdminModalOpen] = useState(false);
 
-  // Bersihkan URL lama v1/v2 & selalu default ke DEFAULT_GAS_URL terbaru
+  // Bersihkan URL lama v1/v2/v3 & selalu default ke DEFAULT_GAS_URL terverifikasi
   const [gasUrl, setGasUrl] = useState<string>(() => {
     try {
       localStorage.removeItem('hse_mhk_gas_web_app_url_v1');
       localStorage.removeItem('hse_mhk_gas_web_app_url_v2');
+      localStorage.removeItem('hse_mhk_gas_web_app_url_v3');
       const saved = localStorage.getItem(GAS_URL_STORAGE_KEY);
       if (saved && saved.trim() && isValidGasUrl(saved.trim())) return saved.trim();
       return DEFAULT_GAS_URL;
@@ -285,6 +294,7 @@ export default function App() {
     message?: string;
     lastSync?: string;
   }>({ state: 'idle' });
+  const [syncLogs, setSyncLogs] = useState<SyncLogEntry[]>(loadSyncLogs);
 
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingRisk, setEditingRisk] = useState<HospitalRiskRow | null>(null);
@@ -447,25 +457,67 @@ export default function App() {
 
   /* ======================== GOOGLE SHEETS SYNC HANDLERS ======================== */
 
+  const appendSyncLog = useCallback(
+    (
+      action: SyncActionType,
+      url: string,
+      result: GasSyncResult,
+      fallbackYear?: string
+    ) => {
+      const entry = createSyncLogEntry({
+        action,
+        status: result.ok ? 'ok' : 'error',
+        message: result.message,
+        riskCount: result.riskCount,
+        tahun: result.detectedYear || fallbackYear,
+        availableYears: result.availableYears,
+        httpStatus: result.httpStatus,
+        durationMs: result.durationMs,
+        urlShort: formatGasUrlShort(url),
+      });
+      setSyncLogs((prev) => {
+        const next = [entry, ...prev].slice(0, 20);
+        saveSyncLogs(next);
+        return next;
+      });
+    },
+    []
+  );
+
+  const handleClearSyncLogs = useCallback(() => {
+    setSyncLogs([]);
+    saveSyncLogs([]);
+    showToast('Riwayat log sinkronisasi dibersihkan.');
+  }, [showToast]);
+
   const triggerAutoSync = useCallback(
     (nextState: HospitalWorkbookState) => {
       if (!isAdmin || !activePin || !autoSync || !isValidGasUrl(gasUrl)) return;
       if (autoSyncTimerRef.current) window.clearTimeout(autoSyncTimerRef.current);
       autoSyncTimerRef.current = window.setTimeout(async () => {
-        setSyncStatus({ state: 'syncing', message: 'Auto-Sync ke Google Sheets...' });
+        setSyncStatus((prev) => ({
+          state: 'syncing',
+          message: `Auto-Sync ${nextState.risks.length} risiko ke Google Sheets...`,
+          lastSync: prev.lastSync,
+        }));
         const result = await pushWorkbookToSheets(gasUrl, activePin, nextState);
+        appendSyncLog('AUTO_SYNC', gasUrl, result, nextState.metadata.tahun);
         if (result.ok) {
           setSyncStatus({
             state: 'ok',
             message: result.message,
             lastSync: result.timestamp,
           });
+          showToast(
+            `Auto-Sync berhasil: ${nextState.risks.length} risiko tersimpan di Google Sheets.`
+          );
         } else {
           setSyncStatus({ state: 'error', message: result.message });
+          showToast(`Auto-Sync gagal: ${result.message}`);
         }
-      }, 1500);
+      }, 700);
     },
-    [isAdmin, activePin, autoSync, gasUrl]
+    [isAdmin, activePin, autoSync, gasUrl, appendSyncLog, showToast]
   );
 
   const handleSaveGasUrl = useCallback(
@@ -480,7 +532,7 @@ export default function App() {
       showToast(
         url.trim()
           ? 'URL Web App Google Apps Script disimpan.'
-          : 'URL Web App dikembalikan ke koneksi cloud default.'
+          : 'URL Web App dikembalikan ke koneksi cloud default terverifikasi.'
       );
     },
     [showToast]
@@ -505,8 +557,13 @@ export default function App() {
 
   const handlePushToSheets = useCallback(async () => {
     if (!activePin) return;
-    setSyncStatus({ state: 'syncing', message: 'Mengirim 5 sheet ke Google Sheets...' });
+    setSyncStatus((prev) => ({
+      state: 'syncing',
+      message: `Mengirim ${state.risks.length} risiko (5 sheet Tahun ${state.metadata.tahun}) ke Google Sheets...`,
+      lastSync: prev.lastSync,
+    }));
     const result = await pushWorkbookToSheets(gasUrl, activePin, state);
+    appendSyncLog('PUSH', gasUrl, result, state.metadata.tahun);
     if (result.ok) {
       setSyncStatus({
         state: 'ok',
@@ -518,19 +575,36 @@ export default function App() {
       setSyncStatus({ state: 'error', message: result.message });
       showToast(result.message);
     }
-  }, [activePin, gasUrl, state, showToast]);
+  }, [activePin, gasUrl, state, appendSyncLog, showToast]);
 
   const pullFromGoogleSheets = useCallback(
-    async (options?: { silent?: boolean; targetYear?: string }) => {
+    async (options?: {
+      silent?: boolean;
+      targetYear?: string;
+      force?: boolean;
+      actionType?: SyncActionType;
+    }) => {
       const targetUrl = (gasUrl || DEFAULT_GAS_URL).trim();
       if (!isValidGasUrl(targetUrl)) return;
       const yearToPull = options?.targetYear || state.metadata.tahun;
+      const isForce = Boolean(options?.force);
+      const actionType: SyncActionType =
+        options?.actionType ||
+        (isForce ? 'FORCE_PULL' : options?.silent ? 'AUTO_PULL' : 'MANUAL_PULL');
+
       setSyncStatus((prev) => ({
         state: 'syncing',
-        message: `Menyinkronkan data Tahun ${yearToPull} dari Google Sheets...`,
+        message: isForce
+          ? 'Memaksa tarik data terbaru (anti-cache) dari Google Sheets...'
+          : `Menyinkronkan data Tahun ${yearToPull} dari Google Sheets...`,
         lastSync: prev.lastSync,
       }));
-      const result = await pullWorkbookFromSheets(targetUrl, activePin, yearToPull);
+
+      const result = await pullWorkbookFromSheets(targetUrl, activePin, yearToPull, {
+        fallbackLatest: isForce || Boolean(options?.silent),
+      });
+      appendSyncLog(actionType, targetUrl, result, yearToPull);
+
       if (result.ok && result.data) {
         const pulledRisks = Array.isArray(result.data.risks) ? result.data.risks : [];
         if (pulledRisks.length > 0) {
@@ -567,19 +641,52 @@ export default function App() {
         }
       }
     },
-    [activePin, gasUrl, state.metadata.tahun, showToast]
+    [activePin, gasUrl, state.metadata.tahun, appendSyncLog, showToast]
   );
 
   const handlePullFromSheets = useCallback(async () => {
-    await pullFromGoogleSheets({ silent: false });
+    await pullFromGoogleSheets({ silent: false, actionType: 'MANUAL_PULL' });
   }, [pullFromGoogleSheets]);
+
+  const handleForcePullFromSheets = useCallback(async () => {
+    await pullFromGoogleSheets({
+      silent: false,
+      force: true,
+      actionType: 'FORCE_PULL',
+    });
+  }, [pullFromGoogleSheets]);
+
+  const handleTestGasUrl = useCallback(
+    async (candidateUrl: string): Promise<GasSyncResult> => {
+      const target = (candidateUrl || DEFAULT_GAS_URL).trim();
+      const result = await testGasEndpointConnection(target);
+      appendSyncLog('TEST_URL', target, result);
+      return result;
+    },
+    [appendSyncLog]
+  );
 
   const initialPullDoneRef = useRef(false);
   useEffect(() => {
     if (initialPullDoneRef.current) return;
     initialPullDoneRef.current = true;
-    void pullFromGoogleSheets({ silent: true });
+    void pullFromGoogleSheets({ silent: true, force: true, actionType: 'AUTO_PULL' });
   }, [pullFromGoogleSheets]);
+
+  // Sinkronisasi latar belakang saat pengguna kembali membuka tab (throttled 45 detik)
+  const lastFocusPullRef = useRef<number>(Date.now());
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (editorOpen) return;
+      const now = Date.now();
+      if (now - lastFocusPullRef.current < 45000) return;
+      lastFocusPullRef.current = now;
+      void pullFromGoogleSheets({ silent: true, actionType: 'AUTO_PULL' });
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, [editorOpen, pullFromGoogleSheets]);
 
   /* ======================== ADMIN DATA MUTATIONS ======================== */
 
@@ -1408,42 +1515,54 @@ export default function App() {
             </label>
 
             {isValidGasUrl(gasUrl) && (
-              <div
-                className={`hidden md:inline-flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 rounded-xl border text-[11px] font-semibold shadow-2xs shrink-0 transition-colors ${
-                  syncStatus.state === 'syncing'
-                    ? 'bg-sky-50/90 border-sky-200 text-[#005A9C]'
-                    : syncStatus.state === 'error'
-                      ? 'bg-amber-50/90 border-amber-200 text-amber-800'
-                      : 'bg-emerald-50/90 border-emerald-200/90 text-[#15803D]'
-                }`}
+              <button
+                type="button"
+                disabled={syncStatus.state === 'syncing'}
+                onClick={() => void handleForcePullFromSheets()}
                 title={
-                  syncStatus.message ||
-                  'Terhubung otomatis ke Google Sheets cloud'
+                  syncStatus.message
+                    ? `${syncStatus.message} — Klik untuk paksa tarik data terbaru (anti-cache) dari Google Sheets`
+                    : 'Paksa Tarik Data Google Sheets (anti-cache)'
                 }
+                aria-label="Paksa Tarik Data Google Sheets"
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-[11px] font-semibold shadow-2xs shrink-0 transition-all cursor-pointer disabled:opacity-60 ${
+                  syncStatus.state === 'syncing'
+                    ? 'bg-sky-50/95 border-sky-300 text-[#005A9C]'
+                    : syncStatus.state === 'error'
+                      ? 'bg-red-50/95 border-red-300 text-[#B91C1C] hover:bg-red-100/80'
+                      : 'bg-emerald-50/95 border-emerald-300/90 text-[#15803D] hover:bg-emerald-100/85'
+                }`}
               >
                 <span
                   className={`w-2 h-2 rounded-full shrink-0 ${
                     syncStatus.state === 'syncing'
                       ? 'bg-[#005A9C] animate-pulse'
                       : syncStatus.state === 'error'
-                        ? 'bg-amber-500'
+                        ? 'bg-[#DC2626]'
                         : 'bg-[#009E49]'
                   }`}
+                  aria-hidden="true"
                 />
-                <span className="whitespace-nowrap">SYNC</span>
-                <button
-                  type="button"
-                  disabled={syncStatus.state === 'syncing'}
-                  onClick={() => void handlePullFromSheets()}
-                  title="Refresh / Sinkron ulang data terbaru dari Google Sheets"
-                  aria-label="Sinkron ulang data dari Google Sheets"
-                  className="p-1 rounded-lg hover:bg-white/80 text-current transition-colors cursor-pointer disabled:opacity-50"
-                >
-                  <RefreshCw
-                    className={`w-3 h-3 ${syncStatus.state === 'syncing' ? 'animate-spin' : ''}`}
-                  />
-                </button>
-              </div>
+                <RefreshCw
+                  className={`w-3.5 h-3.5 shrink-0 ${
+                    syncStatus.state === 'syncing' ? 'animate-spin' : ''
+                  }`}
+                />
+                <span className="hidden xl:inline whitespace-nowrap">
+                  {syncStatus.state === 'syncing'
+                    ? 'Menarik Data Sheets...'
+                    : 'Paksa Tarik Data Google Sheets'}
+                </span>
+                <span className="hidden md:inline xl:hidden whitespace-nowrap">
+                  {syncStatus.state === 'syncing' ? 'Menarik...' : 'Paksa Tarik Sheets'}
+                </span>
+                <span className="md:hidden whitespace-nowrap">
+                  {syncStatus.state === 'syncing' ? 'Sync...' : 'SYNC'}
+                </span>
+                <span className="hidden sm:inline px-1.5 py-0.5 rounded-md bg-white/80 text-[10px] font-mono font-bold tabular-nums text-[#003B63] border border-black/5">
+                  {analytics.totalRisks}
+                </span>
+              </button>
             )}
           </div>
 
@@ -1761,6 +1880,7 @@ export default function App() {
         gasUrl={gasUrl}
         autoSync={autoSync}
         syncStatus={syncStatus}
+        syncLogs={syncLogs}
         onUnlockSuccess={(pin) => {
           setActivePin(pin);
           setAdminModalOpen(false);
@@ -1772,9 +1892,12 @@ export default function App() {
           showToast('Keluar dari Mode Admin. Aplikasi kembali ke Mode Lihat Saja.');
         }}
         onSaveGasUrl={handleSaveGasUrl}
+        onTestGasUrl={handleTestGasUrl}
+        onClearSyncLogs={handleClearSyncLogs}
         onToggleAutoSync={handleToggleAutoSync}
         onPushToSheets={handlePushToSheets}
         onPullFromSheets={handlePullFromSheets}
+        onForcePullFromSheets={handleForcePullFromSheets}
         onExportJson={handleExportJson}
         onImportJson={handleImportJson}
         onDownloadMasterExcel={handleDownloadMasterExcel}
