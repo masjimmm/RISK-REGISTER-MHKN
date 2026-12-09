@@ -1458,15 +1458,7 @@ export default function App() {
                         : 'bg-[#009E49]'
                   }`}
                 />
-                <span className="whitespace-nowrap">
-                  {syncStatus.state === 'syncing'
-                    ? 'Sinkronisasi...'
-                    : syncStatus.state === 'error'
-                      ? 'Cache Lokal'
-                      : syncStatus.lastSync
-                        ? `Live · Google Sheets (${syncStatus.lastSync})`
-                        : 'Live · Google Sheets'}
-                </span>
+                <span className="whitespace-nowrap">SYNC</span>
                 <button
                   type="button"
                   disabled={syncStatus.state === 'syncing'}
