@@ -62,6 +62,10 @@ export interface QualityIndicatorRow {
   targetText: string;
   periode: string;
   rtl: string;
+  /** UID risiko pada Risk Assessment Priority yang terhubung otomatis ke indikator ini */
+  linkedRiskUid?: string;
+  /** Sumber indikator: terhubung dari Risk Priority atau input manual */
+  source?: 'priority-risk' | 'manual';
 }
 
 export type PcraConstructionType = 'Tipe A' | 'Tipe B' | 'Tipe C' | 'Tipe D';

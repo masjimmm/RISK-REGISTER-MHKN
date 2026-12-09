@@ -411,11 +411,11 @@ export async function exportHospitalRiskRegisterExcel(
       result: catStat.low,
     };
     row.getCell(5).value = {
-      formula: `SUMPRODUCT((${s1CatRange}=B${rowNum})*(ISNUMBER(${s1ScoreRange}))*(${s1ScoreRange}>=5)*(${s1ScoreRange}<=12))`,
+      formula: `SUMPRODUCT((${s1CatRange}=B${rowNum})*(ISNUMBER(${s1ScoreRange}))*(${s1ScoreRange}>=5)*(${s1ScoreRange}<=11))`,
       result: catStat.medium,
     };
     row.getCell(6).value = {
-      formula: `SUMPRODUCT((${s1CatRange}=B${rowNum})*(ISNUMBER(${s1ScoreRange}))*(${s1ScoreRange}>=15))`,
+      formula: `SUMPRODUCT((${s1CatRange}=B${rowNum})*(ISNUMBER(${s1ScoreRange}))*(${s1ScoreRange}>=12))`,
       result: catStat.high,
     };
 
@@ -427,11 +427,11 @@ export async function exportHospitalRiskRegisterExcel(
       result: grpStat.low,
     };
     row.getCell(12).value = {
-      formula: `SUMPRODUCT((${s1GrpRange}=I${rowNum})*(ISNUMBER(${s1ScoreRange}))*(${s1ScoreRange}>=5)*(${s1ScoreRange}<=12))`,
+      formula: `SUMPRODUCT((${s1GrpRange}=I${rowNum})*(ISNUMBER(${s1ScoreRange}))*(${s1ScoreRange}>=5)*(${s1ScoreRange}<=11))`,
       result: grpStat.medium,
     };
     row.getCell(13).value = {
-      formula: `SUMPRODUCT((${s1GrpRange}=I${rowNum})*(ISNUMBER(${s1ScoreRange}))*(${s1ScoreRange}>=15))`,
+      formula: `SUMPRODUCT((${s1GrpRange}=I${rowNum})*(ISNUMBER(${s1ScoreRange}))*(${s1ScoreRange}>=12))`,
       result: grpStat.high,
     };
 

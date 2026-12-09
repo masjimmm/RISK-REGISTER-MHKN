@@ -301,9 +301,9 @@ export const PdfPreviewModal: React.FC<PdfPreviewModalProps> = ({
             <span className="text-slate-300">|</span>
             <span>Priority: {analytics.priorityRisks}</span>
             <span className="text-slate-300">|</span>
-            <span className="text-[#DC2626]">High (15-25): {analytics.highCount}</span>
+            <span className="text-[#DC2626]">High (12-25): {analytics.highCount}</span>
             <span className="text-slate-300">|</span>
-            <span className="text-amber-700">Moderate (5-12): {analytics.mediumCount}</span>
+            <span className="text-amber-700">Moderate (5-11): {analytics.mediumCount}</span>
             <span className="text-slate-300">|</span>
             <span className="text-[#009E49]">Low (1-4): {analytics.lowCount}</span>
           </div>

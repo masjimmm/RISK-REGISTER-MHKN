@@ -236,14 +236,14 @@ function getOrCreateSheet_(ss, name) {
 function getRiskFill_(score) {
   var s = Number(score);
   if (!s || s <= 0) return '#FFFFFF';
-  if (s >= 15) return '#FEE2E2';
+  if (s >= 12) return '#FEE2E2';
   if (s >= 5) return '#FEF3C7';
   return '#DCFCE7';
 }
 
 function getRiskFontColor_(score) {
   var s = Number(score);
-  if (s >= 15) return '#B91C1C';
+  if (s >= 12) return '#B91C1C';
   if (s >= 5) return '#B45309';
   return '#15803D';
 }
@@ -446,15 +446,15 @@ function doPost(e) {
         ci + 1, RISK_CATEGORIES[ci],
         '=COUNTIF(' + catRng + ',B' + cr + ')',
         '=SUMPRODUCT((' + catRng + '=B' + cr + ')*(ISNUMBER(' + scrRng + '))*(' + scrRng + '>=1)*(' + scrRng + '<=4))',
-        '=SUMPRODUCT((' + catRng + '=B' + cr + ')*(ISNUMBER(' + scrRng + '))*(' + scrRng + '>=5)*(' + scrRng + '<=12))',
-        '=SUMPRODUCT((' + catRng + '=B' + cr + ')*(ISNUMBER(' + scrRng + '))*(' + scrRng + '>=15))'
+        '=SUMPRODUCT((' + catRng + '=B' + cr + ')*(ISNUMBER(' + scrRng + '))*(' + scrRng + '>=5)*(' + scrRng + '<=11))',
+        '=SUMPRODUCT((' + catRng + '=B' + cr + ')*(ISNUMBER(' + scrRng + '))*(' + scrRng + '>=12))'
       ]]);
       ws2.getRange(cr, 8, 1, 6).setValues([[
         ci + 1, RISK_GROUPS[ci],
         '=COUNTIF(' + grpRng + ',I' + cr + ')',
         '=SUMPRODUCT((' + grpRng + '=I' + cr + ')*(ISNUMBER(' + scrRng + '))*(' + scrRng + '>=1)*(' + scrRng + '<=4))',
-        '=SUMPRODUCT((' + grpRng + '=I' + cr + ')*(ISNUMBER(' + scrRng + '))*(' + scrRng + '>=5)*(' + scrRng + '<=12))',
-        '=SUMPRODUCT((' + grpRng + '=I' + cr + ')*(ISNUMBER(' + scrRng + '))*(' + scrRng + '>=15))'
+        '=SUMPRODUCT((' + grpRng + '=I' + cr + ')*(ISNUMBER(' + scrRng + '))*(' + scrRng + '>=5)*(' + scrRng + '<=11))',
+        '=SUMPRODUCT((' + grpRng + '=I' + cr + ')*(ISNUMBER(' + scrRng + '))*(' + scrRng + '>=12))'
       ]]);
     }
     ws2.getRange('A15:B15').merge().setValue('Total Risks').setFontWeight('bold').setHorizontalAlignment('right');

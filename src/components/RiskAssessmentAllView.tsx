@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  Award,
   Columns3,
   Edit3,
   Lock,
@@ -40,6 +41,7 @@ interface RiskAssessmentAllViewProps {
   onEditRisk: (risk: HospitalRiskRow) => void;
   onAuditRisk?: (risk: ComputedHospitalRisk) => void;
   onTogglePriority: (uid: string) => void;
+  onLinkOrOpenQualityIndicator?: (risk: ComputedHospitalRisk) => void;
   onDeleteRisk: (uid: string) => void;
   onRequireAdmin: () => void;
   printOnlyMode?: boolean;
@@ -93,6 +95,7 @@ export function RiskAssessmentAllView({
   onEditRisk,
   onAuditRisk,
   onTogglePriority,
+  onLinkOrOpenQualityIndicator,
   onDeleteRisk,
   onRequireAdmin,
   printOnlyMode = false,
@@ -389,7 +392,7 @@ export function RiskAssessmentAllView({
                   DUE DATE
                 </th>
                 {!printOnlyMode && (
-                  <th className="no-print px-2.5 py-3 text-center align-middle font-bold border border-[#002D4C] w-[116px] min-w-[116px] whitespace-nowrap">
+                  <th className="no-print px-2.5 py-3 text-center align-middle font-bold border border-[#002D4C] w-[140px] min-w-[140px] whitespace-nowrap">
                     AKSI
                   </th>
                 )}
@@ -574,8 +577,21 @@ export function RiskAssessmentAllView({
                           >
                             <div>{item.riskGroup}</div>
                             {item.isPriority && (
-                              <div className="mt-1 inline-flex items-center gap-1 text-[10.5px] font-semibold text-[#005A9C]">
-                                ★ Prioritas
+                              <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                                <span className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-[#005A9C]">
+                                  ★ Prioritas
+                                </span>
+                                {onLinkOrOpenQualityIndicator && !printOnlyMode && (
+                                  <button
+                                    type="button"
+                                    onClick={() => onLinkOrOpenQualityIndicator(item)}
+                                    title="Buka di halaman Indikator Mutu Prioritas"
+                                    className="no-print inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-50 hover:bg-emerald-100 text-[#007A3D] border border-emerald-200 text-[9.5px] font-bold transition-colors cursor-pointer"
+                                  >
+                                    <Award className="w-2.5 h-2.5" />
+                                    <span>Indikator Mutu</span>
+                                  </button>
+                                )}
                               </div>
                             )}
                           </td>
@@ -622,7 +638,7 @@ export function RiskAssessmentAllView({
                           </td>
 
                           {!printOnlyMode && (
-                            <td className="no-print px-2 py-2.5 text-center align-middle border border-slate-200/90 w-[116px]">
+                            <td className="no-print px-2 py-2.5 text-center align-middle border border-slate-200/90 w-[140px]">
                               <div className="inline-flex items-center justify-center gap-0.5">
                                 {onAuditRisk && (
                                   <button
@@ -642,8 +658,8 @@ export function RiskAssessmentAllView({
                                   title={
                                     isAdmin
                                       ? item.isPriority
-                                        ? 'Keluarkan dari Risk Priority'
-                                        : 'Tandai sebagai Risk Priority'
+                                        ? 'Keluarkan dari Risk Priority & Indikator Mutu Prioritas'
+                                        : 'Tandai sebagai Risk Priority (otomatis masuk Indikator Mutu Prioritas)'
                                       : 'Mode Lihat Saja · Masukkan PIN Admin untuk mengubah status prioritas'
                                   }
                                   className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
@@ -657,6 +673,32 @@ export function RiskAssessmentAllView({
                                     fill={item.isPriority ? 'currentColor' : 'none'}
                                   />
                                 </button>
+                                {onLinkOrOpenQualityIndicator && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      item.isPriority
+                                        ? onLinkOrOpenQualityIndicator(item)
+                                        : isAdmin
+                                          ? onLinkOrOpenQualityIndicator(item)
+                                          : onRequireAdmin()
+                                    }
+                                    title={
+                                      item.isPriority
+                                        ? 'Terhubung ke Indikator Mutu Prioritas · Klik untuk membuka'
+                                        : isAdmin
+                                          ? 'Tambahkan ke Indikator Mutu Prioritas (otomatis tandai Priority)'
+                                          : 'Mode Lihat Saja · Masukkan PIN Admin untuk menambahkan ke Indikator Mutu'
+                                    }
+                                    className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+                                      item.isPriority
+                                        ? 'text-[#009E49] hover:bg-emerald-50'
+                                        : 'text-slate-300 hover:text-[#005A9C] hover:bg-sky-50'
+                                    }`}
+                                  >
+                                    <Award className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
                                 <button
                                   type="button"
                                   onClick={() => (isAdmin ? onEditRisk(item) : onRequireAdmin())}

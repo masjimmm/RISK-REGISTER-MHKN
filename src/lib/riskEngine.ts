@@ -116,11 +116,11 @@ export const LIKELIHOOD_CRITERIA: ScaleCriterion[] = [
 /**
  * 5x5 Hospital Risk Level classification:
  * - Low: 1–4
- * - Moderate: 5–12
- * - High: 15–25
+ * - Moderate: 5–11
+ * - High: 12–25
  */
 export function getRiskLevel(score: number): RiskLevel {
-  if (score >= 15) return 'High';
+  if (score >= 12) return 'High';
   if (score >= 5) return 'Moderate';
   return 'Low';
 }

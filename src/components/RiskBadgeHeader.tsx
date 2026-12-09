@@ -5,7 +5,7 @@ import { MAYAPADA_LOGO_DATA_URL } from '../assets/mayapadaLogo';
 
 /**
  * Shared 5x5 Hospital Risk Score pill badge styling:
- * Low 1–4 Green, Moderate 5–12 Amber, High 15–25 Red.
+ * Low 1–4 Green, Moderate 5–11 Amber, High 12–25 Red.
  */
 export function RiskScoreCell({
   score,

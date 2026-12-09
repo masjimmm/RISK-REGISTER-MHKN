@@ -132,8 +132,8 @@ const GUIDE_STEPS: GuideStep[] = [
       'Skor risiko awal dihitung dengan mengalikan tingkat keparahan dampak (Severity 1–5) dan kemungkinan kejadian (Likelihood 1–5).',
     bullets: [
       'Low Risk: skor 1–4 — Risiko dapat diterima dengan pengendalian rutin dan pemantauan berkala.',
-      'Moderate Risk: skor 5–12 — Perlu rencana mitigasi terukur, penanggung jawab jelas, dan evaluasi Semester.',
-      'High Risk: skor 15–25 — Prioritas utama tindakan perbaikan segera, eskalasi manajemen, dan kontrol berlapis.',
+      'Moderate Risk: skor 5–11 — Perlu rencana mitigasi terukur, penanggung jawab jelas, dan evaluasi Semester.',
+      'High Risk: skor 12–25 — Prioritas utama tindakan perbaikan segera, eskalasi manajemen, dan kontrol berlapis.',
     ],
   },
   {
@@ -183,14 +183,14 @@ const LEVEL_ACTIONS: Record<
     tint: 'bg-[#DCFCE7]/80 border-[#86EFAC] text-[#14532D]',
   },
   Moderate: {
-    badge: 'Moderate · Skor 5–12',
+    badge: 'Moderate · Skor 5–11',
     headline: 'Risiko Menengah — Perlu Mitigasi Terjadwal & Pemantauan Semester',
     action:
       'Susun rencana mitigasi terukur dengan Risk Owner dan target waktu jelas, lengkapi indikator Measurement, lalu evaluasi ulang pada Semester 1.',
     tint: 'bg-[#FEF3C7]/85 border-[#FCD34D] text-[#78350F]',
   },
   High: {
-    badge: 'High · Skor 15–25',
+    badge: 'High · Skor 12–25',
     headline: 'Risiko Tinggi — Prioritas Tindakan Segera & Eskalasi Manajemen',
     action:
       'Tetapkan sebagai Risk Priority, terapkan kontrol teknis dan administratif segera, laporkan ke manajemen rumah sakit, dan pantau implementasi secara ketat.',
@@ -387,9 +387,9 @@ export function ReferensiView({
           <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
             <span className="px-2.5 py-0.5 rounded-full bg-[#009E49] text-white">Low 1–4</span>
             <span className="px-2.5 py-0.5 rounded-full bg-[#F59E0B] text-slate-950">
-              Moderate 5–12
+              Moderate 5–11
             </span>
-            <span className="px-2.5 py-0.5 rounded-full bg-[#DC2626] text-white">High 15–25</span>
+            <span className="px-2.5 py-0.5 rounded-full bg-[#DC2626] text-white">High 12–25</span>
           </div>
         </div>
 

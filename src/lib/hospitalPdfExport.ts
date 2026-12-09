@@ -229,7 +229,7 @@ function renderConsolidatedSheet(
   doc.setFontSize(8.2);
   doc.setTextColor(0, 59, 99);
   doc.text(
-    `Ringkasan Risiko :  Total ${analytics.totalRisks} Risiko   |   Priority: ${analytics.priorityRisks}   |   High (15-25): ${analytics.highCount}   |   Moderate (5-12): ${analytics.mediumCount}   |   Low (1-4): ${analytics.lowCount}   |   Dievaluasi Sem.1: ${analytics.evaluatedCount}/${analytics.totalRisks}`,
+    `Ringkasan Risiko :  Total ${analytics.totalRisks} Risiko   |   Priority: ${analytics.priorityRisks}   |   High (12-25): ${analytics.highCount}   |   Moderate (5-11): ${analytics.mediumCount}   |   Low (1-4): ${analytics.lowCount}   |   Dievaluasi Sem.1: ${analytics.evaluatedCount}/${analytics.totalRisks}`,
     margin,
     startY + 2.5
   );
@@ -260,7 +260,7 @@ function renderConsolidatedSheet(
   autoTable(doc, {
     startY: startY + 10.5,
     margin: { left: margin, right: margin },
-    head: [['No', 'Risk Category', 'Total', 'Low (1-4)', 'Moderate (5-12)', 'High (15-25)']],
+    head: [['No', 'Risk Category', 'Total', 'Low (1-4)', 'Moderate (5-11)', 'High (12-25)']],
     body: catBody,
     theme: 'grid',
     styles: {
@@ -331,7 +331,7 @@ function renderConsolidatedSheet(
   autoTable(doc, {
     startY: afterCatY + 9,
     margin: { left: margin, right: margin },
-    head: [['No', 'Risk Group (MFK)', 'Total', 'Low (1-4)', 'Moderate (5-12)', 'High (15-25)']],
+    head: [['No', 'Risk Group (MFK)', 'Total', 'Low (1-4)', 'Moderate (5-11)', 'High (12-25)']],
     body: grpBody,
     theme: 'grid',
     styles: {

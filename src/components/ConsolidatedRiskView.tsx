@@ -102,8 +102,8 @@ export function ConsolidatedRiskView({
       {!printOnlyMode && (
         <div className="no-print flex flex-wrap items-center justify-between gap-3">
           <div className="text-xs text-slate-600">
-            Rekapitulasi otomatis berdasarkan skor Inherent Risk: Low 1–4 · Moderate 5–12 · High
-            15–25.
+            Rekapitulasi otomatis berdasarkan skor Inherent Risk: Low 1–4 · Moderate 5–11 · High
+            12–25.
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {(hasCatFilters || hasGrpFilters) && (

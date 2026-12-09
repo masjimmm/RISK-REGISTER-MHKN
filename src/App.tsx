@@ -73,7 +73,7 @@ import { EvalSem1AllView } from './components/EvalSem1AllView';
 import { EvaluasiSemesterView } from './components/EvaluasiSemesterView';
 import {
   IndikatorMutuPrioritasView,
-  createDefaultQualityIndicators,
+  isUntouchedLegacySeedIndicator,
 } from './components/IndikatorMutuPrioritasView';
 import {
   PcraView,
@@ -113,7 +113,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'eval-semester', label: 'Evaluasi Semester', icon: ClipboardCheck },
   { id: 'indikator-mutu', label: 'Indikator Mutu Prioritas', icon: Award },
   { id: 'pcra', label: 'Risk Assessment PCRA', icon: HardHat },
-  { id: 'referensi', label: 'Referensi', icon: BookOpen },
+  { id: 'referensi', label: 'Panduan', icon: BookOpen },
 ];
 
 function sanitizeHseString(raw: unknown, fallback = ''): string {
@@ -288,6 +288,8 @@ export default function App() {
   const [auditRisk, setAuditRisk] = useState<ComputedHospitalRisk | null>(null);
   const [highlightedUid, setHighlightedUid] = useState<string | null>(null);
   const highlightTimerRef = useRef<number | null>(null);
+  const [highlightedIndicatorId, setHighlightedIndicatorId] = useState<string | null>(null);
+  const highlightIndicatorTimerRef = useRef<number | null>(null);
 
   // Dashboard Quick-Jump Filter State
   const [jumpPresetLevel, setJumpPresetLevel] = useState<RiskLevel | 'ALL'>('ALL');
@@ -315,17 +317,19 @@ export default function App() {
     }
   });
 
-  // Indikator Mutu Prioritas (persisted in localStorage)
+  // Indikator Mutu Prioritas (persisted overrides & manual entries; Priority Risks sync live)
   const [qualityIndicators, setQualityIndicators] = useState<QualityIndicatorRow[]>(() => {
     try {
       const raw = localStorage.getItem(QUALITY_INDICATORS_STORAGE_KEY);
-      if (!raw) return createDefaultQualityIndicators(getCurrentYearString());
+      if (!raw) return [];
       const parsed = JSON.parse(raw);
-      return Array.isArray(parsed) && parsed.length > 0
-        ? parsed
-        : createDefaultQualityIndicators(getCurrentYearString());
+      if (!Array.isArray(parsed)) return [];
+      return parsed.filter(
+        (item: QualityIndicatorRow) =>
+          Boolean(item) && !isUntouchedLegacySeedIndicator(item)
+      );
     } catch {
-      return createDefaultQualityIndicators(getCurrentYearString());
+      return [];
     }
   });
 
@@ -616,17 +620,24 @@ export default function App() {
         notifyReadOnlyLock();
         return;
       }
+      let nextPriority = false;
       setState((prev) => {
         const nextState: HospitalWorkbookState = {
           ...prev,
-          risks: prev.risks.map((r) =>
-            r.uid === uid ? { ...r, isPriority: !r.isPriority } : r
-          ),
+          risks: prev.risks.map((r) => {
+            if (r.uid !== uid) return r;
+            nextPriority = !r.isPriority;
+            return { ...r, isPriority: nextPriority };
+          }),
         };
         triggerAutoSync(nextState);
         return nextState;
       });
-      showToast('Status Risk Priority diperbarui.');
+      showToast(
+        nextPriority
+          ? 'Ditandai sebagai Risk Priority & terhubung ke Indikator Mutu Prioritas.'
+          : 'Dikeluarkan dari Risk Priority & Indikator Mutu Prioritas.'
+      );
     },
     [isAdmin, notifyReadOnlyLock, triggerAutoSync, showToast]
   );
@@ -851,8 +862,15 @@ export default function App() {
         return;
       }
       setQualityIndicators((prev) => {
-        const exists = prev.some((x) => x.id === item.id);
-        return exists ? prev.map((x) => (x.id === item.id ? item : x)) : [item, ...prev];
+        const matchIdx = prev.findIndex(
+          (x) =>
+            x.id === item.id ||
+            (Boolean(item.linkedRiskUid) && x.linkedRiskUid === item.linkedRiskUid)
+        );
+        if (matchIdx >= 0) {
+          return prev.map((x, idx) => (idx === matchIdx ? item : x));
+        }
+        return [item, ...prev];
       });
       showToast('Indikator mutu prioritas berhasil disimpan.');
     },
@@ -866,9 +884,84 @@ export default function App() {
         return;
       }
       setQualityIndicators((prev) => prev.filter((x) => x.id !== id));
-      showToast('Indikator mutu prioritas dihapus.');
+      showToast('Indikator mutu manual dihapus.');
     },
     [isAdmin, notifyReadOnlyLock, showToast]
+  );
+
+  const handleLinkRiskAsPriority = useCallback(
+    (uid: string) => {
+      if (!isAdmin) {
+        notifyReadOnlyLock();
+        return;
+      }
+      setState((prev) => {
+        const nextState: HospitalWorkbookState = {
+          ...prev,
+          risks: prev.risks.map((r) => (r.uid === uid ? { ...r, isPriority: true } : r)),
+        };
+        triggerAutoSync(nextState);
+        return nextState;
+      });
+      showToast('Risiko ditandai sebagai Priority dan terhubung ke Indikator Mutu Prioritas.');
+    },
+    [isAdmin, notifyReadOnlyLock, triggerAutoSync, showToast]
+  );
+
+  const handleUnlinkPriorityRisk = useCallback(
+    (uid: string) => {
+      if (!isAdmin) {
+        notifyReadOnlyLock();
+        return;
+      }
+      setState((prev) => {
+        const nextState: HospitalWorkbookState = {
+          ...prev,
+          risks: prev.risks.map((r) => (r.uid === uid ? { ...r, isPriority: false } : r)),
+        };
+        triggerAutoSync(nextState);
+        return nextState;
+      });
+      showToast('Risiko dikeluarkan dari Priority & Indikator Mutu Prioritas.');
+    },
+    [isAdmin, notifyReadOnlyLock, triggerAutoSync, showToast]
+  );
+
+  const handleOpenLinkedRiskFromIndicator = useCallback((uid: string) => {
+    setActiveTab('priority');
+    setHighlightedUid(uid);
+    if (highlightTimerRef.current) window.clearTimeout(highlightTimerRef.current);
+    highlightTimerRef.current = window.setTimeout(() => setHighlightedUid(null), 4500);
+  }, []);
+
+  const handleLinkOrOpenQualityIndicator = useCallback(
+    (risk: ComputedHospitalRisk) => {
+      if (!risk.isPriority) {
+        if (!isAdmin) {
+          notifyReadOnlyLock();
+          return;
+        }
+        setState((prev) => {
+          const nextState: HospitalWorkbookState = {
+            ...prev,
+            risks: prev.risks.map((r) => (r.uid === risk.uid ? { ...r, isPriority: true } : r)),
+          };
+          triggerAutoSync(nextState);
+          return nextState;
+        });
+        showToast('Risiko ditandai sebagai Priority & ditambahkan ke Indikator Mutu Prioritas.');
+      }
+      setActiveTab('indikator-mutu');
+      setHighlightedIndicatorId(risk.uid);
+      if (highlightIndicatorTimerRef.current) {
+        window.clearTimeout(highlightIndicatorTimerRef.current);
+      }
+      highlightIndicatorTimerRef.current = window.setTimeout(
+        () => setHighlightedIndicatorId(null),
+        4500
+      );
+    },
+    [isAdmin, notifyReadOnlyLock, triggerAutoSync, showToast]
   );
 
   const handleSavePcraProject = useCallback(
@@ -1404,6 +1497,7 @@ export default function App() {
               }}
               onAuditRisk={(row) => setAuditRisk(row)}
               onTogglePriority={handleTogglePriority}
+              onLinkOrOpenQualityIndicator={handleLinkOrOpenQualityIndicator}
               onDeleteRisk={handleDeleteRisk}
               onRequireAdmin={notifyReadOnlyLock}
             />
@@ -1453,10 +1547,15 @@ export default function App() {
           {activeTab === 'indikator-mutu' && (
             <IndikatorMutuPrioritasView
               metadata={state.metadata}
+              risks={computedRisks}
               indicators={qualityIndicators}
               isAdmin={isAdmin}
+              highlightedIndicatorId={highlightedIndicatorId}
               onSaveIndicator={handleSaveQualityIndicator}
               onDeleteIndicator={handleDeleteQualityIndicator}
+              onLinkRiskAsPriority={handleLinkRiskAsPriority}
+              onUnlinkPriorityRisk={handleUnlinkPriorityRisk}
+              onOpenLinkedRisk={handleOpenLinkedRiskFromIndicator}
               onRequireAdmin={notifyReadOnlyLock}
             />
           )}
