@@ -236,7 +236,6 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  // Sliding Collapsible Desktop Sidebar (260px expanded <-> 72px collapsed)
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
     try {
       return localStorage.getItem(SIDEBAR_STORAGE_KEY) === 'true';
@@ -257,12 +256,11 @@ export default function App() {
     });
   }, []);
 
-  // PIN-Only Admin Mode (666666 & 888888) — starts locked (Read-Only public mode)
   const [activePin, setActivePin] = useState<string | null>(null);
   const isAdmin = activePin !== null;
   const [adminModalOpen, setAdminModalOpen] = useState(false);
 
-  // Google Apps Script Web App URL + Auto-Sync settings (permanently defaults to DEFAULT_GAS_URL & true)
+  // Google Apps Script Web App URL + Auto-Sync settings (selalu memakai DEFAULT_GAS_URL terbaru)
   const [gasUrl, setGasUrl] = useState<string>(() => {
     try {
       const saved = localStorage.getItem(GAS_URL_STORAGE_KEY);
@@ -286,12 +284,10 @@ export default function App() {
     lastSync?: string;
   }>({ state: 'idle' });
 
-  // Add / Edit Risk Modal
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingRisk, setEditingRisk] = useState<HospitalRiskRow | null>(null);
   const [editorDefaultPriority, setEditorDefaultPriority] = useState(false);
 
-  // Smart Semantic Search & Calibrated Decision Audit Modals
   const [smartSearchOpen, setSmartSearchOpen] = useState(false);
   const [auditRisk, setAuditRisk] = useState<ComputedHospitalRisk | null>(null);
   const [highlightedUid, setHighlightedUid] = useState<string | null>(null);
@@ -299,14 +295,12 @@ export default function App() {
   const [highlightedIndicatorId, setHighlightedIndicatorId] = useState<string | null>(null);
   const highlightIndicatorTimerRef = useRef<number | null>(null);
 
-  // Dashboard Quick-Jump Filter State
   const [jumpPresetLevel, setJumpPresetLevel] = useState<RiskLevel | 'ALL'>('ALL');
   const [jumpPresetGroup, setJumpPresetGroup] = useState<RiskGroup | 'ALL'>('ALL');
   const [jumpPresetEvalScope, setJumpPresetEvalScope] = useState<'all' | 'priority'>('all');
   const [jumpPresetEvalStatus, setJumpPresetEvalStatus] = useState<'ALL' | 'EVALUATED' | 'PENDING'>('ALL');
   const [jumpPresetNonce, setJumpPresetNonce] = useState(0);
 
-  // Referensi Regulations (persisted in localStorage, Admin-editable)
   const [regulations, setRegulations] = useState<ReferenceRegulation[]>(() => {
     try {
       const raw = localStorage.getItem(REGULATIONS_STORAGE_KEY);
@@ -325,7 +319,6 @@ export default function App() {
     }
   });
 
-  // Indikator Mutu Prioritas (persisted overrides & manual entries; Priority Risks sync live)
   const [qualityIndicators, setQualityIndicators] = useState<QualityIndicatorRow[]>(() => {
     try {
       const raw = localStorage.getItem(QUALITY_INDICATORS_STORAGE_KEY);
@@ -341,7 +334,6 @@ export default function App() {
     }
   });
 
-  // Risk Assessment PCRA (persisted in localStorage, losslessly migrated from legacy schema)
   const [pcraProjects, setPcraProjects] = useState<PcraProjectRow[]>(() => {
     try {
       const raw = localStorage.getItem(PCRA_PROJECTS_STORAGE_KEY);
@@ -353,7 +345,6 @@ export default function App() {
     }
   });
 
-  // Yearly Risk Trend Baselines (separate localStorage key; preserves all existing data untouched)
   const [yearlySnapshots, setYearlySnapshots] = useState<Record<string, YearlyRiskSnapshot>>(() => {
     try {
       const raw = localStorage.getItem(YEARLY_TREND_STORAGE_KEY);
@@ -365,7 +356,6 @@ export default function App() {
     }
   });
 
-  // Export Excel & PDF Landscape controls
   const [exportingExcel, setExportingExcel] = useState(false);
   const [pdfMenuOpen, setPdfMenuOpen] = useState(false);
   const [pdfPreviewOpen, setPdfPreviewOpen] = useState(false);
@@ -374,7 +364,6 @@ export default function App() {
   const pdfMenuRef = useRef<HTMLDivElement | null>(null);
   const autoSyncTimerRef = useRef<number | null>(null);
 
-  // Toast feedback
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<number | null>(null);
 
@@ -388,7 +377,6 @@ export default function App() {
     showToast('Mode Lihat Saja · Masukkan PIN Admin untuk mengedit.');
   }, [showToast]);
 
-  // Persist workbook state to localStorage
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
@@ -397,7 +385,6 @@ export default function App() {
     }
   }, [state]);
 
-  // Persist regulations to localStorage
   useEffect(() => {
     try {
       localStorage.setItem(REGULATIONS_STORAGE_KEY, JSON.stringify(regulations));
@@ -406,7 +393,6 @@ export default function App() {
     }
   }, [regulations]);
 
-  // Persist Indikator Mutu Prioritas to localStorage
   useEffect(() => {
     try {
       localStorage.setItem(QUALITY_INDICATORS_STORAGE_KEY, JSON.stringify(qualityIndicators));
@@ -415,7 +401,6 @@ export default function App() {
     }
   }, [qualityIndicators]);
 
-  // Persist PCRA projects to localStorage
   useEffect(() => {
     try {
       localStorage.setItem(PCRA_PROJECTS_STORAGE_KEY, JSON.stringify(pcraProjects));
@@ -424,7 +409,6 @@ export default function App() {
     }
   }, [pcraProjects]);
 
-  // Persist Yearly Trend Baselines to localStorage
   useEffect(() => {
     try {
       localStorage.setItem(YEARLY_TREND_STORAGE_KEY, JSON.stringify(yearlySnapshots));
@@ -433,7 +417,6 @@ export default function App() {
     }
   }, [yearlySnapshots]);
 
-  // Close PDF dropdown on outside click
   useEffect(() => {
     if (!pdfMenuOpen) return;
     const handleOutside = (e: MouseEvent) => {
@@ -445,14 +428,12 @@ export default function App() {
     return () => document.removeEventListener('mousedown', handleOutside);
   }, [pdfMenuOpen]);
 
-  // Reset full-report print container when browser finishes printing
   useEffect(() => {
     const onAfterPrint = () => setPrintAllMode(false);
     window.addEventListener('afterprint', onAfterPrint);
     return () => window.removeEventListener('afterprint', onAfterPrint);
   }, []);
 
-  // Computed data & analytics
   const computedRisks = useMemo(() => computeHospitalRisks(state.risks), [state.risks]);
   const analytics = useMemo(() => computeDashboardAnalytics(computedRisks), [computedRisks]);
   const normalizedNavTab: ActiveTab =
@@ -591,7 +572,6 @@ export default function App() {
     await pullFromGoogleSheets({ silent: false });
   }, [pullFromGoogleSheets]);
 
-  // Auto-Pull otomatis saat halaman pertama kali dibuka (Mode Lihat Saja maupun Mode Admin)
   const initialPullDoneRef = useRef(false);
   useEffect(() => {
     if (initialPullDoneRef.current) return;
@@ -1154,7 +1134,6 @@ export default function App() {
 
   return (
     <div className="min-h-screen flex text-slate-900">
-      {/* Mobile Sidebar Backdrop */}
       {mobileMenuOpen && (
         <div
           className="fixed inset-0 z-40 bg-[#003B63]/35 backdrop-blur-xs lg:hidden no-print"
@@ -1163,20 +1142,17 @@ export default function App() {
         />
       )}
 
-      {/* Left Sidebar — Sliding Collapsible iOS Liquid Glass (260px <-> 72px) */}
       <aside
         className={`no-print fixed lg:sticky top-0 left-0 z-40 h-screen shrink-0 liquid-glass-sidebar flex flex-col justify-between sidebar-slide w-[260px] ${
           sidebarCollapsed ? 'lg:w-[72px]' : 'lg:w-[260px]'
         } ${mobileMenuOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}
       >
         <div className="flex flex-col min-h-0 flex-1">
-          {/* Top Brand Area with Permanent Mayapada Logo + Collapsible Toggle */}
           <div
             className={`border-b border-white/75 sidebar-slide ${
               sidebarCollapsed ? 'lg:px-2 lg:py-3.5 px-4 py-4' : 'px-4 py-4'
             }`}
           >
-            {/* Desktop Collapsed Header Stack */}
             {sidebarCollapsed && (
               <div className="hidden lg:flex flex-col items-center gap-2.5">
                 <div
@@ -1203,7 +1179,6 @@ export default function App() {
               </div>
             )}
 
-            {/* Expanded Header (Always shown on mobile drawer; shown on desktop when expanded) */}
             <div className={sidebarCollapsed ? 'lg:hidden block' : 'block'}>
               <div className="flex items-start justify-between gap-2">
                 <div className="mayapada-logo-stage min-w-0">
@@ -1261,7 +1236,6 @@ export default function App() {
             </div>
           </div>
 
-          {/* 8 Official Navigation Items */}
           <nav
             aria-label="Menu Utama"
             className={`space-y-1.5 flex-1 ${
@@ -1304,7 +1278,6 @@ export default function App() {
                     </span>
                   </button>
 
-                  {/* Floating iOS Glass Tooltip when Desktop Sidebar is Collapsed */}
                   {sidebarCollapsed && (
                     <span
                       role="tooltip"
@@ -1319,7 +1292,6 @@ export default function App() {
           </nav>
         </div>
 
-        {/* Bottom Minimalist iOS Liquid Glass Admin Pill */}
         <div
           className={`border-t border-white/75 flex items-center sidebar-slide ${
             sidebarCollapsed
@@ -1393,9 +1365,7 @@ export default function App() {
         </div>
       </aside>
 
-      {/* Main Content Area — Automatically Expands Smoothly */}
       <div className="flex-1 min-w-0 flex flex-col">
-        {/* Top Bar — Clean Breadcrumb + Exports */}
         <header className="no-print sticky top-0 z-30 liquid-glass-header px-4 md:px-6 py-3 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <button
@@ -1435,7 +1405,6 @@ export default function App() {
               </select>
             </label>
 
-            {/* Subtle Live Google Sheets Sync Badge + Manual Refresh Button */}
             {isValidGasUrl(gasUrl) && (
               <div
                 className={`hidden md:inline-flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 rounded-xl border text-[11px] font-semibold shadow-2xs shrink-0 transition-colors ${
@@ -1486,7 +1455,6 @@ export default function App() {
               <span className="hidden sm:inline">Pencarian Cerdas</span>
             </button>
 
-            {/* Strictly hidden when NOT in Admin Mode */}
             {isAdmin && (
               <button
                 type="button"
@@ -1510,7 +1478,6 @@ export default function App() {
               </span>
             </button>
 
-            {/* Ekspor PDF Dropdown */}
             <div className="relative" ref={pdfMenuRef}>
               <button
                 type="button"
@@ -1550,7 +1517,6 @@ export default function App() {
           </div>
         </header>
 
-        {/* Active Workspace View */}
         <main
           className={`flex-1 p-4 md:p-6 w-full mx-auto ${
             printAllMode ? 'no-print' : ''
@@ -1684,7 +1650,6 @@ export default function App() {
           )}
         </main>
 
-        {/* Full-Report Landscape Print Container */}
         {printAllMode && (
           <div className="hidden print-only p-2 space-y-6">
             <div>
@@ -1731,117 +1696,4 @@ export default function App() {
               />
             </div>
 
-            <div className="print-page-break">
-              <EvalSem1PriorityView
-                metadata={state.metadata}
-                risks={computedRisks}
-                isAdmin={false}
-                onUpdateEval={() => {}}
-                onRequireAdmin={() => {}}
-                printOnlyMode
-              />
-            </div>
-
-            <div className="print-page-break">
-              <EvalSem1AllView
-                metadata={state.metadata}
-                risks={computedRisks}
-                isAdmin={false}
-                onUpdateEval={() => {}}
-                onRequireAdmin={() => {}}
-                printOnlyMode
-              />
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* Add / Edit Risk Modal */}
-      <RiskEditorModal
-        open={editorOpen}
-        initialRisk={editingRisk}
-        existingRisks={state.risks}
-        defaultPriority={editorDefaultPriority}
-        defaultYear={state.metadata.tahun}
-        onClose={() => setEditorOpen(false)}
-        onSave={handleSaveRisk}
-      />
-
-      {/* Smart Semantic & Multimodal Search Modal */}
-      <SmartSearchModal
-        open={smartSearchOpen}
-        risks={computedRisks}
-        onClose={() => setSmartSearchOpen(false)}
-        onSelectRisk={handleJumpToRisk}
-        onAuditRisk={(row) => {
-          setSmartSearchOpen(false);
-          setAuditRisk(row);
-        }}
-      />
-
-      {/* Calibrated Decision Scoring & Classification Modal */}
-      <DecisionAuditModal
-        open={auditRisk !== null}
-        risk={auditRisk}
-        isAdmin={isAdmin}
-        onClose={() => setAuditRisk(null)}
-        onApplyRecommendation={handleApplyDecisionRecommendation}
-        onRequireAdmin={notifyReadOnlyLock}
-      />
-
-      {/* PIN Admin Modal & Google Sheets Database Control Panel */}
-      <PinAdminModal
-        open={adminModalOpen}
-        onClose={() => setAdminModalOpen(false)}
-        isAdmin={isAdmin}
-        activePin={activePin}
-        gasUrl={gasUrl}
-        autoSync={autoSync}
-        syncStatus={syncStatus}
-        onUnlockSuccess={(pin) => {
-          setActivePin(pin);
-          setAdminModalOpen(false);
-          showToast('Mode Admin aktif. Tombol edit dan sinkronisasi Spreadsheet terbuka.');
-        }}
-        onLogout={() => {
-          setActivePin(null);
-          setSyncStatus({ state: 'idle' });
-          showToast('Keluar dari Mode Admin. Aplikasi kembali ke Mode Lihat Saja.');
-        }}
-        onSaveGasUrl={handleSaveGasUrl}
-        onToggleAutoSync={handleToggleAutoSync}
-        onPushToSheets={handlePushToSheets}
-        onPullFromSheets={handlePullFromSheets}
-        onExportJson={handleExportJson}
-        onImportJson={handleImportJson}
-        onDownloadMasterExcel={handleDownloadMasterExcel}
-        onLoadSampleData={handleLoadSampleData}
-        onClearWorkbook={handleClearWorkbook}
-      />
-
-      {/* Interactive PDF Preview, Kop/Signature Editor & Vector PDF Downloader */}
-      <PdfPreviewModal
-        open={pdfPreviewOpen}
-        initialScope={pdfPreviewScope}
-        metadata={state.metadata}
-        risks={computedRisks}
-        analytics={analytics}
-        onClose={() => setPdfPreviewOpen(false)}
-        onToast={showToast}
-        onBrowserPrintCurrent={handlePrintCurrentSheet}
-        onBrowserPrintFull={handlePrintFullReport}
-      />
-
-      {/* Toast */}
-      {toast && (
-        <div
-          role="status"
-          className="no-print fixed bottom-5 right-5 z-50 liquid-glass-strong px-4 py-2.5 flex items-center gap-2 text-xs font-semibold text-[#003B63] animate-ios-in"
-        >
-          <CheckCircle2 className="w-4 h-4 text-[#009E49] shrink-0" />
-          <span>{toast}</span>
-        </div>
-      )}
-    </div>
-  );
-}
+            <div class
