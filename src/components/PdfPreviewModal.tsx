@@ -46,7 +46,7 @@ interface PdfPreviewModalProps {
   onBrowserPrintFull: () => void;
 }
 
-function loadSavedPdfConfig(metadata: DocumentMetadata): PdfExportConfig {
+export function loadSavedPdfConfig(metadata: DocumentMetadata): PdfExportConfig {
   const defaults = createDefaultPdfConfig({
     namaInstansi: metadata.namaInstansi,
     tahun: metadata.tahun,

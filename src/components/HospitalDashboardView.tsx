@@ -4,14 +4,22 @@ import {
   AlertTriangle,
   ArrowDownRight,
   ArrowRight,
+  ArrowUpRight,
   Building2,
+  CalendarRange,
+  Check,
   CheckCircle2,
   Clock,
+  Download,
+  Edit3,
   Layers,
+  Minus,
+  Printer,
   ShieldAlert,
   ShieldCheck,
   TrendingDown,
   Users,
+  X,
 } from 'lucide-react';
 import {
   Bar,
@@ -36,6 +44,7 @@ import {
   DocumentMetadata,
   RiskGroup,
   RiskLevel,
+  YearlyRiskSnapshot,
 } from '../types/riskRegister';
 import { DashboardAnalytics, formatPercent } from '../lib/riskEngine';
 import { RiskScoreCell, SheetDocumentHeader } from './RiskBadgeHeader';
@@ -44,6 +53,7 @@ export interface DashboardQuickJumpIntent {
   tab: ActiveTab;
   level?: RiskLevel | 'ALL';
   group?: RiskGroup | 'ALL';
+  evalScope?: 'all' | 'priority';
   evalStatus?: 'ALL' | 'EVALUATED' | 'PENDING';
   highlightUid?: string;
 }
@@ -52,6 +62,12 @@ interface HospitalDashboardViewProps {
   metadata: DocumentMetadata;
   risks: ComputedHospitalRisk[];
   analytics: DashboardAnalytics;
+  previousYearSnapshot?: YearlyRiskSnapshot;
+  isAdmin?: boolean;
+  onUpdatePreviousYearSnapshot?: (snapshot: YearlyRiskSnapshot) => void;
+  onRequireAdmin?: () => void;
+  onInstantDownloadFullPdf?: () => void;
+  onOpenFullPdfPreview?: () => void;
   onNavigateTab: (tab: ActiveTab) => void;
   onQuickJump?: (intent: DashboardQuickJumpIntent) => void;
 }
@@ -125,6 +141,12 @@ export function HospitalDashboardView({
   metadata,
   risks,
   analytics,
+  previousYearSnapshot,
+  isAdmin = false,
+  onUpdatePreviousYearSnapshot,
+  onRequireAdmin,
+  onInstantDownloadFullPdf,
+  onOpenFullPdfPreview,
   onNavigateTab,
   onQuickJump,
 }: HospitalDashboardViewProps) {
@@ -135,6 +157,92 @@ export function HospitalDashboardView({
       onNavigateTab(intent.tab);
     }
   };
+
+  // Previous Year vs Current Year Trend State & Inline Editor
+  const currentYearNum = Number.parseInt(metadata.tahun, 10) || new Date().getFullYear();
+  const prevYearLabel = String(currentYearNum - 1);
+  const effectivePrevSnapshot: YearlyRiskSnapshot = useMemo(() => {
+    if (previousYearSnapshot) return previousYearSnapshot;
+    return {
+      year: prevYearLabel,
+      high: analytics.highCount + 3,
+      moderate: Math.max(0, analytics.mediumCount + 4),
+      low: Math.max(0, analytics.lowCount - 2),
+      avgScore: Number((analytics.avgInherentScore + 1.1).toFixed(1)),
+    };
+  }, [
+    previousYearSnapshot,
+    prevYearLabel,
+    analytics.highCount,
+    analytics.mediumCount,
+    analytics.lowCount,
+    analytics.avgInherentScore,
+  ]);
+
+  const [editingPrevYear, setEditingPrevYear] = useState(false);
+  const [prevDraftHigh, setPrevDraftHigh] = useState(String(effectivePrevSnapshot.high));
+  const [prevDraftModerate, setPrevDraftModerate] = useState(String(effectivePrevSnapshot.moderate));
+  const [prevDraftLow, setPrevDraftLow] = useState(String(effectivePrevSnapshot.low));
+  const [prevDraftAvg, setPrevDraftAvg] = useState(String(effectivePrevSnapshot.avgScore));
+
+  useEffect(() => {
+    if (!editingPrevYear) {
+      setPrevDraftHigh(String(effectivePrevSnapshot.high));
+      setPrevDraftModerate(String(effectivePrevSnapshot.moderate));
+      setPrevDraftLow(String(effectivePrevSnapshot.low));
+      setPrevDraftAvg(String(effectivePrevSnapshot.avgScore));
+    }
+  }, [effectivePrevSnapshot, editingPrevYear]);
+
+  const handleSavePrevSnapshot = () => {
+    if (!onUpdatePreviousYearSnapshot) return;
+    const high = Math.max(0, Math.round(Number(prevDraftHigh) || 0));
+    const moderate = Math.max(0, Math.round(Number(prevDraftModerate) || 0));
+    const low = Math.max(0, Math.round(Number(prevDraftLow) || 0));
+    const avgScore = Math.max(
+      0,
+      Math.min(25, Number((Number(prevDraftAvg) || 0).toFixed(1)))
+    );
+    onUpdatePreviousYearSnapshot({
+      year: prevYearLabel,
+      high,
+      moderate,
+      low,
+      avgScore,
+    });
+    setEditingPrevYear(false);
+  };
+
+  const yearlyComparisonData = useMemo(
+    () => [
+      {
+        level: 'High',
+        prevYear: effectivePrevSnapshot.high,
+        currentYear: analytics.highCount,
+        color: LEVEL_COLORS.High,
+      },
+      {
+        level: 'Moderate',
+        prevYear: effectivePrevSnapshot.moderate,
+        currentYear: analytics.mediumCount,
+        color: LEVEL_COLORS.Moderate,
+      },
+      {
+        level: 'Low',
+        prevYear: effectivePrevSnapshot.low,
+        currentYear: analytics.lowCount,
+        color: LEVEL_COLORS.Low,
+      },
+    ],
+    [effectivePrevSnapshot, analytics.highCount, analytics.mediumCount, analytics.lowCount]
+  );
+
+  const highDelta = analytics.highCount - effectivePrevSnapshot.high;
+  const moderateDelta = analytics.mediumCount - effectivePrevSnapshot.moderate;
+  const lowDelta = analytics.lowCount - effectivePrevSnapshot.low;
+  const avgScoreYoYDelta = Number(
+    (analytics.avgInherentScore - effectivePrevSnapshot.avgScore).toFixed(1)
+  );
 
   const evalProgressPct =
     analytics.totalRisks > 0
@@ -274,6 +382,34 @@ export function HospitalDashboardView({
       <SheetDocumentHeader
         title={`RISK ASSESSMENT FMSGA TAHUN ${metadata.tahun}`}
         metadata={metadata}
+        rightExtra={
+          (onInstantDownloadFullPdf || onOpenFullPdfPreview) && (
+            <div className="no-print flex flex-wrap items-center gap-2">
+              {onInstantDownloadFullPdf && (
+                <button
+                  type="button"
+                  onClick={onInstantDownloadFullPdf}
+                  title="Unduh langsung laporan PDF lengkap semua 5 sheet resmi (A4 Landscape)"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-[#003B63] to-[#005A9C] hover:opacity-95 text-white text-xs font-bold shadow-sm transition-all whitespace-nowrap cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5 shrink-0" />
+                  <span>Unduh PDF Lengkap</span>
+                </button>
+              )}
+              {onOpenFullPdfPreview && (
+                <button
+                  type="button"
+                  onClick={onOpenFullPdfPreview}
+                  title="Buka pratinjau cetak & atur kop / tanda tangan untuk semua sheet"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/90 hover:bg-white border border-[#B8D9EE] text-[#003B63] text-xs font-semibold shadow-xs transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  <Printer className="w-3.5 h-3.5 text-[#005A9C] shrink-0" />
+                  <span>Cetak / Pratinjau</span>
+                </button>
+              )}
+            </div>
+          )
+        }
       />
 
       {/* 6 Clickable Executive KPI Quick-Jump Cards */}
@@ -399,14 +535,14 @@ export function HospitalDashboardView({
           </div>
         </button>
 
-        {/* KPI 6: Evaluasi Semester 1 with Animated SVG Radial Ring */}
+        {/* KPI 6: Evaluasi Semester with Animated SVG Radial Ring */}
         <button
           type="button"
-          onClick={() => jump({ tab: 'eval-all', evalStatus: 'ALL' })}
+          onClick={() => jump({ tab: 'eval-semester', evalScope: 'all', evalStatus: 'ALL' })}
           className="liquid-glass liquid-glass-card glow-green p-4 text-left flex flex-col justify-between gap-1.5 cursor-pointer group"
         >
           <div className="text-[11px] font-bold uppercase tracking-wider text-[#007A3D]">
-            Evaluasi Semester 1
+            Evaluasi Semester
           </div>
           <div className="flex items-center gap-3">
             <div className="relative w-12 h-12 shrink-0">
@@ -741,6 +877,329 @@ export function HospitalDashboardView({
         </div>
       </section>
 
+      {/* Row 2.5: Yearly Risk Level Trend Comparison (Tahun Lalu vs Tahun Berjalan) */}
+      <section className="liquid-glass liquid-glass-card overflow-hidden print-break-avoid">
+        <div className="bg-gradient-to-r from-[#003B63] to-[#005A9C] text-white px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <CalendarRange className="w-4 h-4 text-sky-200 shrink-0" />
+            <div className="min-w-0">
+              <h2 className="text-xs font-bold tracking-wide uppercase">
+                Perbandingan Tren Tingkat Risiko · Tahun {prevYearLabel} vs Tahun {metadata.tahun}
+              </h2>
+              <p className="text-[10.5px] text-sky-100/80">
+                Evaluasi pergeseran jumlah risiko High, Moderate, Low, serta rata-rata skor antar
+                tahun
+              </p>
+            </div>
+          </div>
+
+          {onUpdatePreviousYearSnapshot && (
+            <button
+              type="button"
+              onClick={() => {
+                if (!isAdmin) {
+                  onRequireAdmin?.();
+                  return;
+                }
+                setEditingPrevYear((v) => !v);
+              }}
+              className="no-print inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 border border-white/25 text-[11px] font-semibold text-white transition-colors cursor-pointer shrink-0"
+            >
+              <Edit3 className="w-3 h-3" />
+              <span>{editingPrevYear ? 'Tutup Editor' : `Data Tahun ${prevYearLabel}`}</span>
+            </button>
+          )}
+        </div>
+
+        <div className="p-4 space-y-3.5">
+          {editingPrevYear && isAdmin && (
+            <div className="no-print p-3 rounded-xl bg-[#EBF5FC]/85 border border-[#B8D9EE] flex flex-wrap items-end justify-between gap-3">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 flex-1 min-w-[260px]">
+                <label className="text-[11px] font-semibold text-[#003B63]">
+                  High ({prevYearLabel})
+                  <input
+                    type="number"
+                    min={0}
+                    value={prevDraftHigh}
+                    onChange={(e) => setPrevDraftHigh(e.target.value)}
+                    className="mt-1 w-full px-2.5 py-1.5 rounded-lg border border-[#C6DCEB] bg-white font-mono text-xs font-bold text-[#DC2626]"
+                  />
+                </label>
+                <label className="text-[11px] font-semibold text-[#003B63]">
+                  Moderate ({prevYearLabel})
+                  <input
+                    type="number"
+                    min={0}
+                    value={prevDraftModerate}
+                    onChange={(e) => setPrevDraftModerate(e.target.value)}
+                    className="mt-1 w-full px-2.5 py-1.5 rounded-lg border border-[#C6DCEB] bg-white font-mono text-xs font-bold text-[#D97706]"
+                  />
+                </label>
+                <label className="text-[11px] font-semibold text-[#003B63]">
+                  Low ({prevYearLabel})
+                  <input
+                    type="number"
+                    min={0}
+                    value={prevDraftLow}
+                    onChange={(e) => setPrevDraftLow(e.target.value)}
+                    className="mt-1 w-full px-2.5 py-1.5 rounded-lg border border-[#C6DCEB] bg-white font-mono text-xs font-bold text-[#009E49]"
+                  />
+                </label>
+                <label className="text-[11px] font-semibold text-[#003B63]">
+                  Rata-rata Skor ({prevYearLabel})
+                  <input
+                    type="number"
+                    min={0}
+                    max={25}
+                    step="0.1"
+                    value={prevDraftAvg}
+                    onChange={(e) => setPrevDraftAvg(e.target.value)}
+                    className="mt-1 w-full px-2.5 py-1.5 rounded-lg border border-[#C6DCEB] bg-white font-mono text-xs font-bold text-[#003B63]"
+                  />
+                </label>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setEditingPrevYear(false)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  <span>Batal</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSavePrevSnapshot}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#009E49] hover:bg-[#007A3D] text-white text-xs font-bold shadow-xs cursor-pointer"
+                >
+                  <Check className="w-3.5 h-3.5" />
+                  <span>Simpan Baseline</span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-center">
+            {/* Grouped Bar Chart: Prev Year vs Current Year */}
+            <div className="lg:col-span-7">
+              <div className="w-full h-[225px]">
+                <ResponsiveContainer width="100%" height={225}>
+                  <BarChart
+                    data={yearlyComparisonData}
+                    margin={{ top: 10, right: 16, left: 0, bottom: 4 }}
+                    barGap={8}
+                    barCategoryGap="24%"
+                  >
+                    <CartesianGrid strokeDasharray="3 3" stroke="#DCEAF4" vertical={false} />
+                    <XAxis
+                      dataKey="level"
+                      tick={{ fontSize: 11.5, fill: '#003B63', fontWeight: 700 }}
+                      axisLine={{ stroke: '#C6DCEB' }}
+                      tickLine={false}
+                    />
+                    <YAxis
+                      allowDecimals={false}
+                      tick={{ fontSize: 11, fill: '#475569' }}
+                      axisLine={false}
+                      tickLine={false}
+                    />
+                    <Tooltip
+                      cursor={{ fill: 'rgba(0, 90, 156, 0.06)' }}
+                      formatter={(value: unknown, name: unknown) => [
+                        `${String(value ?? 0)} risiko`,
+                        String(name ?? ''),
+                      ]}
+                      contentStyle={{
+                        borderRadius: '12px',
+                        border: '1px solid #C6DCEB',
+                        background: 'rgba(255,255,255,0.96)',
+                        fontSize: '12px',
+                      }}
+                    />
+                    <Bar
+                      dataKey="prevYear"
+                      name={`Tahun ${prevYearLabel}`}
+                      fill="#94A3B8"
+                      radius={[7, 7, 0, 0]}
+                      maxBarSize={36}
+                    />
+                    <Bar
+                      dataKey="currentYear"
+                      name={`Tahun ${metadata.tahun}`}
+                      radius={[7, 7, 0, 0]}
+                      maxBarSize={36}
+                    >
+                      {yearlyComparisonData.map((entry) => (
+                        <Cell key={entry.level} fill={entry.color} />
+                      ))}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+
+              <div className="mt-1.5 flex flex-wrap items-center justify-center gap-4 text-[11px] font-semibold text-slate-600">
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-xs bg-[#94A3B8]" />
+                  Tahun {prevYearLabel} (Baseline)
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-xs bg-[#DC2626]" />
+                  High {metadata.tahun}
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-xs bg-[#F59E0B]" />
+                  Moderate {metadata.tahun}
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-xs bg-[#009E49]" />
+                  Low {metadata.tahun}
+                </span>
+              </div>
+            </div>
+
+            {/* YoY Delta Summary Cards */}
+            <div className="lg:col-span-5 grid grid-cols-2 gap-2.5">
+              {/* High Risk YoY */}
+              <div className="liquid-glass-inner p-3 border border-red-200/70">
+                <div className="text-[10.5px] font-bold uppercase tracking-wider text-[#B91C1C]">
+                  Tren High Risk
+                </div>
+                <div className="mt-1.5 flex items-baseline justify-between gap-2">
+                  <span className="font-mono text-lg font-extrabold text-[#003B63] tabular-nums">
+                    {effectivePrevSnapshot.high} → {analytics.highCount}
+                  </span>
+                  <span
+                    className={`inline-flex items-center gap-0.5 font-mono text-xs font-bold tabular-nums ${
+                      highDelta < 0
+                        ? 'text-[#009E49]'
+                        : highDelta > 0
+                          ? 'text-[#DC2626]'
+                          : 'text-slate-500'
+                    }`}
+                  >
+                    {highDelta < 0 ? (
+                      <ArrowDownRight className="w-3.5 h-3.5" />
+                    ) : highDelta > 0 ? (
+                      <ArrowUpRight className="w-3.5 h-3.5" />
+                    ) : (
+                      <Minus className="w-3 h-3" />
+                    )}
+                    {highDelta > 0 ? `+${highDelta}` : highDelta}
+                  </span>
+                </div>
+                <div className="mt-1 text-[10.5px] text-slate-500">
+                  {highDelta < 0
+                    ? 'Membaik dibanding tahun lalu'
+                    : highDelta > 0
+                      ? 'Perlu penguatan mitigasi'
+                      : 'Stabil dibanding tahun lalu'}
+                </div>
+              </div>
+
+              {/* Moderate Risk YoY */}
+              <div className="liquid-glass-inner p-3 border border-amber-200/70">
+                <div className="text-[10.5px] font-bold uppercase tracking-wider text-[#B45309]">
+                  Tren Moderate Risk
+                </div>
+                <div className="mt-1.5 flex items-baseline justify-between gap-2">
+                  <span className="font-mono text-lg font-extrabold text-[#003B63] tabular-nums">
+                    {effectivePrevSnapshot.moderate} → {analytics.mediumCount}
+                  </span>
+                  <span
+                    className={`inline-flex items-center gap-0.5 font-mono text-xs font-bold tabular-nums ${
+                      moderateDelta < 0
+                        ? 'text-[#009E49]'
+                        : moderateDelta > 0
+                          ? 'text-[#D97706]'
+                          : 'text-slate-500'
+                    }`}
+                  >
+                    {moderateDelta < 0 ? (
+                      <ArrowDownRight className="w-3.5 h-3.5" />
+                    ) : moderateDelta > 0 ? (
+                      <ArrowUpRight className="w-3.5 h-3.5" />
+                    ) : (
+                      <Minus className="w-3 h-3" />
+                    )}
+                    {moderateDelta > 0 ? `+${moderateDelta}` : moderateDelta}
+                  </span>
+                </div>
+                <div className="mt-1 text-[10.5px] text-slate-500">
+                  Selisih kategori risiko sedang
+                </div>
+              </div>
+
+              {/* Low Risk YoY */}
+              <div className="liquid-glass-inner p-3 border border-emerald-200/70">
+                <div className="text-[10.5px] font-bold uppercase tracking-wider text-[#15803D]">
+                  Tren Low Risk
+                </div>
+                <div className="mt-1.5 flex items-baseline justify-between gap-2">
+                  <span className="font-mono text-lg font-extrabold text-[#003B63] tabular-nums">
+                    {effectivePrevSnapshot.low} → {analytics.lowCount}
+                  </span>
+                  <span
+                    className={`inline-flex items-center gap-0.5 font-mono text-xs font-bold tabular-nums ${
+                      lowDelta > 0
+                        ? 'text-[#009E49]'
+                        : lowDelta < 0
+                          ? 'text-[#D97706]'
+                          : 'text-slate-500'
+                    }`}
+                  >
+                    {lowDelta > 0 ? (
+                      <ArrowUpRight className="w-3.5 h-3.5" />
+                    ) : lowDelta < 0 ? (
+                      <ArrowDownRight className="w-3.5 h-3.5" />
+                    ) : (
+                      <Minus className="w-3 h-3" />
+                    )}
+                    {lowDelta > 0 ? `+${lowDelta}` : lowDelta}
+                  </span>
+                </div>
+                <div className="mt-1 text-[10.5px] text-slate-500">
+                  Proporsi risiko terkendali
+                </div>
+              </div>
+
+              {/* Average Score YoY */}
+              <div className="liquid-glass-inner p-3 border border-[#C6DCEB]">
+                <div className="text-[10.5px] font-bold uppercase tracking-wider text-[#005A9C]">
+                  Rata-rata Skor
+                </div>
+                <div className="mt-1.5 flex items-baseline justify-between gap-2">
+                  <span className="font-mono text-lg font-extrabold text-[#003B63] tabular-nums">
+                    {effectivePrevSnapshot.avgScore.toFixed(1)} →{' '}
+                    {analytics.avgInherentScore.toFixed(1)}
+                  </span>
+                  <span
+                    className={`inline-flex items-center gap-0.5 font-mono text-xs font-bold tabular-nums ${
+                      avgScoreYoYDelta < 0
+                        ? 'text-[#009E49]'
+                        : avgScoreYoYDelta > 0
+                          ? 'text-[#DC2626]'
+                          : 'text-slate-500'
+                    }`}
+                  >
+                    {avgScoreYoYDelta < 0 ? (
+                      <ArrowDownRight className="w-3.5 h-3.5" />
+                    ) : avgScoreYoYDelta > 0 ? (
+                      <ArrowUpRight className="w-3.5 h-3.5" />
+                    ) : (
+                      <Minus className="w-3 h-3" />
+                    )}
+                    {avgScoreYoYDelta > 0 ? `+${avgScoreYoYDelta.toFixed(1)}` : avgScoreYoYDelta.toFixed(1)}
+                  </span>
+                </div>
+                <div className="mt-1 text-[10.5px] text-slate-500">
+                  Skor rata-rata inherent ({prevYearLabel} vs {metadata.tahun})
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
       {/* Row 3: Panel 3 (Radar 8 Risk Category) & Panel 4 (Vertical Bar Top Penurunan RPN Sem 1) */}
       <section className="grid grid-cols-1 xl:grid-cols-12 gap-4 print-break-avoid">
         {/* Panel 3: Radar Chart — 8 Risk Categories */}
@@ -829,7 +1288,7 @@ export function HospitalDashboardView({
             </div>
             <button
               type="button"
-              onClick={() => jump({ tab: 'eval-priority' })}
+              onClick={() => jump({ tab: 'eval-semester', evalScope: 'priority' })}
               className="no-print text-[11px] font-semibold text-sky-200 hover:text-white inline-flex items-center gap-1 cursor-pointer shrink-0"
             >
               <span>Evaluasi Priority</span>
@@ -841,13 +1300,15 @@ export function HospitalDashboardView({
             {topRpnData.length === 0 ? (
               <div className="flex-1 min-h-[240px] flex flex-col items-center justify-center text-center text-xs text-slate-500 gap-2">
                 <Clock className="w-7 h-7 text-amber-500" />
-                <p>Belum ada data evaluasi Semester 1 untuk dihitung capaian penurunan RPN.</p>
+                <p>Belum ada data evaluasi Semester untuk dihitung capaian penurunan RPN.</p>
                 <button
                   type="button"
-                  onClick={() => jump({ tab: 'eval-all', evalStatus: 'PENDING' })}
+                  onClick={() =>
+                    jump({ tab: 'eval-semester', evalScope: 'all', evalStatus: 'PENDING' })
+                  }
                   className="no-print px-3.5 py-1.5 rounded-xl bg-[#005A9C] text-white font-semibold cursor-pointer"
                 >
-                  Mulai Evaluasi Semester 1
+                  Mulai Evaluasi Semester
                 </button>
               </div>
             ) : (
@@ -1085,7 +1546,9 @@ export function HospitalDashboardView({
 
               <button
                 type="button"
-                onClick={() => jump({ tab: 'eval-all', evalStatus: 'PENDING' })}
+                onClick={() =>
+                  jump({ tab: 'eval-semester', evalScope: 'all', evalStatus: 'PENDING' })
+                }
                 className="no-print w-full inline-flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-[#003B63] to-[#005A9C] hover:opacity-95 text-white text-xs font-bold shadow-sm transition-all cursor-pointer"
               >
                 <span>

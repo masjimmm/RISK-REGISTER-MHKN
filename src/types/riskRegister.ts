@@ -27,11 +27,20 @@ export type ActiveTab =
   | 'consolidated'
   | 'all-risk'
   | 'priority'
+  | 'eval-semester'
   | 'eval-all'
   | 'eval-priority'
   | 'indikator-mutu'
   | 'pcra'
   | 'referensi';
+
+export interface YearlyRiskSnapshot {
+  year: string;
+  high: number;
+  moderate: number;
+  low: number;
+  avgScore: number;
+}
 
 export type QualityDimension =
   | 'Keselamatan'
@@ -59,6 +68,35 @@ export type PcraConstructionType = 'Tipe A' | 'Tipe B' | 'Tipe C' | 'Tipe D';
 export type PcraPatientRiskGroup = 'Rendah' | 'Sedang' | 'Tinggi' | 'Sangat Tinggi';
 export type PcraPrecautionClass = 'Kelas I' | 'Kelas II' | 'Kelas III' | 'Kelas IV';
 export type PcraStatus = 'Perencanaan' | 'Berjalan' | 'Selesai';
+export type PcraItemStatus = 'Open' | 'On Progress' | 'Closed (Selesai)';
+
+export interface PcraAssessmentItem {
+  id: string;
+  /** Form Pemeriksaan, misal: Kualitas Udara (Eksternal, HVAC), Pencegahan dan Pengendalian Infeksi (ICRA), Utilitas */
+  formPemeriksaan: string;
+  /** Identifikasi Bahaya (daftar bernomor) */
+  identifikasiBahaya: string;
+  /** Konsekuensi / Dampak (daftar bernomor) */
+  konsekuensiDampak: string;
+  /** Penilaian Resiko Awal — D (Dampak / Severity 1..5) */
+  dampakAwal: RatingScale;
+  /** Penilaian Resiko Awal — P (Probabilitas / Likelihood 1..5) */
+  probabilitasAwal: RatingScale;
+  /** Jenis Pengendali (Rekayasa Teknik, Administrasi, APD, dll.) */
+  jenisPengendali: string;
+  /** Langkah Perbaikan (daftar bernomor) */
+  langkahPerbaikan: string;
+  /** Setelah Perbaikan — D (Dampak Residual 1..5) */
+  dampakSetelah: RatingScale;
+  /** Setelah Perbaikan — P (Probabilitas Residual 1..5) */
+  probabilitasSetelah: RatingScale;
+  /** PIC penanggung jawab */
+  pic: string;
+  /** Tanggal Penyelesaian */
+  tanggalPenyelesaian: string;
+  /** Status item PCRA */
+  status: PcraItemStatus;
+}
 
 export interface PcraProjectRow {
   id: string;
@@ -71,13 +109,16 @@ export interface PcraProjectRow {
   tipeKonstruksi: PcraConstructionType;
   kelompokPasien: PcraPatientRiskGroup;
   status: PcraStatus;
-  pengendalianUdara: string;
-  pengendalianInfeksi: string;
-  pengendalianUtilitas: string;
-  pengendalianKebisingan: string;
-  pengendalianKebakaran: string;
-  pengendalianB3Puing: string;
-  alurAksesKeamanan: string;
+  /** Baris-baris Identifikasi Risiko PCRA (format tabel resmi sesuai Excel PCRA Form) */
+  items?: PcraAssessmentItem[];
+  /** Field legacy untuk migrasi otomatis tanpa menghapus data lama */
+  pengendalianUdara?: string;
+  pengendalianInfeksi?: string;
+  pengendalianUtilitas?: string;
+  pengendalianKebisingan?: string;
+  pengendalianKebakaran?: string;
+  pengendalianB3Puing?: string;
+  alurAksesKeamanan?: string;
 }
 
 export interface ReferenceRegulation {

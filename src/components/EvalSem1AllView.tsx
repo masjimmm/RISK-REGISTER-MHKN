@@ -32,6 +32,9 @@ interface EvalSem1AllViewProps {
   metadata: DocumentMetadata;
   risks: ComputedHospitalRisk[];
   isAdmin: boolean;
+  semester?: 1 | 2;
+  hideHeader?: boolean;
+  accumulatedRpnMap?: Map<string, number>;
   presetStatus?: 'ALL' | 'EVALUATED' | 'PENDING';
   presetNonce?: number;
   onUpdateEval: (
@@ -109,6 +112,9 @@ export function EvalSem1AllView({
   metadata,
   risks,
   isAdmin,
+  semester = 1,
+  hideHeader = false,
+  accumulatedRpnMap,
   presetStatus,
   presetNonce,
   onUpdateEval,
@@ -245,10 +251,12 @@ export function EvalSem1AllView({
 
   return (
     <div className="space-y-4 animate-ios-in">
-      <SheetDocumentHeader
-        title={`EVALUASI SEMESTER 1 RISK ALL TAHUN ${metadata.tahun}`}
-        metadata={metadata}
-      />
+      {!hideHeader && (
+        <SheetDocumentHeader
+          title={`EVALUASI SEMESTER ${semester} RISK ALL TAHUN ${metadata.tahun}`}
+          metadata={metadata}
+        />
+      )}
 
       {!printOnlyMode && (
         <div className="no-print liquid-glass p-3.5 space-y-3">
@@ -385,7 +393,7 @@ export function EvalSem1AllView({
             <span className="inline-flex items-center gap-1.5 text-[11px] text-slate-600">
               <span className="w-3 h-3 rounded bg-amber-100 border border-amber-300 inline-block" />
               <span className="hidden sm:inline">
-                Baris kuning menandakan belum dievaluasi Semester 1
+                Baris kuning menandakan belum dievaluasi Semester {semester}
               </span>
               <span className="sm:hidden">Belum dievaluasi</span>
             </span>
@@ -433,19 +441,19 @@ export function EvalSem1AllView({
                   rowSpan={2}
                   className="px-3 py-2.5 text-center align-middle font-bold border border-[#002D4C] bg-[#005A9C] w-[135px] min-w-[135px] max-w-[135px]"
                 >
-                  IMPLEMENTATION OF MITIGATION SEMESTER 1
+                  IMPLEMENTATION OF MITIGATION SEMESTER {semester}
                 </th>
                 <th
                   colSpan={3}
                   className="px-3 py-2 text-center align-middle font-bold border border-[#002D4C] bg-[#007A3D]"
                 >
-                  FIRST SEMESTER I RESIDUAL RISK
+                  {semester === 1 ? 'FIRST SEMESTER I' : 'SECOND SEMESTER II'} RESIDUAL RISK
                 </th>
                 <th
                   rowSpan={2}
                   className="px-3 py-2.5 text-center align-middle font-bold border border-[#002D4C] bg-[#005A9C] w-[135px] min-w-[135px] max-w-[135px]"
                 >
-                  ACHIEVEMENTS OF RPN SEMESTER 1
+                  ACHIEVEMENTS OF RPN SEMESTER {semester}
                 </th>
               </tr>
               <tr className="bg-[#009E49] text-white text-[10.5px] tracking-wide">
@@ -724,8 +732,13 @@ export function EvalSem1AllView({
                                 {(item.evaluatedPeriodCount > 1 || item.evidenceCount > 0) && (
                                   <div className="mt-0.5 flex flex-wrap items-center justify-center gap-1">
                                     {item.evaluatedPeriodCount > 1 && (
-                                      <span className="px-1.5 py-0.5 rounded bg-[#EBF5FC] text-[#005A9C] border border-[#C6DCEB] text-[9.5px] font-bold whitespace-nowrap">
-                                        {item.evaluatedPeriodCount} Periode
+                                      <span
+                                        title="Akumulasi Achievement RPN lintas periode evaluasi"
+                                        className="px-1.5 py-0.5 rounded bg-[#EBF5FC] text-[#005A9C] border border-[#C6DCEB] text-[9.5px] font-bold whitespace-nowrap tabular-nums"
+                                      >
+                                        {accumulatedRpnMap?.has(item.uid)
+                                          ? `Akum. ${formatPercent(accumulatedRpnMap.get(item.uid) ?? null, 0)}`
+                                          : `${item.evaluatedPeriodCount} Periode`}
                                       </span>
                                     )}
                                     {item.evidenceCount > 0 && (

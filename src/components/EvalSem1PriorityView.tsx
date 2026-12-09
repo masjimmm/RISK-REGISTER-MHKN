@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowDownRight,
   ArrowUpRight,
@@ -32,6 +32,11 @@ interface EvalSem1PriorityViewProps {
   metadata: DocumentMetadata;
   risks: ComputedHospitalRisk[];
   isAdmin: boolean;
+  semester?: 1 | 2;
+  hideHeader?: boolean;
+  accumulatedRpnMap?: Map<string, number>;
+  presetStatus?: 'ALL' | 'EVALUATED' | 'PENDING';
+  presetNonce?: number;
   onUpdateEval: (
     uid: string,
     patch: { evalSeveritySem1?: EvalRatingScale; evalLikelihoodSem1?: EvalRatingScale }
@@ -85,6 +90,11 @@ export function EvalSem1PriorityView({
   metadata,
   risks,
   isAdmin,
+  semester = 1,
+  hideHeader = false,
+  accumulatedRpnMap,
+  presetStatus,
+  presetNonce,
   onUpdateEval,
   onEditRisk,
   onRequireAdmin,
@@ -99,6 +109,18 @@ export function EvalSem1PriorityView({
     EMPTY_EVAL_PRIORITY_FILTERS
   );
   const [showAllColsMobile, setShowAllColsMobile] = useState(false);
+
+  useEffect(() => {
+    if (!presetNonce) return;
+    if (presetStatus) {
+      setFilterStatus(presetStatus);
+      setFilterCategory('ALL');
+      setFilterGroup('ALL');
+      setFilterLevel('ALL');
+      setSearchText('');
+      setColFilters(EMPTY_EVAL_PRIORITY_FILTERS);
+    }
+  }, [presetStatus, presetNonce]);
 
   const setColFilter = (key: keyof EvalPriorityColFilters, value: string) => {
     setColFilters((prev) => ({ ...prev, [key]: value }));
@@ -220,10 +242,12 @@ export function EvalSem1PriorityView({
 
   return (
     <div className="space-y-4 animate-ios-in">
-      <SheetDocumentHeader
-        title={`EVALUASI SEMESTER 1 RISK PRIORITY TAHUN ${metadata.tahun}`}
-        metadata={metadata}
-      />
+      {!hideHeader && (
+        <SheetDocumentHeader
+          title={`EVALUASI SEMESTER ${semester} RISK PRIORITY TAHUN ${metadata.tahun}`}
+          metadata={metadata}
+        />
+      )}
 
       {!printOnlyMode && (
         <div className="no-print liquid-glass p-3.5 space-y-3 text-xs">
@@ -457,13 +481,13 @@ export function EvalSem1PriorityView({
                   colSpan={3}
                   className="px-3 py-2 text-center align-middle font-bold border border-[#002D4C] bg-[#007A3D]"
                 >
-                  MONITORING &amp; EVALUASI
+                  MONITORING &amp; EVALUASI SEM. {semester}
                 </th>
                 <th
                   rowSpan={2}
                   className="px-3 py-2.5 text-center align-middle font-bold border border-[#002D4C] bg-[#005A9C] w-[135px] min-w-[135px] max-w-[135px]"
                 >
-                  ACHIEVEMENTS OF RPN SEMESTER 1
+                  ACHIEVEMENTS OF RPN SEMESTER {semester}
                 </th>
               </tr>
               <tr className="bg-[#009E49] text-white text-[10.5px] tracking-wide">
@@ -781,8 +805,13 @@ export function EvalSem1PriorityView({
                                 {(item.evaluatedPeriodCount > 1 || item.evidenceCount > 0) && (
                                   <div className="mt-0.5 flex flex-wrap items-center justify-center gap-1">
                                     {item.evaluatedPeriodCount > 1 && (
-                                      <span className="px-1.5 py-0.5 rounded bg-[#EBF5FC] text-[#005A9C] border border-[#C6DCEB] text-[9.5px] font-bold whitespace-nowrap">
-                                        {item.evaluatedPeriodCount} Periode
+                                      <span
+                                        title="Akumulasi Achievement RPN lintas periode evaluasi"
+                                        className="px-1.5 py-0.5 rounded bg-[#EBF5FC] text-[#005A9C] border border-[#C6DCEB] text-[9.5px] font-bold whitespace-nowrap tabular-nums"
+                                      >
+                                        {accumulatedRpnMap?.has(item.uid)
+                                          ? `Akum. ${formatPercent(accumulatedRpnMap.get(item.uid) ?? null, 0)}`
+                                          : `${item.evaluatedPeriodCount} Periode`}
                                       </span>
                                     )}
                                     {item.evidenceCount > 0 && (

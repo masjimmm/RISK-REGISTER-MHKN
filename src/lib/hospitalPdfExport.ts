@@ -70,6 +70,7 @@ export function mapTabToPdfScope(tab: ActiveTab): PdfSheetScope {
       return 'all-risk';
     case 'priority':
       return 'priority';
+    case 'eval-semester':
     case 'eval-all':
       return 'eval-all';
     case 'eval-priority':

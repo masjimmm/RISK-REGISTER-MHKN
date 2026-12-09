@@ -9,7 +9,6 @@ import {
   ClipboardCheck,
   Database,
   FileSpreadsheet,
-  FileText,
   HardHat,
   Layers,
   ListChecks,
@@ -38,6 +37,7 @@ import {
   RiskLevel,
   RpnAccumulationMode,
   SemesterEvaluationEntry,
+  YearlyRiskSnapshot,
 } from './types/riskRegister';
 import {
   DEFAULT_METADATA,
@@ -70,24 +70,34 @@ import { ConsolidatedRiskView } from './components/ConsolidatedRiskView';
 import { RiskAssessmentPriorityView } from './components/RiskAssessmentPriorityView';
 import { EvalSem1PriorityView } from './components/EvalSem1PriorityView';
 import { EvalSem1AllView } from './components/EvalSem1AllView';
+import { EvaluasiSemesterView } from './components/EvaluasiSemesterView';
 import {
   IndikatorMutuPrioritasView,
   createDefaultQualityIndicators,
 } from './components/IndikatorMutuPrioritasView';
-import { PcraView, createDefaultPcraProjects } from './components/PcraView';
+import {
+  PcraView,
+  createDefaultPcraProjects,
+  normalizePcraProjects,
+} from './components/PcraView';
 import { DEFAULT_REGULATIONS, ReferensiView } from './components/ReferensiView';
 import { RiskEditorModal } from './components/RiskEditorModal';
 import { PinAdminModal } from './components/PinAdminModal';
 import { SmartSearchModal } from './components/SmartSearchModal';
 import { DecisionAuditModal } from './components/DecisionAuditModal';
-import { PdfPreviewModal } from './components/PdfPreviewModal';
-import { mapTabToPdfScope, PdfSheetScope } from './lib/hospitalPdfExport';
+import { PdfPreviewModal, loadSavedPdfConfig } from './components/PdfPreviewModal';
+import {
+  exportHospitalPdfDocument,
+  mapTabToPdfScope,
+  PdfSheetScope,
+} from './lib/hospitalPdfExport';
 
 const STORAGE_KEY = 'fmsga_mhk_risk_v3_84';
 const SIDEBAR_STORAGE_KEY = 'hse_mhk_sidebar_collapsed_v1';
 const REGULATIONS_STORAGE_KEY = 'hse_mhk_regulations_v1';
 const QUALITY_INDICATORS_STORAGE_KEY = 'fmsga_mhk_indikator_mutu_v1';
 const PCRA_PROJECTS_STORAGE_KEY = 'fmsga_mhk_pcra_v1';
+const YEARLY_TREND_STORAGE_KEY = 'fmsga_mhk_yearly_trend_v1';
 
 interface NavItem {
   id: ActiveTab;
@@ -100,8 +110,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'consolidated', label: 'Consolidated Risk', icon: Layers },
   { id: 'all-risk', label: 'Risk Assessment All', icon: ListChecks },
   { id: 'priority', label: 'Risk Assessment Priority', icon: ShieldAlert },
-  { id: 'eval-all', label: 'Evaluasi Semester 1 Risk All', icon: FileText },
-  { id: 'eval-priority', label: 'Evaluasi Semester 1 Risk Priority', icon: ClipboardCheck },
+  { id: 'eval-semester', label: 'Evaluasi Semester', icon: ClipboardCheck },
   { id: 'indikator-mutu', label: 'Indikator Mutu Prioritas', icon: Award },
   { id: 'pcra', label: 'Risk Assessment PCRA', icon: HardHat },
   { id: 'referensi', label: 'Referensi', icon: BookOpen },
@@ -283,6 +292,7 @@ export default function App() {
   // Dashboard Quick-Jump Filter State
   const [jumpPresetLevel, setJumpPresetLevel] = useState<RiskLevel | 'ALL'>('ALL');
   const [jumpPresetGroup, setJumpPresetGroup] = useState<RiskGroup | 'ALL'>('ALL');
+  const [jumpPresetEvalScope, setJumpPresetEvalScope] = useState<'all' | 'priority'>('all');
   const [jumpPresetEvalStatus, setJumpPresetEvalStatus] = useState<'ALL' | 'EVALUATED' | 'PENDING'>('ALL');
   const [jumpPresetNonce, setJumpPresetNonce] = useState(0);
 
@@ -319,17 +329,27 @@ export default function App() {
     }
   });
 
-  // Risk Assessment PCRA (persisted in localStorage)
+  // Risk Assessment PCRA (persisted in localStorage, losslessly migrated from legacy schema)
   const [pcraProjects, setPcraProjects] = useState<PcraProjectRow[]>(() => {
     try {
       const raw = localStorage.getItem(PCRA_PROJECTS_STORAGE_KEY);
       if (!raw) return createDefaultPcraProjects(getCurrentYearString());
       const parsed = JSON.parse(raw);
-      return Array.isArray(parsed) && parsed.length > 0
-        ? parsed
-        : createDefaultPcraProjects(getCurrentYearString());
+      return normalizePcraProjects(parsed, getCurrentYearString());
     } catch {
       return createDefaultPcraProjects(getCurrentYearString());
+    }
+  });
+
+  // Yearly Risk Trend Baselines (separate localStorage key; preserves all existing data untouched)
+  const [yearlySnapshots, setYearlySnapshots] = useState<Record<string, YearlyRiskSnapshot>>(() => {
+    try {
+      const raw = localStorage.getItem(YEARLY_TREND_STORAGE_KEY);
+      if (!raw) return {};
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' ? (parsed as Record<string, YearlyRiskSnapshot>) : {};
+    } catch {
+      return {};
     }
   });
 
@@ -392,6 +412,15 @@ export default function App() {
     }
   }, [pcraProjects]);
 
+  // Persist Yearly Trend Baselines to localStorage
+  useEffect(() => {
+    try {
+      localStorage.setItem(YEARLY_TREND_STORAGE_KEY, JSON.stringify(yearlySnapshots));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [yearlySnapshots]);
+
   // Close PDF dropdown on outside click
   useEffect(() => {
     if (!pdfMenuOpen) return;
@@ -414,7 +443,12 @@ export default function App() {
   // Computed data & analytics
   const computedRisks = useMemo(() => computeHospitalRisks(state.risks), [state.risks]);
   const analytics = useMemo(() => computeDashboardAnalytics(computedRisks), [computedRisks]);
-  const activeNav = NAV_ITEMS.find((n) => n.id === activeTab) ?? NAV_ITEMS[0];
+  const normalizedNavTab: ActiveTab =
+    activeTab === 'eval-all' || activeTab === 'eval-priority' ? 'eval-semester' : activeTab;
+  const activeNav = NAV_ITEMS.find((n) => n.id === normalizedNavTab) ?? NAV_ITEMS[0];
+  const prevYearKey = String(
+    (Number.parseInt(state.metadata.tahun, 10) || new Date().getFullYear()) - 1
+  );
 
   /* ======================== GOOGLE SHEETS SYNC HANDLERS ======================== */
 
@@ -616,9 +650,10 @@ export default function App() {
     [isAdmin, notifyReadOnlyLock, triggerAutoSync, showToast]
   );
 
-  const handleUpdateEvaluation = useCallback(
+  const handleUpdateSemesterEvaluation = useCallback(
     (
       uid: string,
+      semester: 1 | 2,
       patch: {
         implementationSem1?: string;
         evalSeveritySem1?: EvalRatingScale;
@@ -634,42 +669,60 @@ export default function App() {
           ...prev,
           risks: prev.risks.map((r) => {
             if (r.uid !== uid) return r;
-            const nextRow: HospitalRiskRow = { ...r, ...patch };
-            if (Array.isArray(r.semesterEvaluations) && r.semesterEvaluations.length > 0) {
-              const lastIdx = r.semesterEvaluations.length - 1;
-              const updatedEntries = r.semesterEvaluations.map((entry, idx) =>
-                idx === lastIdx
-                  ? {
-                      ...entry,
-                      ...(patch.implementationSem1 !== undefined
-                        ? { implementation: patch.implementationSem1 }
-                        : {}),
-                      ...(patch.evalSeveritySem1 !== undefined
-                        ? { residualSeverity: patch.evalSeveritySem1 }
-                        : {}),
-                      ...(patch.evalLikelihoodSem1 !== undefined
-                        ? { residualLikelihood: patch.evalLikelihoodSem1 }
-                        : {}),
-                    }
-                  : entry
-              );
-              const synced = computeAccumulatedEvaluationMetrics(
-                r.severity * r.likelihood,
-                updatedEntries,
-                r.rpnAccumulationMode ?? 'sum'
-              );
-              return {
-                ...nextRow,
-                semesterEvaluations: updatedEntries,
-                implementationSem1:
-                  patch.implementationSem1 !== undefined
-                    ? patch.implementationSem1
-                    : synced.combinedImplementation,
-                evalSeveritySem1: synced.latestSeverity,
-                evalLikelihoodSem1: synced.latestLikelihood,
-              };
+
+            const existingEntries: SemesterEvaluationEntry[] =
+              Array.isArray(r.semesterEvaluations) && r.semesterEvaluations.length > 0
+                ? r.semesterEvaluations.map((e) => ({ ...e }))
+                : [
+                    {
+                      id: 'sem-1',
+                      periodLabel: 'Semester 1 (6 Bulan)',
+                      implementation: r.implementationSem1 || '',
+                      residualSeverity: r.evalSeveritySem1 || 0,
+                      residualLikelihood: r.evalLikelihoodSem1 || 0,
+                      evidences: [],
+                    },
+                  ];
+
+            const targetIdx = semester === 1 ? 0 : 1;
+            while (existingEntries.length <= targetIdx) {
+              const nextNum = existingEntries.length + 1;
+              existingEntries.push({
+                id: `sem-${nextNum}`,
+                periodLabel: `Semester ${nextNum} (6 Bulan)`,
+                implementation: '',
+                residualSeverity: 0,
+                residualLikelihood: 0,
+                evidences: [],
+              });
             }
-            return nextRow;
+
+            existingEntries[targetIdx] = {
+              ...existingEntries[targetIdx],
+              ...(patch.implementationSem1 !== undefined
+                ? { implementation: patch.implementationSem1 }
+                : {}),
+              ...(patch.evalSeveritySem1 !== undefined
+                ? { residualSeverity: patch.evalSeveritySem1 }
+                : {}),
+              ...(patch.evalLikelihoodSem1 !== undefined
+                ? { residualLikelihood: patch.evalLikelihoodSem1 }
+                : {}),
+            };
+
+            const synced = computeAccumulatedEvaluationMetrics(
+              r.severity * r.likelihood,
+              existingEntries,
+              r.rpnAccumulationMode ?? 'sum'
+            );
+
+            return {
+              ...r,
+              semesterEvaluations: existingEntries,
+              implementationSem1: synced.combinedImplementation,
+              evalSeveritySem1: synced.latestSeverity,
+              evalLikelihoodSem1: synced.latestLikelihood,
+            };
           }),
         };
         triggerAutoSync(nextState);
@@ -677,6 +730,21 @@ export default function App() {
       });
     },
     [isAdmin, notifyReadOnlyLock, triggerAutoSync]
+  );
+
+  const handleUpdatePreviousYearSnapshot = useCallback(
+    (snapshot: YearlyRiskSnapshot) => {
+      if (!isAdmin) {
+        notifyReadOnlyLock();
+        return;
+      }
+      setYearlySnapshots((prev) => ({
+        ...prev,
+        [snapshot.year]: snapshot,
+      }));
+      showToast(`Data tren baseline Tahun ${snapshot.year} berhasil disimpan.`);
+    },
+    [isAdmin, notifyReadOnlyLock, showToast]
   );
 
   const handleApplyDecisionRecommendation = useCallback(
@@ -715,13 +783,22 @@ export default function App() {
   }, []);
 
   const handleDashboardQuickJump = useCallback((intent: DashboardQuickJumpIntent) => {
-    setActiveTab(intent.tab);
-    if (intent.tab === 'all-risk') {
+    const resolvedTab: ActiveTab =
+      intent.tab === 'eval-all' || intent.tab === 'eval-priority'
+        ? 'eval-semester'
+        : intent.tab;
+    setActiveTab(resolvedTab);
+    if (resolvedTab === 'all-risk') {
       setJumpPresetLevel(intent.level ?? 'ALL');
       setJumpPresetGroup(intent.group ?? 'ALL');
       setJumpPresetNonce((n) => n + 1);
-    } else if (intent.tab === 'eval-all' && intent.evalStatus) {
-      setJumpPresetEvalStatus(intent.evalStatus);
+    } else if (resolvedTab === 'eval-semester') {
+      const nextScope: 'all' | 'priority' =
+        intent.evalScope ?? (intent.tab === 'eval-priority' ? 'priority' : 'all');
+      setJumpPresetEvalScope(nextScope);
+      if (intent.evalStatus) {
+        setJumpPresetEvalStatus(intent.evalStatus);
+      }
       setJumpPresetNonce((n) => n + 1);
     }
     if (intent.highlightUid) {
@@ -896,6 +973,22 @@ export default function App() {
     setPdfPreviewOpen(true);
   };
 
+  const handleInstantDownloadFullPdf = useCallback(() => {
+    try {
+      const config = loadSavedPdfConfig(state.metadata);
+      exportHospitalPdfDocument({
+        scope: 'full',
+        config,
+        risks: computedRisks,
+        analytics,
+      });
+      showToast('Laporan PDF lengkap 5 sheet berhasil diunduh.');
+    } catch (err) {
+      console.error('Instant full PDF download failed:', err);
+      showToast('Gagal mengunduh PDF lengkap. Coba buka Pratinjau PDF.');
+    }
+  }, [state.metadata, computedRisks, analytics, showToast]);
+
   const handlePrintCurrentSheet = () => {
     setPdfMenuOpen(false);
     setPrintAllMode(false);
@@ -1026,7 +1119,7 @@ export default function App() {
           >
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
-              const active = activeTab === item.id;
+              const active = normalizedNavTab === item.id;
               return (
                 <div key={item.id} className="relative group/nav">
                   <button
@@ -1275,6 +1368,12 @@ export default function App() {
               metadata={state.metadata}
               risks={computedRisks}
               analytics={analytics}
+              previousYearSnapshot={yearlySnapshots[prevYearKey]}
+              isAdmin={isAdmin}
+              onUpdatePreviousYearSnapshot={handleUpdatePreviousYearSnapshot}
+              onRequireAdmin={notifyReadOnlyLock}
+              onInstantDownloadFullPdf={handleInstantDownloadFullPdf}
+              onOpenFullPdfPreview={() => handleOpenPdfPreview('full')}
               onNavigateTab={setActiveTab}
               onQuickJump={handleDashboardQuickJump}
             />
@@ -1331,32 +1430,20 @@ export default function App() {
             />
           )}
 
-          {activeTab === 'eval-all' && (
-            <EvalSem1AllView
+          {(activeTab === 'eval-semester' ||
+            activeTab === 'eval-all' ||
+            activeTab === 'eval-priority') && (
+            <EvaluasiSemesterView
               metadata={state.metadata}
               risks={computedRisks}
               isAdmin={isAdmin}
+              presetScope={jumpPresetEvalScope}
               presetStatus={jumpPresetEvalStatus}
               presetNonce={jumpPresetNonce}
-              onUpdateEval={handleUpdateEvaluation}
+              onUpdateEvalSemester={handleUpdateSemesterEvaluation}
               onEditRisk={(row) => {
                 setEditingRisk(row);
                 setEditorDefaultPriority(row.isPriority);
-                setEditorOpen(true);
-              }}
-              onRequireAdmin={notifyReadOnlyLock}
-            />
-          )}
-
-          {activeTab === 'eval-priority' && (
-            <EvalSem1PriorityView
-              metadata={state.metadata}
-              risks={computedRisks}
-              isAdmin={isAdmin}
-              onUpdateEval={handleUpdateEvaluation}
-              onEditRisk={(row) => {
-                setEditingRisk(row);
-                setEditorDefaultPriority(true);
                 setEditorOpen(true);
               }}
               onRequireAdmin={notifyReadOnlyLock}
@@ -1406,6 +1493,7 @@ export default function App() {
                 metadata={state.metadata}
                 risks={computedRisks}
                 analytics={analytics}
+                previousYearSnapshot={yearlySnapshots[prevYearKey]}
                 onNavigateTab={() => {}}
               />
             </div>

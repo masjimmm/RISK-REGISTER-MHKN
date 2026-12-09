@@ -2,26 +2,39 @@ import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Building2,
-  CheckCircle2,
-  ClipboardList,
+  Columns3,
   Edit3,
-  HardHat,
+  FolderPlus,
+  Lock,
   Plus,
+  RotateCcw,
   Search,
-  ShieldAlert,
+  Settings2,
   Trash2,
   X,
 } from 'lucide-react';
 import {
   DocumentMetadata,
+  PcraAssessmentItem,
   PcraConstructionType,
+  PcraItemStatus,
   PcraPatientRiskGroup,
   PcraPrecautionClass,
   PcraProjectRow,
   PcraStatus,
+  RatingScale,
+  RiskLevel,
 } from '../types/riskRegister';
-import { normalizeTextForDuplicate } from '../lib/riskEngine';
-import { SheetDocumentHeader } from './RiskBadgeHeader';
+import {
+  LIKELIHOOD_CRITERIA,
+  SEVERITY_CRITERIA,
+  clampRatingScale,
+  getRiskLevel,
+  normalizeTextForDuplicate,
+} from '../lib/riskEngine';
+import { RiskScoreCell, SheetDocumentHeader } from './RiskBadgeHeader';
+import { ColumnFilterInput } from './ColumnFilterInput';
+import { RiskLevelFilterPills } from './RiskLevelFilterPills';
 
 const CONSTRUCTION_TYPES: Array<{ value: PcraConstructionType; desc: string }> = [
   { value: 'Tipe A', desc: 'Inspeksi & aktivitas non-invasif tanpa debu' },
@@ -37,7 +50,27 @@ const PATIENT_RISK_GROUPS: Array<{ value: PcraPatientRiskGroup; desc: string }> 
   { value: 'Sangat Tinggi', desc: 'ICU, NICU/PICU, Kamar Operasi (OK), Cathlab, CSSD' },
 ];
 
-const STATUS_LIST: PcraStatus[] = ['Perencanaan', 'Berjalan', 'Selesai'];
+const PROJECT_STATUS_LIST: PcraStatus[] = ['Perencanaan', 'Berjalan', 'Selesai'];
+const ITEM_STATUS_LIST: PcraItemStatus[] = ['Open', 'On Progress', 'Closed (Selesai)'];
+
+export const FORM_PEMERIKSAAN_PRESETS: string[] = [
+  'Kualitas Udara (Eksternal, HVAC)',
+  'Pencegahan dan Pengendalian Infeksi (ICRA)',
+  'Utilitas',
+  'Kebisingan & Getaran',
+  'Keselamatan Kebakaran',
+  'Pengelolaan Bahan & Limbah B3 / Puing',
+  'Alur Akses, APD & Keamanan Area Kerja',
+  'Struktur Bangunan & Ergonomi Pekerja',
+];
+
+const PENGENDALI_PRESETS = [
+  'Rekayasa Teknik (Engineering Control)',
+  'Administrasi',
+  'Izin Kerja Elektrik',
+  'Izin Kerja Panas',
+  'APD',
+];
 
 /**
  * Standard Hospital PCRA/ICRA Precaution Matrix (Tipe A–D × Kelompok Risiko Pasien).
@@ -55,6 +88,12 @@ export function computePcraClass(
   return matrix[group][tipe];
 }
 
+function getItemStatusStyle(status: PcraItemStatus): string {
+  if (status === 'Closed (Selesai)') return 'bg-[#DCFCE7] text-[#15803D] border-[#86EFAC]';
+  if (status === 'On Progress') return 'bg-[#E0F2FE] text-[#0369A1] border-[#7DD3FC]';
+  return 'bg-[#FEF3C7] text-[#B45309] border-[#FCD34D]';
+}
+
 function getClassBadgeStyle(cls: PcraPrecautionClass): string {
   if (cls === 'Kelas IV') return 'bg-[#DC2626] text-white border-[#B91C1C]';
   if (cls === 'Kelas III') return 'bg-[#F59E0B] text-slate-950 border-[#D97706]';
@@ -62,93 +101,303 @@ function getClassBadgeStyle(cls: PcraPrecautionClass): string {
   return 'bg-[#009E49] text-white border-[#007A3D]';
 }
 
-function getStatusBadgeStyle(status: PcraStatus): string {
-  if (status === 'Selesai') return 'bg-emerald-50 text-[#007A3D] border-emerald-200';
-  if (status === 'Berjalan') return 'bg-sky-50 text-[#005A9C] border-sky-200';
-  return 'bg-amber-50 text-[#B45309] border-amber-200';
-}
-
+/**
+ * Default PCRA data matching the official Mayapada Hospital Kuningan PCRA Form Excel template.
+ */
 export function createDefaultPcraProjects(tahun: string): PcraProjectRow[] {
   return [
     {
-      id: 'pcra-01',
+      id: 'pcra-cssd-autoclave',
       kode: `PCRA-${tahun}-01`,
-      namaProyek: 'Renovasi Ruang Perawatan Rawat Inap Lantai 6 & Perbaikan Plafon Koridor',
-      lokasi: 'Lantai 6 · Wing Rawat Inap (IPD)',
-      kontraktor: 'PT Karya Medika Konstruksi',
-      pic: 'FMS · K3L · PPI',
-      periode: `Triwulan I ${tahun}`,
+      namaProyek:
+        'Pekerjaan Instalasi Mesin Autoclave & Renovasi Partisi di Ruang CSSD Mayapada Hospital Kuningan',
+      lokasi: 'Ruang CSSD Mayapada Hospital Kuningan',
+      kontraktor: 'PT. Nusa Daya Engineering',
+      pic: 'FMSGA · PPI · HSE',
+      periode: `14 - 22 Juli ${tahun}`,
       tipeKonstruksi: 'Tipe C',
-      kelompokPasien: 'Tinggi',
-      status: 'Berjalan',
-      pengendalianUdara:
-        'Pemasangan partisi kedap debu (gypsum/plastik heavy duty) penuh sampai plafon serta HEPA vacuum dan tekanan negatif portable.',
-      pengendalianInfeksi:
-        'Koordinasi persetujuan ICRA dengan Komite PPI, pemasangan sticky mat di pintu akses kerja, dan isolasi grille HVAC area kerja.',
-      pengendalianUtilitas:
-        'LOTO panel listrik cabang lantai 6, pemetaan jalur pipa air & oksigen sebelum bongkaran, serta pengawasan langsung teknisi FMS.',
-      pengendalianKebisingan:
-        'Pekerjaan bobok/bor dibatasi pukul 09.00–12.00 & 14.00–16.00 dengan pemberitahuan resmi ke kepala ruang sekitar.',
-      pengendalianKebakaran:
-        'Izin kerja panas (Hot Work Permit), penyediaan 2 unit APAR Powder 6 kg di zona kerja, dan penonaktifan selektif smoke detector sementara dengan fire watch.',
-      pengendalianB3Puing:
-        'Pengangkutan puing menggunakan troli tertutup pada jam sepi (22.00–05.00) melalui lift servis menuju TPS khusus puing.',
-      alurAksesKeamanan:
-        'Pekerja wajib induksi K3L, menukar KTP dengan ID Card Kontraktor di Security, memakai rompi & helm proyek, serta dilarang melintas koridor pasien.',
-    },
-    {
-      id: 'pcra-02',
-      kode: `PCRA-${tahun}-02`,
-      namaProyek: 'Perbaikan Waterproofing Kanopi Lobby Utama & Penggantian Sealant Kaca Fasad',
-      lokasi: 'Area Drop-Off & Lobby Utama Lantai 1',
-      kontraktor: 'CV Prima Fasad Nusantara',
-      pic: 'FMS · K3L · GA',
-      periode: `Triwulan II ${tahun}`,
-      tipeKonstruksi: 'Tipe B',
-      kelompokPasien: 'Sedang',
-      status: 'Perencanaan',
-      pengendalianUdara:
-        'Penggunaan sealant rendah VOC (low-odor) dan ventilasi alami terbuka selama aplikasi waterproofing.',
-      pengendalianInfeksi:
-        'Penutupan area kerja eksterior dengan terpal pengaman agar debu dan cipratan tidak masuk ke pintu otomatis lobby.',
-      pengendalianUtilitas:
-        'Proteksi sensor pintu otomatis dan lampu sorot kanopi sebelum pembersihan air bertekanan.',
-      pengendalianKebisingan:
-        'Pekerjaan bertahap pada akhir pekan / luar jam puncak kunjungan rawat jalan.',
-      pengendalianKebakaran:
-        'Penyimpanan bahan kimia waterproofing jauh dari sumber panas disertai MSDS dan APAR siaga di titik kerja.',
-      pengendalianB3Puing:
-        'Kaleng bekas sealant dan bahan waterproofing dikumpulkan sebagai limbah B3 dan diserahkan ke TPS B3.',
-      alurAksesKeamanan:
-        'Pemasangan safety cone, police line barikade bawah area kerja ketinggian, full body harness pekerja, dan pengalihan jalur drop-off sementara bersama Security.',
-    },
-    {
-      id: 'pcra-03',
-      kode: `PCRA-${tahun}-03`,
-      namaProyek: 'Upgrade Sistem Ducting & Exhaust Tekanan Negatif Ruang Isolasi ICU',
-      lokasi: 'Lantai 3 · Instalasi Perawatan Intensif (ICU)',
-      kontraktor: 'PT Tata Udara Medis Indonesia',
-      pic: 'FMS · K3L · PPI · Biomedis',
-      periode: `Triwulan II ${tahun}`,
-      tipeKonstruksi: 'Tipe D',
       kelompokPasien: 'Sangat Tinggi',
-      status: 'Perencanaan',
-      pengendalianUdara:
-        'Ruang anteroom sementara dengan negative air machine (HEPA H14), monitoring diferensial tekanan kontinu (-2.5 Pa s/d -15 Pa), dan uji partikel sebelum serah terima.',
-      pengendalianInfeksi:
-        'Relokasi pasien ruang isolasi sebelum pekerjaan dimulai, inspeksi harian PPI, dan terminal cleaning pasca proyek sebelum pembukaan ruang.',
-      pengendalianUtilitas:
-        'Pengujian ulang pasokan listrik UPS, gas medis sentral, dan alarm tekanan udara bersama FMS & Biomedis sebelum ruang aktif kembali.',
-      pengendalianKebisingan:
-        'Pemasangan peredam akustik pada partisi sementara dan jadwal pekerjaan bertahap agar tidak mengganggu pasien ICU aktif.',
-      pengendalianKebakaran:
-        'Uji fungsi ulang damper kebakaran ducting, sprinkler, dan smoke detector setelah instalasi selesai.',
-      pengendalianB3Puing:
-        'Filter HEPA bekas dikemas plastik ganda berlabel infeksius/B3 dan dimusnahkan sesuai prosedur K3L.',
-      alurAksesKeamanan:
-        'Akses khusus melalui koridor servis dengan kartu akses terbatas dan pengawalan petugas FMS selama mobilisasi peralatan berat.',
+      status: 'Selesai',
+      items: [
+        {
+          id: 'pcra-item-1',
+          formPemeriksaan: 'Kualitas Udara (Eksternal, HVAC)',
+          identifikasiBahaya:
+            '1. Sebaran partikulat debu konstruksi sedang hingga tinggi (Tipe C) dari pembongkaran partisi mesin lama, pemasangan partisi gypsum baru, pengamplasan/finishing, dan pengecatan di ruang CSSD (area ruang sempit).\n\n2. Potensi masuknya debu konstruksi ke saluran ventilasi/sistem duktus HVAC lokal di area kerja CSSD (temuan audit intra-renovasi: masih ditemukan debu renovasi di area kerja).',
+          konsekuensiDampak:
+            '1. Penurunan kualitas udara ruangan melebihi NAB debu (0,5 mg/m³) dan potensi kontaminasi sistem duktus udara/HVAC.\n\n2. Gangguan kesehatan pernapasan dan iritasi mata pada pekerja maupun staf CSSD serta risiko paparan debu ke area penyimpanan alat/bahan steril CSSD.',
+          dampakAwal: 3,
+          probabilitasAwal: 4,
+          jenisPengendali: 'Rekayasa Teknik (Engineering Control), Administrasi, APD',
+          langkahPerbaikan:
+            '1. Mengisolasi/menjauhkan sistem HVAC di area kerja dan menutup ventilasi udara untuk mencegah kontaminasi sistem duktus.\n\n2. Memasang penghalang debu (partisi plastik/terpal rapat tanpa celah) yang memisahkan area renovasi dengan area steril CSSD.\n\n3. Menjaga tekanan udara negatif di area kerja menggunakan unit filtrasi HEPA, mengoperasikan exhaust fan, serta menyiapkan tim vakum HEPA.\n\n4. Menyegel lubang, pipa, dan celah saluran, serta melakukan pembersihan debu sistem udara utama, penggantian/pembersihan filter, dan verifikasi keseimbangan tekanan udara pasca renovasi.\n\n5. Mewajibkan pekerja menggunakan masker dan kacamata pelindung debu (goggle).',
+          dampakSetelah: 2,
+          probabilitasSetelah: 1,
+          pic: 'Kontraktor (Pak Eko), FMSGA (Agus Sujoko), PPI (Meyti Ramona), HSE (Dedi Handoko)',
+          tanggalPenyelesaian: `14 - 23 Juli ${tahun}`,
+          status: 'Closed (Selesai)',
+        },
+        {
+          id: 'pcra-item-2',
+          formPemeriksaan: 'Pencegahan dan Pengendalian Infeksi (ICRA)',
+          identifikasiBahaya:
+            '1. Pekerjaan konstruksi Tipe C pada area Kelompok Risiko 4 (Risiko Tertinggi / Level ICRA Kelas IV) di Ruang Sterilisasi (CSSD) yang berbatasan langsung dengan Ruang Penyimpanan Alat/Bahan Steril, Kamar Bedah/OT (lantai atas - Risiko Tertinggi), dan Ruang Linen (samping kiri - Risiko Tinggi).\n\n2. Mobilitas petugas renovasi yang terlihat masih bolak-balik antara area renovasi dan non-renovasi (temuan supervisi intra-renovasi).',
+          konsekuensiDampak:
+            '1. Kontaminasi silang spora jamur/bakteri dan partikel debu konstruksi pada instrumen bahan medis steril di CSSD serta linen rumah sakit.\n\n2. Peningkatan risiko infeksi nosokomial (HAIs) pada pasien kamar bedah (OT) dan pasien immunocompromised.',
+          dampakAwal: 4,
+          probabilitasAwal: 4,
+          jenisPengendali: 'Rekayasa Teknik (Engineering Control), Administrasi, APD',
+          langkahPerbaikan:
+            '1. Penerbitan Izin Konstruksi PPI, edukasi risiko infeksi kepada staf & kontraktor, serta penerapan Tata Laksana ICRA Kelas IV secara penuh.\n\n2. Pemasangan barrier debu plastik/terpal tertutup rapat (metode kontrol kubus), penempatan keset rekat (adhesive mat) di pintu akses, penggunaan HEPA filter & vakum HEPA, serta pemakaian pelindung sepatu (shoe cover) yang wajib diganti setiap keluar area kerja.\n\n3. Pembatasan akses keluar-masuk dan penetapan jalur khusus mobilitas petugas renovasi melalui pintu mengarah ke TPS, penggunaan toilet khusus di mushola/toilet portable, serta penutupan pintu akses umum.\n\n4. Pengepelan basah dengan desinfektan, program 5S/6S setiap akhir shift, dan general cleaning pasca renovasi sebelum barrier dibuka setelah diinspeksi Tim PPI.',
+          dampakSetelah: 2,
+          probabilitasSetelah: 1,
+          pic: 'KPPI / IPCN (Meyti Ramona), Kontraktor (Pak Eko), CSSD (Fajar), Kesling (Dea), HSE (Dedi Handoko)',
+          tanggalPenyelesaian: `14 - 23 Juli ${tahun}`,
+          status: 'Closed (Selesai)',
+        },
+        {
+          id: 'pcra-item-3',
+          formPemeriksaan: 'Utilitas',
+          identifikasiBahaya:
+            '1. Gangguan/penonaktifan sementara utilitas lokal di area dalam CSSD (saluran air domestik/RO, aliran listrik, dan penutupan sementara smoke detector).\n\n2. Bahaya sengatan listrik (tersetrum) saat instalasi trafo stepdown, wiring kabel mesin, pengeboran cover MCB, cek tegangan/arus listrik, dan Power ON.\n\n3. Risiko kesalahan koneksi atau kebocoran pada instalasi pipa air bersih, pipa pembuangan/drainase, dan penantian kesiapan sistem RO.',
+          konsekuensiDampak:
+            '1. Terganggunya pasokan air dan listrik lokal di area kerja CSSD serta tertundanya operasional mesin autoclave baru hingga sistem RO siap.\n\n2. Risiko kecelakaan kerja tersetrum listrik, hubungan arus pendek (korsleting), atau kebocoran pipa air/drainase di ruang CSSD.',
+          dampakAwal: 4,
+          probabilitasAwal: 3,
+          jenisPengendali:
+            'Rekayasa Teknik (Engineering Control), Administrasi (Izin Kerja Elektrik), APD',
+          langkahPerbaikan:
+            '1. Koordinasi dan pemberitahuan potensi penonaktifan sementara utilitas pada area dalam CSSD kepada unit terkait sebelum pekerjaan dimulai.\n\n2. Memastikan keamanan sumber listrik, mengecek tegangan/arus menggunakan Avometer saat menyambung kabel, memastikan tegangan sesuai kebutuhan mesin dan tidak ada kabel tertukar, serta memastikan tidak ada kabel di area pengeboran saat memasang cover MCB.\n\n3. Melakukan General Connection Check pada pipa drainase, pipa air, dan kabel sebelum Power ON & Trial, serta menunggu instalasi RO selesai sebelum training & operasional mesin.\n\n4. Melakukan pengujian fungsi pasca renovasi meliputi switch/tombol listrik, sumber & suhu air, kelancaran pipa pembuangan, serta pembukaan dan pengujian kembali smoke detector.',
+          dampakSetelah: 2,
+          probabilitasSetelah: 1,
+          pic: 'FMSGA / Engineering (Agus Sujoko, Reo), Kontraktor (Pak Eko, Ibnu Afan, Agus Sumantri), HSE (Dedi Handoko)',
+          tanggalPenyelesaian: `14 - 23 Juli ${tahun}`,
+          status: 'Closed (Selesai)',
+        },
+        {
+          id: 'pcra-item-4',
+          formPemeriksaan: 'Alur Akses, APD & Keamanan Area Kerja',
+          identifikasiBahaya:
+            '1. Akses pintu area kerja CSSD terbuka saat mobilisasi material konstruksi dan peralatan mesin autoclave.\n\n2. Pekerja kontraktor tidak mengenakan APD lengkap atau melintas di koridor layanan pasien/area steril tanpa pengawasan.',
+          konsekuensiDampak:
+            '1. Gangguan keamanan dan keselamatan staf, pasien, serta pengunjung di sekitar koridor layanan.\n\n2. Risiko cedera kerja akibat material jatuh atau terbentur saat mobilisasi mesin berat.',
+          dampakAwal: 3,
+          probabilitasAwal: 3,
+          jenisPengendali: 'Rekayasa Teknik (Engineering Control), Administrasi, APD',
+          langkahPerbaikan:
+            '1. Menutup rapat pintu akses area kerja CSSD dan memasang partisi penghalang serta rambu peringatan "Area Renovasi — Dilarang Masuk Selain Petugas Berwenang" selama pekerjaan berlangsung.\n\n2. Mewajibkan seluruh pekerja mengikuti induksi HSE, menukar identitas dengan ID Card Kontraktor di Security, dan mengenakan helm, rompi, sepatu safety, serta masker.\n\n3. Mengatur jadwal mobilisasi mesin dan pembuangan puing melalui jalur servis di luar jam sibuk dengan pengawalan FMSGA.',
+          dampakSetelah: 2,
+          probabilitasSetelah: 1,
+          pic: 'FMSGA (Agus Sujoko), Security, Kontraktor (Pak Eko), HSE (Dedi Handoko)',
+          tanggalPenyelesaian: `14 - 23 Juli ${tahun}`,
+          status: 'Closed (Selesai)',
+        },
+      ],
     },
   ];
+}
+
+/**
+ * Migrates any saved legacy PCRA projects (7-field cards) into the new structured
+ * PCRA Form table rows without deleting or losing user data.
+ */
+export function normalizePcraProjects(raw: unknown, fallbackYear: string): PcraProjectRow[] {
+  if (!Array.isArray(raw) || raw.length === 0) {
+    return createDefaultPcraProjects(fallbackYear);
+  }
+
+  return raw.map((projRaw, projIdx) => {
+    const p = (projRaw ?? {}) as Partial<PcraProjectRow>;
+    const statusMap: PcraItemStatus =
+      p.status === 'Selesai'
+        ? 'Closed (Selesai)'
+        : p.status === 'Berjalan'
+          ? 'On Progress'
+          : 'Open';
+
+    let items: PcraAssessmentItem[] = [];
+    if (Array.isArray(p.items) && p.items.length > 0) {
+      items = p.items.map((it, idx) => ({
+        id: typeof it?.id === 'string' && it.id.trim() ? it.id : `pcra-item-${projIdx + 1}-${idx + 1}`,
+        formPemeriksaan: String(it?.formPemeriksaan || 'Kualitas Udara (Eksternal, HVAC)').replace(
+          /K3RS/gi,
+          'HSE'
+        ),
+        identifikasiBahaya: String(it?.identifikasiBahaya || '').replace(/K3RS/gi, 'HSE'),
+        konsekuensiDampak: String(it?.konsekuensiDampak || '').replace(/K3RS/gi, 'HSE'),
+        dampakAwal: clampRatingScale(it?.dampakAwal, 3),
+        probabilitasAwal: clampRatingScale(it?.probabilitasAwal, 3),
+        jenisPengendali: String(
+          it?.jenisPengendali || 'Rekayasa Teknik (Engineering Control), Administrasi, APD'
+        ).replace(/K3RS/gi, 'HSE'),
+        langkahPerbaikan: String(it?.langkahPerbaikan || '').replace(/K3RS/gi, 'HSE'),
+        dampakSetelah: clampRatingScale(it?.dampakSetelah, 2),
+        probabilitasSetelah: clampRatingScale(it?.probabilitasSetelah, 1),
+        pic: String(it?.pic || p.pic || 'FMSGA · HSE').replace(/K3RS/gi, 'HSE'),
+        tanggalPenyelesaian: String(it?.tanggalPenyelesaian || p.periode || fallbackYear),
+        status:
+          it?.status === 'Open' || it?.status === 'On Progress' || it?.status === 'Closed (Selesai)'
+            ? it.status
+            : statusMap,
+      }));
+    } else {
+      // Convert legacy 7-field card into structured PCRA rows so zero user data is lost
+      const legacyMappings: Array<{
+        form: string;
+        bahaya: string;
+        dampak: string;
+        value?: string;
+        dAwal: RatingScale;
+        pAwal: RatingScale;
+      }> = [
+        {
+          form: 'Kualitas Udara (Eksternal, HVAC)',
+          bahaya: 'Potensi sebaran partikulat debu konstruksi dan kontaminasi saluran ventilasi/HVAC di area kerja.',
+          dampak: 'Penurunan kualitas udara ruangan dan gangguan pernapasan pada staf, pasien, serta pekerja.',
+          value: p.pengendalianUdara,
+          dAwal: 3,
+          pAwal: 4,
+        },
+        {
+          form: 'Pencegahan dan Pengendalian Infeksi (ICRA)',
+          bahaya: 'Potensi kontaminasi silang spora jamur/bakteri akibat aktivitas konstruksi/renovasi di area layanan.',
+          dampak: 'Peningkatan risiko infeksi nosokomial (HAIs) pada pasien dan kontaminasi area klinis.',
+          value: p.pengendalianInfeksi,
+          dAwal: 4,
+          pAwal: 4,
+        },
+        {
+          form: 'Utilitas',
+          bahaya: 'Potensi gangguan utilitas listrik, air bersih, drainase, atau gas medis selama pekerjaan berlangsung.',
+          dampak: 'Terhambatnya layanan operasional dan risiko kecelakaan kerja kelistrikan/kebocoran pipa.',
+          value: p.pengendalianUtilitas,
+          dAwal: 4,
+          pAwal: 3,
+        },
+        {
+          form: 'Kebisingan & Getaran',
+          bahaya: 'Paparan kebisingan dan getaran dari aktivitas pembongkaran/pengeboran konstruksi.',
+          dampak: 'Mengganggu kenyamanan pasien rawat inap/layanan klinis sekitar area renovasi.',
+          value: p.pengendalianKebisingan,
+          dAwal: 2,
+          pAwal: 3,
+        },
+        {
+          form: 'Keselamatan Kebakaran',
+          bahaya: 'Potensi percikan api pekerjaan panas, penyimpanan bahan mudah terbakar, atau gangguan detektor asap.',
+          dampak: 'Risiko kebakaran fasilitas rumah sakit dan gangguan evakuasi darurat.',
+          value: p.pengendalianKebakaran,
+          dAwal: 4,
+          pAwal: 2,
+        },
+        {
+          form: 'Pengelolaan Bahan & Limbah B3 / Puing',
+          bahaya: 'Penumpukan puing konstruksi dan limbah bahan kimia/B3 di jalur operasional rumah sakit.',
+          dampak: 'Pencemaran lingkungan kerja dan risiko pekerja/staf tersandung atau terpapar B3.',
+          value: p.pengendalianB3Puing,
+          dAwal: 3,
+          pAwal: 3,
+        },
+        {
+          form: 'Alur Akses, APD & Keamanan Area Kerja',
+          bahaya: 'Mobilitas pekerja kontraktor di luar jalur servis atau tidak menggunakan APD standar.',
+          dampak: 'Risiko kecelakaan kerja serta gangguan keamanan dan privasi pasien.',
+          value: p.alurAksesKeamanan,
+          dAwal: 3,
+          pAwal: 3,
+        },
+      ];
+
+      items = legacyMappings
+        .filter((m) => typeof m.value === 'string' && m.value.trim().length > 0)
+        .map((m, idx) => ({
+          id: `pcra-migrated-${projIdx + 1}-${idx + 1}`,
+          formPemeriksaan: m.form,
+          identifikasiBahaya: m.bahaya,
+          konsekuensiDampak: m.dampak,
+          dampakAwal: m.dAwal,
+          probabilitasAwal: m.pAwal,
+          jenisPengendali: 'Rekayasa Teknik (Engineering Control), Administrasi, APD',
+          langkahPerbaikan: String(m.value ?? '').replace(/K3RS/gi, 'HSE'),
+          dampakSetelah: 2,
+          probabilitasSetelah: 1,
+          pic: String(p.pic || 'FMSGA · HSE · PPI').replace(/K3RS/gi, 'HSE'),
+          tanggalPenyelesaian: String(p.periode || fallbackYear),
+          status: statusMap,
+        }));
+    }
+
+    return {
+      id: typeof p.id === 'string' && p.id.trim() ? p.id : `pcra-${projIdx + 1}`,
+      kode: String(p.kode || `PCRA-${fallbackYear}-${String(projIdx + 1).padStart(2, '0')}`),
+      namaProyek: String(p.namaProyek || `Proyek Renovasi PCRA #${projIdx + 1}`).replace(/K3RS/gi, 'HSE'),
+      lokasi: String(p.lokasi || 'Area Fasilitas Rumah Sakit'),
+      kontraktor: String(p.kontraktor || 'Vendor Terdaftar'),
+      pic: String(p.pic || 'FMSGA · HSE · PPI').replace(/K3RS/gi, 'HSE'),
+      periode: String(p.periode || fallbackYear),
+      tipeKonstruksi:
+        p.tipeKonstruksi === 'Tipe A' ||
+        p.tipeKonstruksi === 'Tipe B' ||
+        p.tipeKonstruksi === 'Tipe C' ||
+        p.tipeKonstruksi === 'Tipe D'
+          ? p.tipeKonstruksi
+          : 'Tipe C',
+      kelompokPasien:
+        p.kelompokPasien === 'Rendah' ||
+        p.kelompokPasien === 'Sedang' ||
+        p.kelompokPasien === 'Tinggi' ||
+        p.kelompokPasien === 'Sangat Tinggi'
+          ? p.kelompokPasien
+          : 'Tinggi',
+      status:
+        p.status === 'Perencanaan' || p.status === 'Berjalan' || p.status === 'Selesai'
+          ? p.status
+          : 'Perencanaan',
+      items,
+    };
+  });
+}
+
+interface PcraColumnFilters {
+  no: string;
+  formPemeriksaan: string;
+  identifikasiBahaya: string;
+  konsekuensiDampak: string;
+  dAwal: string;
+  pAwal: string;
+  rAwal: string;
+  jenisPengendali: string;
+  langkahPerbaikan: string;
+  dSetelah: string;
+  pSetelah: string;
+  rSetelah: string;
+  pic: string;
+  tanggalPenyelesaian: string;
+  status: string;
+}
+
+const EMPTY_PCRA_FILTERS: PcraColumnFilters = {
+  no: '',
+  formPemeriksaan: '',
+  identifikasiBahaya: '',
+  konsekuensiDampak: '',
+  dAwal: '',
+  pAwal: '',
+  rAwal: '',
+  jenisPengendali: '',
+  langkahPerbaikan: '',
+  dSetelah: '',
+  pSetelah: '',
+  rSetelah: '',
+  pic: '',
+  tanggalPenyelesaian: '',
+  status: '',
+};
+
+function matchesText(source: string | number, query: string): boolean {
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  return String(source).toLowerCase().includes(q);
 }
 
 interface PcraViewProps {
@@ -158,6 +407,7 @@ interface PcraViewProps {
   onSaveProject: (project: PcraProjectRow) => void;
   onDeleteProject: (id: string) => void;
   onRequireAdmin: () => void;
+  printOnlyMode?: boolean;
 }
 
 export function PcraView({
@@ -167,484 +417,1304 @@ export function PcraView({
   onSaveProject,
   onDeleteProject,
   onRequireAdmin,
+  printOnlyMode = false,
 }: PcraViewProps) {
-  const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<PcraStatus | 'ALL'>('ALL');
-  const [modalOpen, setModalOpen] = useState(false);
-  const [editing, setEditing] = useState<PcraProjectRow | null>(null);
+  const [selectedProjectId, setSelectedProjectId] = useState<string>(projects[0]?.id ?? '');
+  const [searchText, setSearchText] = useState('');
+  const [filterForm, setFilterForm] = useState<string>('ALL');
+  const [filterStatus, setFilterStatus] = useState<PcraItemStatus | 'ALL'>('ALL');
+  const [filterLevel, setFilterLevel] = useState<RiskLevel | 'ALL'>('ALL');
+  const [colFilters, setColFilters] = useState<PcraColumnFilters>(EMPTY_PCRA_FILTERS);
+  const [showAllColsMobile, setShowAllColsMobile] = useState(false);
 
-  // Modal fields
-  const [kode, setKode] = useState('');
-  const [namaProyek, setNamaProyek] = useState('');
-  const [lokasi, setLokasi] = useState('');
-  const [kontraktor, setKontraktor] = useState('');
-  const [pic, setPic] = useState('FMS · K3L · PPI');
-  const [periode, setPeriode] = useState(`Triwulan I ${metadata.tahun}`);
-  const [tipeKonstruksi, setTipeKonstruksi] = useState<PcraConstructionType>('Tipe C');
-  const [kelompokPasien, setKelompokPasien] = useState<PcraPatientRiskGroup>('Tinggi');
-  const [status, setStatus] = useState<PcraStatus>('Perencanaan');
-  const [pengendalianUdara, setPengendalianUdara] = useState('');
-  const [pengendalianInfeksi, setPengendalianInfeksi] = useState('');
-  const [pengendalianUtilitas, setPengendalianUtilitas] = useState('');
-  const [pengendalianKebisingan, setPengendalianKebisingan] = useState('');
-  const [pengendalianKebakaran, setPengendalianKebakaran] = useState('');
-  const [pengendalianB3Puing, setPengendalianB3Puing] = useState('');
-  const [alurAksesKeamanan, setAlurAksesKeamanan] = useState('');
-  const [formError, setFormError] = useState<string | null>(null);
+  // Item Editor Modal (styled like Risk Assessment All modal)
+  const [itemModalOpen, setItemModalOpen] = useState(false);
+  const [editingItem, setEditingItem] = useState<PcraAssessmentItem | null>(null);
+  const [formPemeriksaan, setFormPemeriksaan] = useState(FORM_PEMERIKSAAN_PRESETS[0]);
+  const [customFormPemeriksaan, setCustomFormPemeriksaan] = useState('');
+  const [identifikasiBahaya, setIdentifikasiBahaya] = useState('');
+  const [konsekuensiDampak, setKonsekuensiDampak] = useState('');
+  const [dampakAwal, setDampakAwal] = useState<RatingScale>(3);
+  const [probabilitasAwal, setProbabilitasAwal] = useState<RatingScale>(4);
+  const [jenisPengendali, setJenisPengendali] = useState(
+    'Rekayasa Teknik (Engineering Control), Administrasi, APD'
+  );
+  const [langkahPerbaikan, setLangkahPerbaikan] = useState('');
+  const [dampakSetelah, setDampakSetelah] = useState<RatingScale>(2);
+  const [probabilitasSetelah, setProbabilitasSetelah] = useState<RatingScale>(1);
+  const [itemPic, setItemPic] = useState('');
+  const [tanggalPenyelesaian, setTanggalPenyelesaian] = useState('');
+  const [itemStatus, setItemStatus] = useState<PcraItemStatus>('Open');
+  const [itemError, setItemError] = useState<string | null>(null);
 
-  const openAddModal = () => {
+  // Project Info Modal (Add / Edit PCRA Project Header)
+  const [projectModalOpen, setProjectModalOpen] = useState(false);
+  const [editingProject, setEditingProject] = useState<PcraProjectRow | null>(null);
+  const [projKode, setProjKode] = useState('');
+  const [projNama, setProjNama] = useState('');
+  const [projLokasi, setProjLokasi] = useState('');
+  const [projKontraktor, setProjKontraktor] = useState('');
+  const [projPic, setProjPic] = useState('FMSGA · PPI · HSE');
+  const [projPeriode, setProjPeriode] = useState('');
+  const [projTipe, setProjTipe] = useState<PcraConstructionType>('Tipe C');
+  const [projPasien, setProjPasien] = useState<PcraPatientRiskGroup>('Sangat Tinggi');
+  const [projStatus, setProjStatus] = useState<PcraStatus>('Perencanaan');
+  const [projError, setProjError] = useState<string | null>(null);
+
+  const activeProject = useMemo(
+    () => projects.find((p) => p.id === selectedProjectId) ?? projects[0] ?? null,
+    [projects, selectedProjectId]
+  );
+
+  const activeItems = useMemo(() => activeProject?.items ?? [], [activeProject]);
+
+  const activeClass = activeProject
+    ? computePcraClass(activeProject.tipeKonstruksi, activeProject.kelompokPasien)
+    : 'Kelas IV';
+
+  const setColFilter = (key: keyof PcraColumnFilters, value: string) => {
+    setColFilters((prev) => ({ ...prev, [key]: value }));
+  };
+
+  const formOptions = useMemo(() => {
+    const set = new Set<string>(FORM_PEMERIKSAAN_PRESETS);
+    activeItems.forEach((it) => {
+      if (it.formPemeriksaan.trim()) set.add(it.formPemeriksaan.trim());
+    });
+    return Array.from(set);
+  }, [activeItems]);
+
+  const levelCounts = useMemo(
+    () => ({
+      all: activeItems.length,
+      high: activeItems.filter((it) => getRiskLevel(it.dampakAwal * it.probabilitasAwal) === 'High')
+        .length,
+      medium: activeItems.filter(
+        (it) => getRiskLevel(it.dampakAwal * it.probabilitasAwal) === 'Moderate'
+      ).length,
+      low: activeItems.filter((it) => getRiskLevel(it.dampakAwal * it.probabilitasAwal) === 'Low')
+        .length,
+    }),
+    [activeItems]
+  );
+
+  const activeColFilterCount = useMemo(
+    () => Object.values(colFilters).filter((v) => v.trim().length > 0).length,
+    [colFilters]
+  );
+
+  const filteredItems = useMemo(() => {
+    if (printOnlyMode) return activeItems.map((item, idx) => ({ item, rowNo: idx + 1 }));
+    const q = searchText.trim().toLowerCase();
+
+    return activeItems
+      .map((item, idx) => ({ item, rowNo: idx + 1 }))
+      .filter(({ item, rowNo }) => {
+        const rAwal = item.dampakAwal * item.probabilitasAwal;
+        const rSetelah = item.dampakSetelah * item.probabilitasSetelah;
+        const lvlAwal = getRiskLevel(rAwal);
+        const lvlSetelah = getRiskLevel(rSetelah);
+
+        if (filterForm !== 'ALL' && item.formPemeriksaan !== filterForm) return false;
+        if (filterStatus !== 'ALL' && item.status !== filterStatus) return false;
+        if (filterLevel !== 'ALL' && lvlAwal !== filterLevel) return false;
+
+        if (q) {
+          const hit =
+            item.formPemeriksaan.toLowerCase().includes(q) ||
+            item.identifikasiBahaya.toLowerCase().includes(q) ||
+            item.konsekuensiDampak.toLowerCase().includes(q) ||
+            item.jenisPengendali.toLowerCase().includes(q) ||
+            item.langkahPerbaikan.toLowerCase().includes(q) ||
+            item.pic.toLowerCase().includes(q) ||
+            item.tanggalPenyelesaian.toLowerCase().includes(q) ||
+            item.status.toLowerCase().includes(q);
+          if (!hit) return false;
+        }
+
+        if (!matchesText(rowNo, colFilters.no)) return false;
+        if (!matchesText(item.formPemeriksaan, colFilters.formPemeriksaan)) return false;
+        if (!matchesText(item.identifikasiBahaya, colFilters.identifikasiBahaya)) return false;
+        if (!matchesText(item.konsekuensiDampak, colFilters.konsekuensiDampak)) return false;
+        if (!matchesText(item.dampakAwal, colFilters.dAwal)) return false;
+        if (!matchesText(item.probabilitasAwal, colFilters.pAwal)) return false;
+        if (!matchesText(`${rAwal} ${lvlAwal}`, colFilters.rAwal)) return false;
+        if (!matchesText(item.jenisPengendali, colFilters.jenisPengendali)) return false;
+        if (!matchesText(item.langkahPerbaikan, colFilters.langkahPerbaikan)) return false;
+        if (!matchesText(item.dampakSetelah, colFilters.dSetelah)) return false;
+        if (!matchesText(item.probabilitasSetelah, colFilters.pSetelah)) return false;
+        if (!matchesText(`${rSetelah} ${lvlSetelah}`, colFilters.rSetelah)) return false;
+        if (!matchesText(item.pic, colFilters.pic)) return false;
+        if (!matchesText(item.tanggalPenyelesaian, colFilters.tanggalPenyelesaian)) return false;
+        if (!matchesText(item.status, colFilters.status)) return false;
+
+        return true;
+      });
+  }, [activeItems, searchText, filterForm, filterStatus, filterLevel, colFilters, printOnlyMode]);
+
+  const hasFilters =
+    searchText.trim().length > 0 ||
+    filterForm !== 'ALL' ||
+    filterStatus !== 'ALL' ||
+    filterLevel !== 'ALL' ||
+    activeColFilterCount > 0;
+
+  /* ======================== PROJECT HANDLERS ======================== */
+
+  const openAddProjectModal = () => {
     if (!isAdmin) {
       onRequireAdmin();
       return;
     }
     const nextNum = String(projects.length + 1).padStart(2, '0');
-    setEditing(null);
-    setKode(`PCRA-${metadata.tahun}-${nextNum}`);
-    setNamaProyek('');
-    setLokasi('');
-    setKontraktor('');
-    setPic('FMS · K3L · PPI');
-    setPeriode(`Triwulan I ${metadata.tahun}`);
-    setTipeKonstruksi('Tipe C');
-    setKelompokPasien('Tinggi');
-    setStatus('Perencanaan');
-    setPengendalianUdara('');
-    setPengendalianInfeksi('');
-    setPengendalianUtilitas('');
-    setPengendalianKebisingan('');
-    setPengendalianKebakaran('');
-    setPengendalianB3Puing('');
-    setAlurAksesKeamanan('');
-    setFormError(null);
-    setModalOpen(true);
+    setEditingProject(null);
+    setProjKode(`PCRA-${metadata.tahun}-${nextNum}`);
+    setProjNama('');
+    setProjLokasi('');
+    setProjKontraktor('');
+    setProjPic('FMSGA · PPI · HSE');
+    setProjPeriode(`Triwulan I ${metadata.tahun}`);
+    setProjTipe('Tipe C');
+    setProjPasien('Sangat Tinggi');
+    setProjStatus('Perencanaan');
+    setProjError(null);
+    setProjectModalOpen(true);
   };
 
-  const openEditModal = (row: PcraProjectRow) => {
+  const openEditProjectModal = () => {
     if (!isAdmin) {
       onRequireAdmin();
       return;
     }
-    setEditing(row);
-    setKode(row.kode);
-    setNamaProyek(row.namaProyek);
-    setLokasi(row.lokasi);
-    setKontraktor(row.kontraktor);
-    setPic(row.pic);
-    setPeriode(row.periode);
-    setTipeKonstruksi(row.tipeKonstruksi);
-    setKelompokPasien(row.kelompokPasien);
-    setStatus(row.status);
-    setPengendalianUdara(row.pengendalianUdara);
-    setPengendalianInfeksi(row.pengendalianInfeksi);
-    setPengendalianUtilitas(row.pengendalianUtilitas);
-    setPengendalianKebisingan(row.pengendalianKebisingan);
-    setPengendalianKebakaran(row.pengendalianKebakaran);
-    setPengendalianB3Puing(row.pengendalianB3Puing);
-    setAlurAksesKeamanan(row.alurAksesKeamanan);
-    setFormError(null);
-    setModalOpen(true);
+    if (!activeProject) return;
+    setEditingProject(activeProject);
+    setProjKode(activeProject.kode);
+    setProjNama(activeProject.namaProyek);
+    setProjLokasi(activeProject.lokasi);
+    setProjKontraktor(activeProject.kontraktor);
+    setProjPic(activeProject.pic);
+    setProjPeriode(activeProject.periode);
+    setProjTipe(activeProject.tipeKonstruksi);
+    setProjPasien(activeProject.kelompokPasien);
+    setProjStatus(activeProject.status);
+    setProjError(null);
+    setProjectModalOpen(true);
   };
 
-  const computed = useMemo(
-    () =>
-      projects.map((p) => ({
-        ...p,
-        kelas: computePcraClass(p.tipeKonstruksi, p.kelompokPasien),
-      })),
-    [projects]
-  );
-
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return computed.filter((p) => {
-      if (statusFilter !== 'ALL' && p.status !== statusFilter) return false;
-      if (!q) return true;
-      return (
-        p.kode.toLowerCase().includes(q) ||
-        p.namaProyek.toLowerCase().includes(q) ||
-        p.lokasi.toLowerCase().includes(q) ||
-        p.kontraktor.toLowerCase().includes(q) ||
-        p.kelas.toLowerCase().includes(q)
-      );
-    });
-  }, [computed, search, statusFilter]);
-
-  const stats = useMemo(() => {
-    const total = computed.length;
-    const highClass = computed.filter(
-      (p) => p.kelas === 'Kelas III' || p.kelas === 'Kelas IV'
-    ).length;
-    const active = computed.filter((p) => p.status === 'Berjalan').length;
-    const done = computed.filter((p) => p.status === 'Selesai').length;
-    return { total, highClass, active, done };
-  }, [computed]);
-
-  const previewClass = computePcraClass(tipeKonstruksi, kelompokPasien);
-
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSaveProjectInfo = (e: React.FormEvent) => {
     e.preventDefault();
-    const cleanName = namaProyek.trim();
+    const cleanName = projNama.trim();
     if (!cleanName) {
-      setFormError('Nama proyek konstruksi/renovasi wajib diisi.');
+      setProjError('Nama pekerjaan / proyek PCRA wajib diisi.');
       return;
     }
-
-    const normNew = normalizeTextForDuplicate(cleanName);
+    const norm = normalizeTextForDuplicate(cleanName);
     const dup = projects.find(
-      (p) => p.id !== editing?.id && normalizeTextForDuplicate(p.namaProyek) === normNew
+      (p) => p.id !== editingProject?.id && normalizeTextForDuplicate(p.namaProyek) === norm
     );
     if (dup) {
-      setFormError('Proyek PCRA dengan nama yang sama sudah terdaftar. Tidak diperbolehkan duplikat.');
+      setProjError('Proyek PCRA dengan nama yang sama sudah terdaftar.');
       return;
     }
 
-    onSaveProject({
-      id: editing?.id || `pcra-${Date.now()}`,
-      kode: kode.trim() || `PCRA-${metadata.tahun}-${projects.length + 1}`,
+    const nextId = editingProject?.id || `pcra-${Date.now()}`;
+    const updatedProject: PcraProjectRow = {
+      id: nextId,
+      kode: projKode.trim() || `PCRA-${metadata.tahun}-${projects.length + 1}`,
       namaProyek: cleanName,
-      lokasi: lokasi.trim() || 'Area Fasilitas Rumah Sakit',
-      kontraktor: kontraktor.trim() || 'Vendor Terdaftar',
-      pic: pic.trim() || 'FMS · K3L · PPI',
-      periode: periode.trim() || metadata.tahun,
-      tipeKonstruksi,
-      kelompokPasien,
-      status,
-      pengendalianUdara: pengendalianUdara.trim(),
-      pengendalianInfeksi: pengendalianInfeksi.trim(),
-      pengendalianUtilitas: pengendalianUtilitas.trim(),
-      pengendalianKebisingan: pengendalianKebisingan.trim(),
-      pengendalianKebakaran: pengendalianKebakaran.trim(),
-      pengendalianB3Puing: pengendalianB3Puing.trim(),
-      alurAksesKeamanan: alurAksesKeamanan.trim(),
-    });
-    setModalOpen(false);
+      lokasi: projLokasi.trim() || 'Mayapada Hospital Kuningan',
+      kontraktor: projKontraktor.trim() || 'Kontraktor Terdaftar',
+      pic: projPic.trim() || 'FMSGA · PPI · HSE',
+      periode: projPeriode.trim() || metadata.tahun,
+      tipeKonstruksi: projTipe,
+      kelompokPasien: projPasien,
+      status: projStatus,
+      items: editingProject?.items ?? [],
+    };
+    onSaveProject(updatedProject);
+    setSelectedProjectId(nextId);
+    setProjectModalOpen(false);
   };
 
+  /* ======================== ITEM HANDLERS ======================== */
+
+  const openAddItemModal = () => {
+    if (!isAdmin) {
+      onRequireAdmin();
+      return;
+    }
+    if (!activeProject) {
+      openAddProjectModal();
+      return;
+    }
+    setEditingItem(null);
+    setFormPemeriksaan(FORM_PEMERIKSAAN_PRESETS[0]);
+    setCustomFormPemeriksaan('');
+    setIdentifikasiBahaya('');
+    setKonsekuensiDampak('');
+    setDampakAwal(3);
+    setProbabilitasAwal(4);
+    setJenisPengendali('Rekayasa Teknik (Engineering Control), Administrasi, APD');
+    setLangkahPerbaikan('');
+    setDampakSetelah(2);
+    setProbabilitasSetelah(1);
+    setItemPic(activeProject.pic || 'FMSGA, PPI, HSE');
+    setTanggalPenyelesaian(activeProject.periode || metadata.tahun);
+    setItemStatus('Open');
+    setItemError(null);
+    setItemModalOpen(true);
+  };
+
+  const openEditItemModal = (item: PcraAssessmentItem) => {
+    if (!isAdmin) {
+      onRequireAdmin();
+      return;
+    }
+    setEditingItem(item);
+    if (FORM_PEMERIKSAAN_PRESETS.includes(item.formPemeriksaan)) {
+      setFormPemeriksaan(item.formPemeriksaan);
+      setCustomFormPemeriksaan('');
+    } else {
+      setFormPemeriksaan('__CUSTOM__');
+      setCustomFormPemeriksaan(item.formPemeriksaan);
+    }
+    setIdentifikasiBahaya(item.identifikasiBahaya);
+    setKonsekuensiDampak(item.konsekuensiDampak);
+    setDampakAwal(item.dampakAwal);
+    setProbabilitasAwal(item.probabilitasAwal);
+    setJenisPengendali(item.jenisPengendali);
+    setLangkahPerbaikan(item.langkahPerbaikan);
+    setDampakSetelah(item.dampakSetelah);
+    setProbabilitasSetelah(item.probabilitasSetelah);
+    setItemPic(item.pic);
+    setTanggalPenyelesaian(item.tanggalPenyelesaian);
+    setItemStatus(item.status);
+    setItemError(null);
+    setItemModalOpen(true);
+  };
+
+  const handleSaveItem = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeProject) return;
+
+    const finalForm =
+      formPemeriksaan === '__CUSTOM__' ? customFormPemeriksaan.trim() : formPemeriksaan.trim();
+    const cleanBahaya = identifikasiBahaya.trim();
+    if (!finalForm) {
+      setItemError('Form Pemeriksaan wajib diisi.');
+      return;
+    }
+    if (!cleanBahaya) {
+      setItemError('Identifikasi Bahaya wajib diisi.');
+      return;
+    }
+
+    const normForm = normalizeTextForDuplicate(finalForm);
+    const normBahaya = normalizeTextForDuplicate(cleanBahaya);
+    const dup = activeItems.find(
+      (it) =>
+        it.id !== editingItem?.id &&
+        normalizeTextForDuplicate(it.formPemeriksaan) === normForm &&
+        normalizeTextForDuplicate(it.identifikasiBahaya) === normBahaya
+    );
+    if (dup) {
+      setItemError('Isian Identifikasi Bahaya yang sama pada Form Pemeriksaan tersebut sudah ada.');
+      return;
+    }
+
+    const savedItem: PcraAssessmentItem = {
+      id: editingItem?.id || `pcra-item-${Date.now()}`,
+      formPemeriksaan: finalForm,
+      identifikasiBahaya: cleanBahaya,
+      konsekuensiDampak: konsekuensiDampak.trim(),
+      dampakAwal,
+      probabilitasAwal,
+      jenisPengendali: jenisPengendali.trim() || 'Rekayasa Teknik (Engineering Control), Administrasi, APD',
+      langkahPerbaikan: langkahPerbaikan.trim(),
+      dampakSetelah,
+      probabilitasSetelah,
+      pic: itemPic.trim() || activeProject.pic || 'FMSGA · HSE',
+      tanggalPenyelesaian: tanggalPenyelesaian.trim() || activeProject.periode || metadata.tahun,
+      status: itemStatus,
+    };
+
+    const nextItems = editingItem
+      ? activeItems.map((it) => (it.id === editingItem.id ? savedItem : it))
+      : [...activeItems, savedItem];
+
+    onSaveProject({
+      ...activeProject,
+      items: nextItems,
+    });
+    setItemModalOpen(false);
+  };
+
+  const handleDeleteItem = (itemId: string) => {
+    if (!isAdmin) {
+      onRequireAdmin();
+      return;
+    }
+    if (!activeProject) return;
+    onSaveProject({
+      ...activeProject,
+      items: activeItems.filter((it) => it.id !== itemId),
+    });
+  };
+
+  const togglePengendaliTag = (tag: string) => {
+    const parts = jenisPengendali
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (parts.some((p) => p.toLowerCase() === tag.toLowerCase())) {
+      setJenisPengendali(parts.filter((p) => p.toLowerCase() !== tag.toLowerCase()).join(', '));
+    } else {
+      setJenisPengendali([...parts, tag].join(', '));
+    }
+  };
+
+  const mdCol = printOnlyMode || showAllColsMobile ? '' : 'hidden md:table-cell print:table-cell';
+  const lgCol = printOnlyMode || showAllColsMobile ? '' : 'hidden lg:table-cell print:table-cell';
+  const xlCol = printOnlyMode || showAllColsMobile ? '' : 'hidden xl:table-cell print:table-cell';
+
+  const previewRAwal = dampakAwal * probabilitasAwal;
+  const previewRSetelah = dampakSetelah * probabilitasSetelah;
+  const previewProjClass = computePcraClass(projTipe, projPasien);
+
   return (
-    <div className="space-y-5 animate-ios-in">
+    <div className="space-y-4 animate-ios-in">
       <SheetDocumentHeader
-        title={`RISK ASSESSMENT PCRA FMSGA TAHUN ${metadata.tahun}`}
+        title={`IDENTIFIKASI RISIKO PRE CONSTRUCTION RISK ASSESSMENT (PCRA) TAHUN ${metadata.tahun}`}
         metadata={metadata}
         rightExtra={
-          <button
-            type="button"
-            onClick={openAddModal}
-            className="no-print inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-[#003B63] to-[#005A9C] hover:opacity-95 text-white text-xs font-semibold shadow-sm transition-opacity cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Tambah Kajian PCRA</span>
-          </button>
+          !printOnlyMode && (
+            <div className="flex flex-wrap items-center gap-2">
+              {isAdmin ? (
+                <button
+                  type="button"
+                  onClick={openAddItemModal}
+                  className="no-print inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-[#003B63] to-[#005A9C] hover:opacity-95 text-white text-xs font-semibold shadow-sm transition-opacity cursor-pointer whitespace-nowrap"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Tambah Risiko PCRA</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={onRequireAdmin}
+                  className="no-print inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/80 border border-slate-200 text-xs font-medium text-slate-600 hover:text-[#003B63] cursor-pointer whitespace-nowrap"
+                >
+                  <Lock className="w-3.5 h-3.5" />
+                  <span>Mode Lihat Saja</span>
+                </button>
+              )}
+            </div>
+          )
         }
       />
 
-      {/* Executive KPI Strip */}
-      <section className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-        <div className="liquid-glass liquid-glass-card glow-blue p-4 flex flex-col justify-between gap-2">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-[#005A9C]">
-              Total Kajian PCRA
-            </span>
-            <HardHat className="w-4 h-4 text-[#005A9C] opacity-80" />
-          </div>
-          <div className="text-3xl font-extrabold text-[#003B63] font-mono tabular-nums">
-            {stats.total}
-          </div>
-          <div className="text-[11px] text-slate-500">Pre-Construction Risk Assessment</div>
-        </div>
+      {/* Project Header Banner (Matches Screenshot Sub-header + Multi-Project Switcher) */}
+      <div className="liquid-glass p-4 space-y-2.5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0 flex-1 space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              {projects.length > 1 && !printOnlyMode ? (
+                <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-500">
+                  <Building2 className="w-3.5 h-3.5 text-[#005A9C]" />
+                  <span>Proyek:</span>
+                  <select
+                    value={activeProject?.id ?? ''}
+                    onChange={(e) => {
+                      setSelectedProjectId(e.target.value);
+                      setFilterForm('ALL');
+                      setFilterStatus('ALL');
+                      setFilterLevel('ALL');
+                      setColFilters(EMPTY_PCRA_FILTERS);
+                    }}
+                    className="px-2.5 py-1 rounded-xl border border-[#C6DCEB] bg-white text-xs font-bold text-[#003B63] max-w-md focus:outline-none focus:border-[#005A9C]"
+                  >
+                    {projects.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.kode} — {p.namaProyek}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ) : null}
+              <h2 className="text-sm font-bold text-[#003B63] leading-snug">
+                {activeProject ? activeProject.namaProyek : 'Belum ada proyek PCRA terdaftar'}
+              </h2>
+            </div>
 
-        <div className="liquid-glass liquid-glass-card glow-red p-4 flex flex-col justify-between gap-2">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-[#B91C1C]">
-              Kelas III &amp; IV
-            </span>
-            <AlertTriangle className="w-4 h-4 text-[#DC2626] opacity-85" />
+            {activeProject && (
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-600">
+                <span>
+                  Kontraktor: <strong className="text-slate-800">{activeProject.kontraktor}</strong>
+                </span>
+                <span aria-hidden="true" className="text-slate-300">·</span>
+                <span>
+                  Pelaksanaan: <strong className="text-slate-800">{activeProject.periode}</strong>
+                </span>
+                <span aria-hidden="true" className="text-slate-300">·</span>
+                <span>
+                  {activeProject.tipeKonstruksi}, Risiko {activeProject.kelompokPasien}
+                </span>
+                <span aria-hidden="true" className="text-slate-300">·</span>
+                <span
+                  className={`inline-flex items-center px-2 py-0.5 rounded-md border text-[11px] font-bold ${getClassBadgeStyle(
+                    activeClass
+                  )}`}
+                >
+                  ICRA {activeClass}
+                </span>
+              </div>
+            )}
           </div>
-          <div className="text-3xl font-extrabold text-[#DC2626] font-mono tabular-nums">
-            {stats.highClass}
-          </div>
-          <div className="text-[11px] text-slate-500">Wajib barikade ketat &amp; persetujuan PPI</div>
-        </div>
 
-        <div className="liquid-glass liquid-glass-card glow-amber p-4 flex flex-col justify-between gap-2">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-[#B45309]">
-              Sedang Berjalan
-            </span>
-            <ClipboardList className="w-4 h-4 text-[#D97706] opacity-85" />
-          </div>
-          <div className="text-3xl font-extrabold text-[#D97706] font-mono tabular-nums">
-            {stats.active}
-          </div>
-          <div className="text-[11px] text-slate-500">Proyek dalam pengawasan lapangan</div>
-        </div>
-
-        <div className="liquid-glass liquid-glass-card glow-green p-4 flex flex-col justify-between gap-2">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-[#15803D]">
-              Selesai Terverifikasi
-            </span>
-            <CheckCircle2 className="w-4 h-4 text-[#009E49] opacity-85" />
-          </div>
-          <div className="text-3xl font-extrabold text-[#009E49] font-mono tabular-nums">
-            {stats.done}
-          </div>
-          <div className="text-[11px] text-slate-500">Lulus inspeksi pasca konstruksi</div>
-        </div>
-      </section>
-
-      {/* Compact PCRA/ICRA Precaution Matrix Reference */}
-      <div className="liquid-glass p-4 overflow-x-auto ehs-scroll">
-        <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
-          <div className="flex items-center gap-2">
-            <ShieldAlert className="w-4 h-4 text-[#005A9C]" />
-            <h2 className="text-xs font-bold uppercase tracking-wider text-[#003B63]">
-              Matriks Penentuan Kelas Kewaspadaan PCRA / ICRA Rumah Sakit
-            </h2>
-          </div>
-          <span className="text-[11px] text-slate-500">
-            Tipe Aktivitas Konstruksi (A–D) × Kelompok Risiko Pasien
-          </span>
-        </div>
-        <table className="w-full border-collapse text-[11px] min-w-[600px]">
-          <thead>
-            <tr className="bg-[#003B63] text-white">
-              <th className="border border-slate-300/60 px-3 py-1.5 text-left">
-                Kelompok Risiko Pasien
-              </th>
-              <th className="border border-slate-300/60 px-3 py-1.5 text-center">Tipe A</th>
-              <th className="border border-slate-300/60 px-3 py-1.5 text-center">Tipe B</th>
-              <th className="border border-slate-300/60 px-3 py-1.5 text-center">Tipe C</th>
-              <th className="border border-slate-300/60 px-3 py-1.5 text-center">Tipe D</th>
-            </tr>
-          </thead>
-          <tbody>
-            {PATIENT_RISK_GROUPS.map((g) => (
-              <tr key={g.value} className="bg-white/80">
-                <td className="border border-slate-200 px-3 py-1.5 font-semibold text-[#003B63]">
-                  {g.value}{' '}
-                  <span className="font-normal text-slate-500">({g.desc})</span>
-                </td>
-                {(['Tipe A', 'Tipe B', 'Tipe C', 'Tipe D'] as PcraConstructionType[]).map((t) => {
-                  const cls = computePcraClass(t, g.value);
-                  return (
-                    <td key={t} className="border border-slate-200 px-2 py-1.5 text-center">
-                      <span
-                        className={`inline-block px-2 py-0.5 rounded-md border font-bold text-[10.5px] ${getClassBadgeStyle(
-                          cls
-                        )}`}
-                      >
-                        {cls}
-                      </span>
-                    </td>
-                  );
-                })}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-
-      {/* Filter Bar */}
-      <div className="no-print liquid-glass p-3.5 flex flex-wrap items-center justify-between gap-3">
-        <div className="relative flex-1 min-w-[220px] max-w-md">
-          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Cari kode PCRA, nama proyek, lokasi, atau kontraktor..."
-            className="w-full pl-8 pr-3 py-2 rounded-xl bg-white/90 border border-slate-200 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#005A9C]/25"
-          />
-        </div>
-
-        <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => setStatusFilter('ALL')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
-              statusFilter === 'ALL'
-                ? 'bg-[#003B63] text-white'
-                : 'bg-white/80 text-slate-700 hover:bg-white border border-slate-200'
-            }`}
-          >
-            Semua ({projects.length})
-          </button>
-          {STATUS_LIST.map((st) => (
-            <button
-              key={st}
-              type="button"
-              onClick={() => setStatusFilter(st)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
-                statusFilter === st
-                  ? 'bg-[#005A9C] text-white'
-                  : 'bg-white/80 text-slate-700 hover:bg-white border border-slate-200'
-              }`}
-            >
-              {st}
-            </button>
-          ))}
+          {!printOnlyMode && isAdmin && (
+            <div className="no-print flex flex-wrap items-center gap-1.5 shrink-0">
+              {activeProject && (
+                <button
+                  type="button"
+                  onClick={openEditProjectModal}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white/85 hover:bg-white border border-[#C6DCEB] text-xs font-semibold text-[#003B63] cursor-pointer whitespace-nowrap"
+                >
+                  <Settings2 className="w-3.5 h-3.5 text-[#005A9C]" />
+                  <span>Edit Info Proyek</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={openAddProjectModal}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white/85 hover:bg-white border border-[#C6DCEB] text-xs font-semibold text-[#005A9C] cursor-pointer whitespace-nowrap"
+              >
+                <FolderPlus className="w-3.5 h-3.5" />
+                <span>Proyek Baru</span>
+              </button>
+              {activeProject && projects.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const nextProj = projects.find((p) => p.id !== activeProject.id);
+                    onDeleteProject(activeProject.id);
+                    if (nextProj) setSelectedProjectId(nextProj.id);
+                  }}
+                  title="Hapus proyek PCRA aktif"
+                  className="p-1.5 rounded-xl bg-white/85 hover:bg-rose-50 border border-rose-200 text-rose-600 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          )}
         </div>
       </div>
 
-      {/* Project PCRA Cards */}
-      <div className="space-y-4">
-        {filtered.length === 0 ? (
-          <div className="liquid-glass p-10 text-center text-xs text-slate-500">
-            Belum ada kajian Risk Assessment PCRA yang sesuai filter.
-          </div>
-        ) : (
-          filtered.map((proj) => (
-            <article key={proj.id} className="liquid-glass overflow-hidden">
-              <div className="px-5 py-3.5 bg-gradient-to-r from-[#003B63] to-[#005A9C] text-white flex flex-wrap items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2 text-[10.5px] font-mono text-sky-200">
-                    <span className="font-bold">{proj.kode}</span>
-                    <span>·</span>
-                    <span>{proj.periode}</span>
-                    <span>·</span>
-                    <span>PIC: {proj.pic}</span>
-                  </div>
-                  <h3 className="mt-0.5 text-sm font-bold leading-snug">{proj.namaProyek}</h3>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  <span
-                    className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold ${getClassBadgeStyle(
-                      proj.kelas
-                    )}`}
+      {/* Filter Bar — Identical ergonomic structure to Risk Assessment All */}
+      {!printOnlyMode && (
+        <div className="no-print liquid-glass p-3.5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[240px]">
+              <div className="relative flex-1 min-w-[200px] max-w-xs">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={searchText}
+                  onChange={(e) => setSearchText(e.target.value)}
+                  placeholder="Cari bahaya, dampak, perbaikan, atau PIC..."
+                  className="w-full pl-8 pr-8 py-2 text-xs rounded-xl border border-[#C6DCEB] bg-white/90 focus:bg-white focus:outline-none focus:border-[#005A9C]"
+                />
+                {searchText && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchText('')}
+                    aria-label="Hapus pencarian"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
                   >
-                    {proj.kelas} ({proj.tipeKonstruksi} · {proj.kelompokPasien})
-                  </span>
-                  <span
-                    className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold ${getStatusBadgeStyle(
-                      proj.status
-                    )}`}
-                  >
-                    {proj.status}
-                  </span>
-                  <div className="no-print flex items-center gap-1 ml-1">
-                    <button
-                      type="button"
-                      onClick={() => openEditModal(proj)}
-                      title="Edit Kajian PCRA"
-                      className="p-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white transition-colors cursor-pointer"
-                    >
-                      <Edit3 className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (!isAdmin) {
-                          onRequireAdmin();
-                          return;
-                        }
-                        onDeleteProject(proj.id);
-                      }}
-                      title="Hapus Kajian PCRA"
-                      className="p-1.5 rounded-lg bg-white/15 hover:bg-rose-500 text-white transition-colors cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
               </div>
 
-              <div className="p-4 bg-white/80 space-y-3">
-                <div className="flex flex-wrap items-center gap-4 text-xs text-slate-600 pb-2.5 border-b border-slate-200/80">
-                  <span className="inline-flex items-center gap-1.5 font-semibold text-[#003B63]">
-                    <Building2 className="w-3.5 h-3.5 text-[#005A9C]" />
-                    Lokasi: {proj.lokasi}
-                  </span>
+              <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-500">
+                <span>Form:</span>
+                <select
+                  value={filterForm}
+                  onChange={(e) => setFilterForm(e.target.value)}
+                  aria-label="Filter Form Pemeriksaan PCRA"
+                  className="px-2.5 py-2 text-xs font-semibold rounded-xl border border-[#C6DCEB] bg-white/90 text-slate-700 focus:outline-none focus:border-[#005A9C] max-w-[220px]"
+                >
+                  <option value="ALL">Semua</option>
+                  {formOptions.map((opt) => (
+                    <option key={opt} value={opt}>
+                      {opt}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-500">
+                <span>Status:</span>
+                <select
+                  value={filterStatus}
+                  onChange={(e) => setFilterStatus(e.target.value as PcraItemStatus | 'ALL')}
+                  aria-label="Filter Status PCRA"
+                  className="px-2.5 py-2 text-xs font-semibold rounded-xl border border-[#C6DCEB] bg-white/90 text-slate-700 focus:outline-none focus:border-[#005A9C]"
+                >
+                  <option value="ALL">Semua</option>
+                  {ITEM_STATUS_LIST.map((st) => (
+                    <option key={st} value={st}>
+                      {st}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              {hasFilters && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchText('');
+                    setFilterForm('ALL');
+                    setFilterStatus('ALL');
+                    setFilterLevel('ALL');
+                    setColFilters(EMPTY_PCRA_FILTERS);
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-white/80 hover:bg-white border border-[#C6DCEB] text-xs font-semibold text-[#005A9C] hover:text-[#003B63] cursor-pointer whitespace-nowrap"
+                >
+                  <RotateCcw className="w-3 h-3" />
                   <span>
-                    Kontraktor: <strong className="text-slate-800">{proj.kontraktor}</strong>
+                    Reset{activeColFilterCount > 0 ? ` · ${activeColFilterCount} Kolom` : ''}
                   </span>
-                </div>
+                </button>
+              )}
+            </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3 text-[11.5px]">
-                  <div className="rounded-xl bg-white border border-slate-200/90 p-3">
-                    <div className="text-[10.5px] font-bold uppercase text-[#005A9C] mb-1">
-                      1. Kualitas Udara &amp; Debu
-                    </div>
-                    <p className="text-slate-700 leading-relaxed">
-                      {proj.pengendalianUdara || '—'}
-                    </p>
-                  </div>
-                  <div className="rounded-xl bg-white border border-slate-200/90 p-3">
-                    <div className="text-[10.5px] font-bold uppercase text-[#005A9C] mb-1">
-                      2. Pengendalian Infeksi (ICRA)
-                    </div>
-                    <p className="text-slate-700 leading-relaxed">
-                      {proj.pengendalianInfeksi || '—'}
-                    </p>
-                  </div>
-                  <div className="rounded-xl bg-white border border-slate-200/90 p-3">
-                    <div className="text-[10.5px] font-bold uppercase text-[#005A9C] mb-1">
-                      3. Utilitas (Listrik, Air, Gas)
-                    </div>
-                    <p className="text-slate-700 leading-relaxed">
-                      {proj.pengendalianUtilitas || '—'}
-                    </p>
-                  </div>
-                  <div className="rounded-xl bg-white border border-slate-200/90 p-3">
-                    <div className="text-[10.5px] font-bold uppercase text-[#005A9C] mb-1">
-                      4. Kebisingan &amp; Getaran
-                    </div>
-                    <p className="text-slate-700 leading-relaxed">
-                      {proj.pengendalianKebisingan || '—'}
-                    </p>
-                  </div>
-                  <div className="rounded-xl bg-white border border-slate-200/90 p-3">
-                    <div className="text-[10.5px] font-bold uppercase text-[#005A9C] mb-1">
-                      5. Keselamatan Kebakaran
-                    </div>
-                    <p className="text-slate-700 leading-relaxed">
-                      {proj.pengendalianKebakaran || '—'}
-                    </p>
-                  </div>
-                  <div className="rounded-xl bg-white border border-slate-200/90 p-3">
-                    <div className="text-[10.5px] font-bold uppercase text-[#005A9C] mb-1">
-                      6. Pengelolaan B3 &amp; Puing
-                    </div>
-                    <p className="text-slate-700 leading-relaxed">
-                      {proj.pengendalianB3Puing || '—'}
-                    </p>
-                  </div>
-                  <div className="rounded-xl bg-white border border-slate-200/90 p-3 md:col-span-2">
-                    <div className="text-[10.5px] font-bold uppercase text-[#005A9C] mb-1">
-                      7. Alur Akses, APD Pekerja &amp; Keamanan
-                    </div>
-                    <p className="text-slate-700 leading-relaxed">
-                      {proj.alurAksesKeamanan || '—'}
-                    </p>
-                  </div>
-                </div>
-              </div>
-            </article>
-          ))
-        )}
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setShowAllColsMobile((v) => !v)}
+                className="xl:hidden inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/85 hover:bg-white border border-[#C6DCEB] text-xs font-semibold text-[#003B63] whitespace-nowrap cursor-pointer"
+              >
+                <Columns3 className="w-3.5 h-3.5 text-[#005A9C]" />
+                <span>{showAllColsMobile ? 'Mode Ringkas' : 'Semua Kolom'}</span>
+              </button>
+              <span className="text-xs text-slate-500 font-mono tabular-nums whitespace-nowrap">
+                {filteredItems.length} / {activeItems.length} Item
+              </span>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2 border-t border-white/75">
+            <RiskLevelFilterPills
+              value={filterLevel}
+              onChange={setFilterLevel}
+              counts={levelCounts}
+            />
+            <span className="text-[11px] text-slate-500">
+              Penilaian Resiko: D (Dampak) × P (Probabilitas) = R (Risiko)
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* Main PCRA Table — Exact Excel Screenshot Columns + Risk Assessment All Sticky/Filter Ergonomics */}
+      <div className="liquid-glass overflow-hidden">
+        <div className={`${printOnlyMode ? '' : 'max-h-[72vh] overflow-auto ehs-scroll'}`}>
+          <table className="w-full border-collapse">
+            <thead className="sticky top-0 z-20">
+              <tr className="bg-[#003B63] text-white text-[11px] tracking-wide">
+                <th
+                  rowSpan={2}
+                  className="px-2.5 py-2.5 text-center align-middle font-bold border border-[#002D4C] w-[52px] min-w-[52px] max-w-[52px] sticky left-0 z-30 bg-[#003B63] sticky-col-print-reset"
+                >
+                  No
+                </th>
+                <th
+                  rowSpan={2}
+                  className="px-3 py-2.5 text-center align-middle font-bold border border-[#002D4C] w-[160px] min-w-[160px] max-w-[180px] sticky left-[52px] z-30 bg-[#003B63] sticky-col-divider sticky-col-print-reset"
+                >
+                  Form Pemeriksaan
+                </th>
+                <th
+                  rowSpan={2}
+                  className="px-3 py-2.5 text-center align-middle font-bold border border-[#002D4C] min-w-[230px] max-w-[280px]"
+                >
+                  Identifikasi Bahaya
+                </th>
+                <th
+                  rowSpan={2}
+                  className={`${lgCol} px-3 py-2.5 text-center align-middle font-bold border border-[#002D4C] min-w-[210px] max-w-[260px]`}
+                >
+                  Konsekuensi / Dampak
+                </th>
+                <th
+                  colSpan={3}
+                  className="px-2 py-2 text-center align-middle font-bold border border-[#002D4C] bg-[#005A9C]"
+                >
+                  Penilaian Resiko
+                </th>
+                <th
+                  rowSpan={2}
+                  className={`${xlCol} px-3 py-2.5 text-center align-middle font-bold border border-[#002D4C] min-w-[155px] max-w-[185px]`}
+                >
+                  Jenis Pengendali
+                </th>
+                <th
+                  rowSpan={2}
+                  className={`${mdCol} px-3 py-2.5 text-center align-middle font-bold border border-[#002D4C] min-w-[260px] max-w-[330px]`}
+                >
+                  Langkah Perbaikan
+                </th>
+                <th
+                  colSpan={3}
+                  className="px-2 py-2 text-center align-middle font-bold border border-[#002D4C] bg-[#007A3D]"
+                >
+                  Setelah Perbaikan
+                </th>
+                <th
+                  rowSpan={2}
+                  className={`${lgCol} px-3 py-2.5 text-center align-middle font-bold border border-[#002D4C] min-w-[160px] max-w-[200px]`}
+                >
+                  PIC
+                </th>
+                <th
+                  rowSpan={2}
+                  className={`${xlCol} px-3 py-2.5 text-center align-middle font-bold border border-[#002D4C] min-w-[115px] whitespace-nowrap`}
+                >
+                  Tanggal Penyelesaian
+                </th>
+                <th
+                  rowSpan={2}
+                  className="px-3 py-2.5 text-center align-middle font-bold border border-[#002D4C] min-w-[115px] whitespace-nowrap"
+                >
+                  Status
+                </th>
+                {!printOnlyMode && isAdmin && (
+                  <th
+                    rowSpan={2}
+                    className="no-print px-2.5 py-2.5 text-center align-middle font-bold border border-[#002D4C] w-[78px] min-w-[78px]"
+                  >
+                    Aksi
+                  </th>
+                )}
+              </tr>
+              <tr className="text-white text-[10.5px] tracking-wide">
+                <th className="px-2 py-1.5 text-center align-middle font-bold border border-[#002D4C] bg-[#004A80] w-[46px] min-w-[46px]">
+                  D
+                </th>
+                <th className="px-2 py-1.5 text-center align-middle font-bold border border-[#002D4C] bg-[#004A80] w-[46px] min-w-[46px]">
+                  P
+                </th>
+                <th className="px-2 py-1.5 text-center align-middle font-bold border border-[#002D4C] bg-[#004A80] w-[72px] min-w-[72px]">
+                  R
+                </th>
+                <th className="px-2 py-1.5 text-center align-middle font-bold border border-[#007A3D] bg-[#009E49] w-[46px] min-w-[46px]">
+                  D
+                </th>
+                <th className="px-2 py-1.5 text-center align-middle font-bold border border-[#007A3D] bg-[#009E49] w-[46px] min-w-[46px]">
+                  P
+                </th>
+                <th className="px-2 py-1.5 text-center align-middle font-bold border border-[#007A3D] bg-[#009E49] w-[72px] min-w-[72px]">
+                  R
+                </th>
+              </tr>
+
+              {/* Independent Per-Column Filter Row */}
+              {!printOnlyMode && (
+                <tr className="no-print bg-[#EBF4FA] text-slate-700">
+                  <th className="p-1.5 border border-[#C6DCEB] sticky left-0 z-30 bg-[#EBF4FA] sticky-col-print-reset">
+                    <ColumnFilterInput
+                      value={colFilters.no}
+                      onChange={(v) => setColFilter('no', v)}
+                      placeholder="No"
+                      ariaLabel="Filter kolom No PCRA"
+                      align="center"
+                    />
+                  </th>
+                  <th className="p-1.5 border border-[#C6DCEB] sticky left-[52px] z-30 bg-[#EBF4FA] sticky-col-divider sticky-col-print-reset">
+                    <ColumnFilterInput
+                      value={colFilters.formPemeriksaan}
+                      onChange={(v) => setColFilter('formPemeriksaan', v)}
+                      placeholder="Form..."
+                      ariaLabel="Filter kolom Form Pemeriksaan PCRA"
+                    />
+                  </th>
+                  <th className="p-1.5 border border-[#C6DCEB]">
+                    <ColumnFilterInput
+                      value={colFilters.identifikasiBahaya}
+                      onChange={(v) => setColFilter('identifikasiBahaya', v)}
+                      placeholder="Bahaya..."
+                      ariaLabel="Filter kolom Identifikasi Bahaya PCRA"
+                    />
+                  </th>
+                  <th className={`${lgCol} p-1.5 border border-[#C6DCEB]`}>
+                    <ColumnFilterInput
+                      value={colFilters.konsekuensiDampak}
+                      onChange={(v) => setColFilter('konsekuensiDampak', v)}
+                      placeholder="Dampak..."
+                      ariaLabel="Filter kolom Konsekuensi Dampak PCRA"
+                    />
+                  </th>
+                  <th className="p-1 border border-[#C6DCEB]">
+                    <ColumnFilterInput
+                      value={colFilters.dAwal}
+                      onChange={(v) => setColFilter('dAwal', v)}
+                      placeholder="D"
+                      ariaLabel="Filter kolom D Awal PCRA"
+                      align="center"
+                    />
+                  </th>
+                  <th className="p-1 border border-[#C6DCEB]">
+                    <ColumnFilterInput
+                      value={colFilters.pAwal}
+                      onChange={(v) => setColFilter('pAwal', v)}
+                      placeholder="P"
+                      ariaLabel="Filter kolom P Awal PCRA"
+                      align="center"
+                    />
+                  </th>
+                  <th className="p-1 border border-[#C6DCEB]">
+                    <ColumnFilterInput
+                      value={colFilters.rAwal}
+                      onChange={(v) => setColFilter('rAwal', v)}
+                      placeholder="R"
+                      ariaLabel="Filter kolom R Awal PCRA"
+                      align="center"
+                    />
+                  </th>
+                  <th className={`${xlCol} p-1.5 border border-[#C6DCEB]`}>
+                    <ColumnFilterInput
+                      value={colFilters.jenisPengendali}
+                      onChange={(v) => setColFilter('jenisPengendali', v)}
+                      placeholder="Pengendali..."
+                      ariaLabel="Filter kolom Jenis Pengendali PCRA"
+                    />
+                  </th>
+                  <th className={`${mdCol} p-1.5 border border-[#C6DCEB]`}>
+                    <ColumnFilterInput
+                      value={colFilters.langkahPerbaikan}
+                      onChange={(v) => setColFilter('langkahPerbaikan', v)}
+                      placeholder="Langkah perbaikan..."
+                      ariaLabel="Filter kolom Langkah Perbaikan PCRA"
+                    />
+                  </th>
+                  <th className="p-1 border border-[#C6DCEB]">
+                    <ColumnFilterInput
+                      value={colFilters.dSetelah}
+                      onChange={(v) => setColFilter('dSetelah', v)}
+                      placeholder="D"
+                      ariaLabel="Filter kolom D Setelah Perbaikan PCRA"
+                      align="center"
+                    />
+                  </th>
+                  <th className="p-1 border border-[#C6DCEB]">
+                    <ColumnFilterInput
+                      value={colFilters.pSetelah}
+                      onChange={(v) => setColFilter('pSetelah', v)}
+                      placeholder="P"
+                      ariaLabel="Filter kolom P Setelah Perbaikan PCRA"
+                      align="center"
+                    />
+                  </th>
+                  <th className="p-1 border border-[#C6DCEB]">
+                    <ColumnFilterInput
+                      value={colFilters.rSetelah}
+                      onChange={(v) => setColFilter('rSetelah', v)}
+                      placeholder="R"
+                      ariaLabel="Filter kolom R Setelah Perbaikan PCRA"
+                      align="center"
+                    />
+                  </th>
+                  <th className={`${lgCol} p-1.5 border border-[#C6DCEB]`}>
+                    <ColumnFilterInput
+                      value={colFilters.pic}
+                      onChange={(v) => setColFilter('pic', v)}
+                      placeholder="PIC..."
+                      ariaLabel="Filter kolom PIC PCRA"
+                    />
+                  </th>
+                  <th className={`${xlCol} p-1.5 border border-[#C6DCEB]`}>
+                    <ColumnFilterInput
+                      value={colFilters.tanggalPenyelesaian}
+                      onChange={(v) => setColFilter('tanggalPenyelesaian', v)}
+                      placeholder="Tanggal..."
+                      ariaLabel="Filter kolom Tanggal Penyelesaian PCRA"
+                      align="center"
+                    />
+                  </th>
+                  <th className="p-1.5 border border-[#C6DCEB]">
+                    <ColumnFilterInput
+                      value={colFilters.status}
+                      onChange={(v) => setColFilter('status', v)}
+                      placeholder="Status..."
+                      ariaLabel="Filter kolom Status PCRA"
+                      align="center"
+                    />
+                  </th>
+                  {isAdmin && <th className="no-print p-1.5 border border-[#C6DCEB]" />}
+                </tr>
+              )}
+            </thead>
+            <tbody>
+              {filteredItems.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={isAdmin && !printOnlyMode ? 16 : 15}
+                    className="px-6 py-10 text-center text-xs text-slate-500 bg-white/75"
+                  >
+                    Belum ada baris identifikasi risiko PCRA yang sesuai filter.
+                  </td>
+                </tr>
+              ) : (
+                filteredItems.map(({ item, rowNo }, idx) => {
+                  const isOdd = idx % 2 === 1;
+                  const rowBg = isOdd ? 'bg-[#F2F8FC]/90' : 'bg-white/95';
+                  const stickyCellBg = isOdd ? 'bg-[#F2F8FC]' : 'bg-white';
+                  const rAwal = item.dampakAwal * item.probabilitasAwal;
+                  const rSetelah = item.dampakSetelah * item.probabilitasSetelah;
+
+                  return (
+                    <tr
+                      key={item.id}
+                      className={`${rowBg} hover:bg-[#E6F3FB] transition-colors group`}
+                    >
+                      <td
+                        className={`px-2.5 py-2.5 text-center align-top font-mono text-xs font-bold text-[#003B63] border border-slate-200/90 tabular-nums sticky left-0 z-10 ${stickyCellBg} group-hover:bg-[#E6F3FB] sticky-col-print-reset`}
+                      >
+                        {rowNo}
+                      </td>
+                      <td
+                        className={`px-3 py-2.5 text-left align-top text-xs font-bold text-[#003B63] leading-snug border border-slate-200/90 sticky left-[52px] z-10 ${stickyCellBg} group-hover:bg-[#E6F3FB] sticky-col-divider sticky-col-print-reset`}
+                      >
+                        {item.formPemeriksaan}
+                      </td>
+                      <td className="px-3 py-2.5 text-left align-top text-[12.5px] leading-relaxed text-slate-900 border border-slate-200/90 whitespace-pre-line">
+                        {item.identifikasiBahaya}
+                      </td>
+                      <td
+                        className={`${lgCol} px-3 py-2.5 text-left align-top text-[12.5px] leading-relaxed text-slate-700 border border-slate-200/90 whitespace-pre-line`}
+                      >
+                        {item.konsekuensiDampak || '—'}
+                      </td>
+                      <td className="px-2 py-2.5 text-center align-middle font-mono text-xs font-bold text-[#003B63] border border-slate-200/90 tabular-nums">
+                        {item.dampakAwal}
+                      </td>
+                      <td className="px-2 py-2.5 text-center align-middle font-mono text-xs font-bold text-[#003B63] border border-slate-200/90 tabular-nums">
+                        {item.probabilitasAwal}
+                      </td>
+                      <td className="px-2 py-2.5 text-center align-middle border border-slate-200/90">
+                        <RiskScoreCell score={rAwal} compact />
+                      </td>
+                      <td
+                        className={`${xlCol} px-3 py-2.5 text-center align-middle text-xs text-slate-700 leading-snug border border-slate-200/90`}
+                      >
+                        {item.jenisPengendali || '—'}
+                      </td>
+                      <td
+                        className={`${mdCol} px-3 py-2.5 text-left align-top text-[12.5px] leading-relaxed text-slate-800 border border-slate-200/90 whitespace-pre-line`}
+                      >
+                        {item.langkahPerbaikan || '—'}
+                      </td>
+                      <td className="px-2 py-2.5 text-center align-middle font-mono text-xs font-bold text-[#007A3D] border border-slate-200/90 tabular-nums">
+                        {item.dampakSetelah}
+                      </td>
+                      <td className="px-2 py-2.5 text-center align-middle font-mono text-xs font-bold text-[#007A3D] border border-slate-200/90 tabular-nums">
+                        {item.probabilitasSetelah}
+                      </td>
+                      <td className="px-2 py-2.5 text-center align-middle border border-slate-200/90">
+                        <RiskScoreCell score={rSetelah} compact />
+                      </td>
+                      <td
+                        className={`${lgCol} px-3 py-2.5 text-left align-middle text-xs text-slate-700 leading-snug border border-slate-200/90 whitespace-pre-line`}
+                      >
+                        {item.pic || '—'}
+                      </td>
+                      <td
+                        className={`${xlCol} px-3 py-2.5 text-center align-middle text-xs font-medium text-slate-700 border border-slate-200/90 whitespace-nowrap`}
+                      >
+                        {item.tanggalPenyelesaian || '—'}
+                      </td>
+                      <td className="px-2.5 py-2.5 text-center align-middle border border-slate-200/90">
+                        <span
+                          className={`inline-flex items-center justify-center rounded-lg border px-2 py-1 text-[11px] font-bold whitespace-nowrap ${getItemStatusStyle(
+                            item.status
+                          )}`}
+                        >
+                          {item.status}
+                        </span>
+                      </td>
+                      {!printOnlyMode && isAdmin && (
+                        <td className="no-print px-2 py-2.5 text-center align-middle border border-slate-200/90">
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => openEditItemModal(item)}
+                              title="Edit item PCRA"
+                              className="p-1.5 rounded-lg text-[#005A9C] hover:bg-[#005A9C]/10 cursor-pointer"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteItem(item.id)}
+                              title="Hapus item PCRA"
+                              className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      )}
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
       </div>
 
-      {/* Add / Edit PCRA Modal */}
-      {modalOpen && (
+      {/* Add / Edit Item PCRA Modal (Structured like Risk Assessment All Editor Modal) */}
+      {itemModalOpen && (
         <div
-          className="no-print fixed inset-0 z-50 bg-[#002847]/40 backdrop-blur-sm flex items-center justify-center p-4"
+          className="no-print fixed inset-0 z-50 bg-[#003B63]/35 backdrop-blur-sm flex items-center justify-center p-4 animate-ios-in"
           role="dialog"
           aria-modal="true"
         >
-          <div className="liquid-glass-strong w-full max-w-3xl max-h-[92vh] flex flex-col overflow-hidden animate-ios-in">
-            <div className="px-5 py-3.5 border-b border-white/80 bg-white/70 flex items-center justify-between">
+          <div className="fixed inset-0" aria-hidden="true" onClick={() => setItemModalOpen(false)} />
+          <div className="relative z-10 w-full max-w-4xl liquid-glass-strong overflow-hidden max-h-[92vh] flex flex-col">
+            <div className="h-1.5 mayapada-accent-bar shrink-0" />
+            <div className="px-6 py-4 border-b border-slate-200/75 flex items-center justify-between gap-3 shrink-0">
               <div>
-                <h3 className="text-sm font-bold text-[#003B63]">
-                  {editing ? 'Edit Kajian Risk Assessment PCRA' : 'Tambah Kajian Risk Assessment PCRA'}
+                <h3 className="text-base font-bold text-[#003B63]">
+                  {editingItem ? 'Edit Identifikasi Risiko PCRA' : 'Tambah Identifikasi Risiko PCRA'}
                 </h3>
-                <p className="text-[11px] text-slate-500">
-                  Kelas Kewaspadaan Otomatis:{' '}
-                  <strong className="text-[#003B63]">{previewClass}</strong>
+                <p className="text-[11px] text-slate-500 mt-0.5 truncate max-w-2xl">
+                  {activeProject?.namaProyek}
                 </p>
               </div>
               <button
                 type="button"
-                onClick={() => setModalOpen(false)}
+                onClick={() => setItemModalOpen(false)}
+                aria-label="Tutup modal PCRA"
+                className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100/80 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={handleSaveItem}
+              className="p-6 space-y-4 overflow-y-auto ehs-scroll text-xs"
+            >
+              {itemError && (
+                <div
+                  role="alert"
+                  className="rounded-xl bg-rose-50 border border-rose-300 px-3.5 py-2.5 flex items-start gap-2 text-rose-800 font-semibold"
+                >
+                  <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                  <span>{itemError}</span>
+                </div>
+              )}
+
+              {/* Form Pemeriksaan & Status */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <label className="sm:col-span-2 block">
+                  <span className="font-semibold text-slate-700">FORM PEMERIKSAAN *</span>
+                  <select
+                    value={formPemeriksaan}
+                    onChange={(e) => {
+                      setFormPemeriksaan(e.target.value);
+                      setItemError(null);
+                    }}
+                    className="mt-1 w-full px-3 py-2 rounded-xl border border-[#C6DCEB] bg-white focus:outline-none focus:border-[#005A9C]"
+                  >
+                    {FORM_PEMERIKSAAN_PRESETS.map((opt) => (
+                      <option key={opt} value={opt}>
+                        {opt}
+                      </option>
+                    ))}
+                    <option value="__CUSTOM__">Lainnya (ketik manual)...</option>
+                  </select>
+                  {formPemeriksaan === '__CUSTOM__' && (
+                    <input
+                      type="text"
+                      required
+                      value={customFormPemeriksaan}
+                      onChange={(e) => setCustomFormPemeriksaan(e.target.value)}
+                      placeholder="Tulis nama Form Pemeriksaan..."
+                      className="mt-2 w-full px-3 py-2 rounded-xl border border-[#C6DCEB] bg-white focus:outline-none focus:border-[#005A9C]"
+                    />
+                  )}
+                </label>
+
+                <label className="block">
+                  <span className="font-semibold text-slate-700">STATUS</span>
+                  <select
+                    value={itemStatus}
+                    onChange={(e) => setItemStatus(e.target.value as PcraItemStatus)}
+                    className="mt-1 w-full px-3 py-2 rounded-xl border border-[#C6DCEB] bg-white font-semibold focus:outline-none focus:border-[#005A9C]"
+                  >
+                    {ITEM_STATUS_LIST.map((st) => (
+                      <option key={st} value={st}>
+                        {st}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+
+              {/* Identifikasi Bahaya & Konsekuensi/Dampak */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <label className="block">
+                  <span className="font-semibold text-slate-700">
+                    IDENTIFIKASI BAHAYA · Daftar Bernomor *
+                  </span>
+                  <textarea
+                    required
+                    rows={4}
+                    value={identifikasiBahaya}
+                    onChange={(e) => {
+                      setIdentifikasiBahaya(e.target.value);
+                      setItemError(null);
+                    }}
+                    placeholder={
+                      '1. Sebaran partikulat debu konstruksi dari pembongkaran partisi...\n2. Potensi masuknya debu ke saluran ventilasi HVAC...'
+                    }
+                    className="mt-1 w-full px-3 py-2 rounded-xl border border-[#C6DCEB] bg-white focus:outline-none focus:border-[#005A9C]"
+                  />
+                </label>
+
+                <label className="block">
+                  <span className="font-semibold text-slate-700">
+                    KONSEKUENSI / DAMPAK · Daftar Bernomor
+                  </span>
+                  <textarea
+                    rows={4}
+                    value={konsekuensiDampak}
+                    onChange={(e) => setKonsekuensiDampak(e.target.value)}
+                    placeholder={
+                      '1. Penurunan kualitas udara ruangan melebihi NAB debu...\n2. Gangguan kesehatan pernapasan dan kontaminasi area steril...'
+                    }
+                    className="mt-1 w-full px-3 py-2 rounded-xl border border-[#C6DCEB] bg-white focus:outline-none focus:border-[#005A9C]"
+                  />
+                </label>
+              </div>
+
+              {/* Penilaian Resiko Awal (D x P = R) */}
+              <div className="liquid-glass-inner p-4 space-y-2.5">
+                <div className="font-bold text-[#003B63]">
+                  Penilaian Resiko Awal · D (Dampak) × P (Probabilitas) = R (Risiko)
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-center">
+                  <label className="block">
+                    <span className="font-semibold text-slate-700">D · DAMPAK (1–5)</span>
+                    <select
+                      value={dampakAwal}
+                      onChange={(e) => setDampakAwal(Number(e.target.value) as RatingScale)}
+                      className="mt-1 w-full px-3 py-2 rounded-xl border border-[#C6DCEB] bg-white font-semibold"
+                    >
+                      {SEVERITY_CRITERIA.map((c) => (
+                        <option key={c.value} value={c.value}>
+                          {c.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="block">
+                    <span className="font-semibold text-slate-700">P · PROBABILITAS (1–5)</span>
+                    <select
+                      value={probabilitasAwal}
+                      onChange={(e) => setProbabilitasAwal(Number(e.target.value) as RatingScale)}
+                      className="mt-1 w-full px-3 py-2 rounded-xl border border-[#C6DCEB] bg-white font-semibold"
+                    >
+                      {LIKELIHOOD_CRITERIA.map((c) => (
+                        <option key={c.value} value={c.value}>
+                          {c.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <div className="flex items-center justify-between px-3.5 py-2 rounded-xl bg-white border border-slate-200/80">
+                    <div>
+                      <div className="text-[10.5px] font-semibold text-slate-500">SKOR AWAL (R)</div>
+                      <div className="text-[11px] text-slate-600">
+                        Tingkat: <strong>{getRiskLevel(previewRAwal)}</strong>
+                      </div>
+                    </div>
+                    <RiskScoreCell score={previewRAwal} />
+                  </div>
+                </div>
+              </div>
+
+              {/* Jenis Pengendali & Langkah Perbaikan */}
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
+                <div className="md:col-span-5 space-y-1.5">
+                  <label className="block">
+                    <span className="font-semibold text-slate-700">JENIS PENGENDALI</span>
+                    <textarea
+                      rows={4}
+                      value={jenisPengendali}
+                      onChange={(e) => setJenisPengendali(e.target.value)}
+                      placeholder="Rekayasa Teknik (Engineering Control), Administrasi, APD"
+                      className="mt-1 w-full px-3 py-2 rounded-xl border border-[#C6DCEB] bg-white focus:outline-none focus:border-[#005A9C]"
+                    />
+                  </label>
+                  <div className="flex flex-wrap gap-1">
+                    {PENGENDALI_PRESETS.map((tag) => (
+                      <button
+                        key={tag}
+                        type="button"
+                        onClick={() => togglePengendaliTag(tag)}
+                        className="px-2 py-0.5 rounded-lg bg-[#EBF5FC] hover:bg-[#005A9C] text-[#005A9C] hover:text-white border border-[#C6DCEB] text-[10px] font-semibold transition-colors cursor-pointer"
+                      >
+                        + {tag.split(' (')[0]}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <label className="md:col-span-7 block">
+                  <span className="font-semibold text-slate-700">
+                    LANGKAH PERBAIKAN · Daftar Bernomor
+                  </span>
+                  <textarea
+                    rows={5}
+                    value={langkahPerbaikan}
+                    onChange={(e) => setLangkahPerbaikan(e.target.value)}
+                    placeholder={
+                      '1. Mengisolasi/menjauhkan sistem HVAC di area kerja...\n2. Memasang penghalang debu plastik/terpal rapat...\n3. Menjaga tekanan negatif dengan HEPA filter...'
+                    }
+                    className="mt-1 w-full px-3 py-2 rounded-xl border border-[#C6DCEB] bg-white focus:outline-none focus:border-[#005A9C]"
+                  />
+                </label>
+              </div>
+
+              {/* Setelah Perbaikan (Residual D x P = R) */}
+              <div className="liquid-glass-inner p-4 space-y-2.5">
+                <div className="font-bold text-[#007A3D]">
+                  Penilaian Setelah Perbaikan (Residual) · D × P = R
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-center">
+                  <label className="block">
+                    <span className="font-semibold text-slate-700">D · DAMPAK SETELAH (1–5)</span>
+                    <select
+                      value={dampakSetelah}
+                      onChange={(e) => setDampakSetelah(Number(e.target.value) as RatingScale)}
+                      className="mt-1 w-full px-3 py-2 rounded-xl border border-[#C6DCEB] bg-white font-semibold"
+                    >
+                      {SEVERITY_CRITERIA.map((c) => (
+                        <option key={c.value} value={c.value}>
+                          {c.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="block">
+                    <span className="font-semibold text-slate-700">
+                      P · PROBABILITAS SETELAH (1–5)
+                    </span>
+                    <select
+                      value={probabilitasSetelah}
+                      onChange={(e) =>
+                        setProbabilitasSetelah(Number(e.target.value) as RatingScale)
+                      }
+                      className="mt-1 w-full px-3 py-2 rounded-xl border border-[#C6DCEB] bg-white font-semibold"
+                    >
+                      {LIKELIHOOD_CRITERIA.map((c) => (
+                        <option key={c.value} value={c.value}>
+                          {c.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <div className="flex items-center justify-between px-3.5 py-2 rounded-xl bg-white border border-slate-200/80">
+                    <div>
+                      <div className="text-[10.5px] font-semibold text-slate-500">
+                        RESIDUAL (R)
+                      </div>
+                      <div className="text-[11px] text-slate-600">
+                        Tingkat: <strong>{getRiskLevel(previewRSetelah)}</strong>
+                      </div>
+                    </div>
+                    <RiskScoreCell score={previewRSetelah} />
+                  </div>
+                </div>
+              </div>
+
+              {/* PIC & Tanggal Penyelesaian */}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <label className="md:col-span-2 block">
+                  <span className="font-semibold text-slate-700">PIC PENANGGUNG JAWAB</span>
+                  <input
+                    type="text"
+                    value={itemPic}
+                    onChange={(e) => setItemPic(e.target.value)}
+                    placeholder="Contoh: Kontraktor, FMSGA, PPI, HSE"
+                    className="mt-1 w-full px-3 py-2 rounded-xl border border-[#C6DCEB] bg-white focus:outline-none focus:border-[#005A9C]"
+                  />
+                </label>
+
+                <label className="block">
+                  <span className="font-semibold text-slate-700">TANGGAL PENYELESAIAN</span>
+                  <input
+                    type="text"
+                    value={tanggalPenyelesaian}
+                    onChange={(e) => setTanggalPenyelesaian(e.target.value)}
+                    placeholder={`Contoh: 14 - 23 Juli ${metadata.tahun}`}
+                    className="mt-1 w-full px-3 py-2 rounded-xl border border-[#C6DCEB] bg-white focus:outline-none focus:border-[#005A9C]"
+                  />
+                </label>
+              </div>
+
+              <div className="pt-3 border-t border-slate-200/75 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setItemModalOpen(false)}
+                  className="px-4 py-2 rounded-xl border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 font-medium cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 rounded-xl bg-gradient-to-r from-[#003B63] to-[#005A9C] text-white font-semibold hover:opacity-95 shadow-sm cursor-pointer"
+                >
+                  Simpan Risiko PCRA
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Add / Edit Project Info Modal */}
+      {projectModalOpen && (
+        <div
+          className="no-print fixed inset-0 z-50 bg-[#003B63]/35 backdrop-blur-sm flex items-center justify-center p-4 animate-ios-in"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div
+            className="fixed inset-0"
+            aria-hidden="true"
+            onClick={() => setProjectModalOpen(false)}
+          />
+          <div className="relative z-10 w-full max-w-2xl liquid-glass-strong overflow-hidden max-h-[90vh] flex flex-col">
+            <div className="h-1.5 mayapada-accent-bar shrink-0" />
+            <div className="px-5 py-3.5 border-b border-slate-200/75 flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-bold text-[#003B63]">
+                  {editingProject ? 'Edit Informasi Proyek PCRA' : 'Tambah Proyek PCRA Baru'}
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  Klasifikasi ICRA Otomatis:{' '}
+                  <strong className="text-[#003B63]">{previewProjClass}</strong>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setProjectModalOpen(false)}
                 className="p-1.5 rounded-lg text-slate-500 hover:bg-white cursor-pointer"
               >
                 <X className="w-4 h-4" />
@@ -652,80 +1722,81 @@ export function PcraView({
             </div>
 
             <form
-              onSubmit={handleSubmit}
+              onSubmit={handleSaveProjectInfo}
               className="p-5 space-y-3.5 overflow-y-auto ehs-scroll text-xs"
             >
-              {formError && (
+              {projError && (
                 <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 font-semibold">
-                  {formError}
+                  {projError}
                 </div>
               )}
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="block font-bold text-[#003B63] mb-1">Kode Proyek</label>
+                <label className="block">
+                  <span className="font-bold text-[#003B63]">Kode Proyek</span>
                   <input
                     type="text"
-                    value={kode}
-                    onChange={(e) => setKode(e.target.value)}
-                    className="w-full rounded-xl bg-white border border-slate-200 px-3 py-2 text-xs font-mono"
+                    value={projKode}
+                    onChange={(e) => setProjKode(e.target.value)}
+                    className="mt-1 w-full rounded-xl bg-white border border-[#C6DCEB] px-3 py-2 font-mono"
                   />
-                </div>
-                <div className="sm:col-span-2">
-                  <label className="block font-bold text-[#003B63] mb-1">
-                    Nama Proyek Konstruksi / Renovasi *
-                  </label>
+                </label>
+                <label className="sm:col-span-2 block">
+                  <span className="font-bold text-[#003B63]">Nama Pekerjaan / Proyek PCRA *</span>
                   <input
                     type="text"
                     required
-                    value={namaProyek}
+                    value={projNama}
                     onChange={(e) => {
-                      setNamaProyek(e.target.value);
-                      setFormError(null);
+                      setProjNama(e.target.value);
+                      setProjError(null);
                     }}
-                    placeholder="Misal: Renovasi Ruang Poli Spesialis Lantai 2"
-                    className="w-full rounded-xl bg-white border border-slate-200 px-3 py-2 text-xs"
+                    placeholder="Contoh: Pekerjaan Instalasi Mesin Autoclave & Renovasi Partisi CSSD"
+                    className="mt-1 w-full rounded-xl bg-white border border-[#C6DCEB] px-3 py-2"
                   />
-                </div>
+                </label>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="block font-bold text-[#003B63] mb-1">Lokasi / Area</label>
+                <label className="block">
+                  <span className="font-bold text-[#003B63]">Kontraktor</span>
                   <input
                     type="text"
-                    value={lokasi}
-                    onChange={(e) => setLokasi(e.target.value)}
-                    className="w-full rounded-xl bg-white border border-slate-200 px-3 py-2 text-xs"
+                    value={projKontraktor}
+                    onChange={(e) => setProjKontraktor(e.target.value)}
+                    placeholder="PT. Nusa Daya Engineering"
+                    className="mt-1 w-full rounded-xl bg-white border border-[#C6DCEB] px-3 py-2"
                   />
-                </div>
-                <div>
-                  <label className="block font-bold text-[#003B63] mb-1">Kontraktor</label>
+                </label>
+                <label className="block">
+                  <span className="font-bold text-[#003B63]">Pelaksanaan</span>
                   <input
                     type="text"
-                    value={kontraktor}
-                    onChange={(e) => setKontraktor(e.target.value)}
-                    className="w-full rounded-xl bg-white border border-slate-200 px-3 py-2 text-xs"
+                    value={projPeriode}
+                    onChange={(e) => setProjPeriode(e.target.value)}
+                    placeholder={`14 - 22 Juli ${metadata.tahun}`}
+                    className="mt-1 w-full rounded-xl bg-white border border-[#C6DCEB] px-3 py-2"
                   />
-                </div>
-                <div>
-                  <label className="block font-bold text-[#003B63] mb-1">Periode &amp; PIC</label>
+                </label>
+                <label className="block">
+                  <span className="font-bold text-[#003B63]">Lokasi / Area</span>
                   <input
                     type="text"
-                    value={periode}
-                    onChange={(e) => setPeriode(e.target.value)}
-                    className="w-full rounded-xl bg-white border border-slate-200 px-3 py-2 text-xs"
+                    value={projLokasi}
+                    onChange={(e) => setProjLokasi(e.target.value)}
+                    placeholder="Ruang CSSD"
+                    className="mt-1 w-full rounded-xl bg-white border border-[#C6DCEB] px-3 py-2"
                   />
-                </div>
+                </label>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="block font-bold text-[#003B63] mb-1">Tipe Konstruksi</label>
+                <label className="block">
+                  <span className="font-bold text-[#003B63]">Tipe Konstruksi</span>
                   <select
-                    value={tipeKonstruksi}
-                    onChange={(e) => setTipeKonstruksi(e.target.value as PcraConstructionType)}
-                    className="w-full rounded-xl bg-white border border-slate-200 px-3 py-2 text-xs"
+                    value={projTipe}
+                    onChange={(e) => setProjTipe(e.target.value as PcraConstructionType)}
+                    className="mt-1 w-full rounded-xl bg-white border border-[#C6DCEB] px-3 py-2"
                   >
                     {CONSTRUCTION_TYPES.map((t) => (
                       <option key={t.value} value={t.value}>
@@ -733,15 +1804,13 @@ export function PcraView({
                       </option>
                     ))}
                   </select>
-                </div>
-                <div>
-                  <label className="block font-bold text-[#003B63] mb-1">
-                    Kelompok Risiko Pasien
-                  </label>
+                </label>
+                <label className="block">
+                  <span className="font-bold text-[#003B63]">Kelompok Risiko Pasien</span>
                   <select
-                    value={kelompokPasien}
-                    onChange={(e) => setKelompokPasien(e.target.value as PcraPatientRiskGroup)}
-                    className="w-full rounded-xl bg-white border border-slate-200 px-3 py-2 text-xs"
+                    value={projPasien}
+                    onChange={(e) => setProjPasien(e.target.value as PcraPatientRiskGroup)}
+                    className="mt-1 w-full rounded-xl bg-white border border-[#C6DCEB] px-3 py-2"
                   >
                     {PATIENT_RISK_GROUPS.map((g) => (
                       <option key={g.value} value={g.value}>
@@ -749,109 +1818,28 @@ export function PcraView({
                       </option>
                     ))}
                   </select>
-                </div>
-                <div>
-                  <label className="block font-bold text-[#003B63] mb-1">Status Proyek</label>
+                </label>
+                <label className="block">
+                  <span className="font-bold text-[#003B63]">Status Proyek</span>
                   <select
-                    value={status}
-                    onChange={(e) => setStatus(e.target.value as PcraStatus)}
-                    className="w-full rounded-xl bg-white border border-slate-200 px-3 py-2 text-xs"
+                    value={projStatus}
+                    onChange={(e) => setProjStatus(e.target.value as PcraStatus)}
+                    className="mt-1 w-full rounded-xl bg-white border border-[#C6DCEB] px-3 py-2"
                   >
-                    {STATUS_LIST.map((s) => (
-                      <option key={s} value={s}>
-                        {s}
+                    {PROJECT_STATUS_LIST.map((st) => (
+                      <option key={st} value={st}>
+                        {st}
                       </option>
                     ))}
                   </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-bold text-[#003B63] mb-1">
-                    1. Pengendalian Udara &amp; Debu
-                  </label>
-                  <textarea
-                    rows={2}
-                    value={pengendalianUdara}
-                    onChange={(e) => setPengendalianUdara(e.target.value)}
-                    className="w-full rounded-xl bg-white border border-slate-200 px-3 py-2 text-xs"
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold text-[#003B63] mb-1">
-                    2. Pengendalian Infeksi (ICRA)
-                  </label>
-                  <textarea
-                    rows={2}
-                    value={pengendalianInfeksi}
-                    onChange={(e) => setPengendalianInfeksi(e.target.value)}
-                    className="w-full rounded-xl bg-white border border-slate-200 px-3 py-2 text-xs"
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold text-[#003B63] mb-1">
-                    3. Pengendalian Utilitas
-                  </label>
-                  <textarea
-                    rows={2}
-                    value={pengendalianUtilitas}
-                    onChange={(e) => setPengendalianUtilitas(e.target.value)}
-                    className="w-full rounded-xl bg-white border border-slate-200 px-3 py-2 text-xs"
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold text-[#003B63] mb-1">
-                    4. Pengendalian Kebisingan &amp; Getaran
-                  </label>
-                  <textarea
-                    rows={2}
-                    value={pengendalianKebisingan}
-                    onChange={(e) => setPengendalianKebisingan(e.target.value)}
-                    className="w-full rounded-xl bg-white border border-slate-200 px-3 py-2 text-xs"
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold text-[#003B63] mb-1">
-                    5. Keselamatan Kebakaran
-                  </label>
-                  <textarea
-                    rows={2}
-                    value={pengendalianKebakaran}
-                    onChange={(e) => setPengendalianKebakaran(e.target.value)}
-                    className="w-full rounded-xl bg-white border border-slate-200 px-3 py-2 text-xs"
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold text-[#003B63] mb-1">
-                    6. Pengelolaan B3 &amp; Puing
-                  </label>
-                  <textarea
-                    rows={2}
-                    value={pengendalianB3Puing}
-                    onChange={(e) => setPengendalianB3Puing(e.target.value)}
-                    className="w-full rounded-xl bg-white border border-slate-200 px-3 py-2 text-xs"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block font-bold text-[#003B63] mb-1">
-                  7. Alur Akses, APD Pekerja &amp; Keamanan
                 </label>
-                <textarea
-                  rows={2}
-                  value={alurAksesKeamanan}
-                  onChange={(e) => setAlurAksesKeamanan(e.target.value)}
-                  className="w-full rounded-xl bg-white border border-slate-200 px-3 py-2 text-xs"
-                />
               </div>
 
               <div className="pt-2 flex items-center justify-end gap-2">
                 <button
                   type="button"
-                  onClick={() => setModalOpen(false)}
-                  className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold cursor-pointer"
+                  onClick={() => setProjectModalOpen(false)}
+                  className="px-4 py-2 rounded-xl border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 font-medium cursor-pointer"
                 >
                   Batal
                 </button>
@@ -859,7 +1847,7 @@ export function PcraView({
                   type="submit"
                   className="px-4 py-2 rounded-xl bg-gradient-to-r from-[#003B63] to-[#005A9C] text-white font-bold shadow-sm cursor-pointer"
                 >
-                  Simpan Kajian PCRA
+                  Simpan Proyek PCRA
                 </button>
               </div>
             </form>
