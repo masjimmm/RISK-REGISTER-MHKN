@@ -17,6 +17,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Printer,
+  RefreshCw,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
@@ -57,6 +58,7 @@ import {
   exportMasterSpreadsheetExcel,
 } from './lib/hospitalExcelExport';
 import {
+  DEFAULT_GAS_URL,
   GAS_AUTOSYNC_STORAGE_KEY,
   GAS_URL_STORAGE_KEY,
   isValidGasUrl,
@@ -260,12 +262,14 @@ export default function App() {
   const isAdmin = activePin !== null;
   const [adminModalOpen, setAdminModalOpen] = useState(false);
 
-  // Google Apps Script Web App URL + Auto-Sync settings (strictly hidden until Admin PIN unlocked)
+  // Google Apps Script Web App URL + Auto-Sync settings (permanently defaults to DEFAULT_GAS_URL)
   const [gasUrl, setGasUrl] = useState<string>(() => {
     try {
-      return localStorage.getItem(GAS_URL_STORAGE_KEY) || '';
+      const saved = localStorage.getItem(GAS_URL_STORAGE_KEY);
+      if (saved && saved.trim()) return saved.trim();
+      return DEFAULT_GAS_URL;
     } catch {
-      return '';
+      return DEFAULT_GAS_URL;
     }
   });
   const [autoSync, setAutoSync] = useState<boolean>(() => {
@@ -482,16 +486,17 @@ export default function App() {
 
   const handleSaveGasUrl = useCallback(
     (url: string) => {
-      setGasUrl(url);
+      const clean = url.trim() || DEFAULT_GAS_URL;
+      setGasUrl(clean);
       try {
-        localStorage.setItem(GAS_URL_STORAGE_KEY, url);
+        localStorage.setItem(GAS_URL_STORAGE_KEY, clean);
       } catch {
         // ignore
       }
       showToast(
-        url
+        url.trim()
           ? 'URL Web App Google Apps Script disimpan.'
-          : 'URL Web App Google Apps Script dihapus.'
+          : 'URL Web App dikembalikan ke koneksi cloud default.'
       );
     },
     [showToast]
@@ -531,27 +536,66 @@ export default function App() {
     }
   }, [activePin, gasUrl, state, showToast]);
 
+  const pullFromGoogleSheets = useCallback(
+    async (options?: { silent?: boolean }) => {
+      const targetUrl = (gasUrl || DEFAULT_GAS_URL).trim();
+      if (!isValidGasUrl(targetUrl)) return;
+      setSyncStatus((prev) => ({
+        state: 'syncing',
+        message: 'Menyinkronkan data terbaru dari Google Sheets...',
+        lastSync: prev.lastSync,
+      }));
+      const result = await pullWorkbookFromSheets(targetUrl, activePin);
+      if (result.ok && result.data) {
+        const pulledRisks = Array.isArray(result.data.risks) ? result.data.risks : [];
+        if (pulledRisks.length > 0) {
+          setState((prev) =>
+            normalizeWorkbookState({
+              metadata: result.data?.metadata || prev.metadata,
+              risks: pulledRisks,
+            })
+          );
+        }
+        setSyncStatus({
+          state: 'ok',
+          message:
+            pulledRisks.length > 0
+              ? result.message
+              : 'Terhubung ke Google Sheets (belum ada baris risiko di spreadsheet).',
+          lastSync: result.timestamp,
+        });
+        if (!options?.silent) {
+          showToast(
+            pulledRisks.length > 0
+              ? result.message
+              : 'Terhubung ke Google Sheets (sheet masih kosong, data lokal dipertahankan).'
+          );
+        }
+      } else {
+        setSyncStatus((prev) => ({
+          state: 'error',
+          message: result.message,
+          lastSync: prev.lastSync,
+        }));
+        if (!options?.silent) {
+          showToast(result.message);
+        }
+      }
+    },
+    [activePin, gasUrl, showToast]
+  );
+
   const handlePullFromSheets = useCallback(async () => {
-    if (!activePin) return;
-    setSyncStatus({ state: 'syncing', message: 'Menarik data dari Google Sheets...' });
-    const result = await pullWorkbookFromSheets(gasUrl, activePin);
-    if (result.ok && result.data) {
-      const merged = normalizeWorkbookState({
-        metadata: result.data.metadata || state.metadata,
-        risks: result.data.risks || [],
-      });
-      setState(merged);
-      setSyncStatus({
-        state: 'ok',
-        message: result.message,
-        lastSync: result.timestamp,
-      });
-      showToast(result.message);
-    } else {
-      setSyncStatus({ state: 'error', message: result.message });
-      showToast(result.message);
-    }
-  }, [activePin, gasUrl, state.metadata, showToast]);
+    await pullFromGoogleSheets({ silent: false });
+  }, [pullFromGoogleSheets]);
+
+  // Auto-Pull otomatis saat halaman pertama kali dibuka (Mode Lihat Saja maupun Mode Admin)
+  const initialPullDoneRef = useRef(false);
+  useEffect(() => {
+    if (initialPullDoneRef.current) return;
+    initialPullDoneRef.current = true;
+    void pullFromGoogleSheets({ silent: true });
+  }, [pullFromGoogleSheets]);
 
   /* ======================== ADMIN DATA MUTATIONS ======================== */
 
@@ -1389,6 +1433,54 @@ export default function App() {
                 ))}
               </select>
             </label>
+
+            {/* Subtle Live Google Sheets Sync Badge + Manual Refresh Button */}
+            {isValidGasUrl(gasUrl) && (
+              <div
+                className={`hidden md:inline-flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 rounded-xl border text-[11px] font-semibold shadow-2xs shrink-0 transition-colors ${
+                  syncStatus.state === 'syncing'
+                    ? 'bg-sky-50/90 border-sky-200 text-[#005A9C]'
+                    : syncStatus.state === 'error'
+                      ? 'bg-amber-50/90 border-amber-200 text-amber-800'
+                      : 'bg-emerald-50/90 border-emerald-200/90 text-[#15803D]'
+                }`}
+                title={
+                  syncStatus.message ||
+                  'Terhubung otomatis ke Google Sheets cloud'
+                }
+              >
+                <span
+                  className={`w-2 h-2 rounded-full shrink-0 ${
+                    syncStatus.state === 'syncing'
+                      ? 'bg-[#005A9C] animate-pulse'
+                      : syncStatus.state === 'error'
+                        ? 'bg-amber-500'
+                        : 'bg-[#009E49]'
+                  }`}
+                />
+                <span className="whitespace-nowrap">
+                  {syncStatus.state === 'syncing'
+                    ? 'Sinkronisasi...'
+                    : syncStatus.state === 'error'
+                      ? 'Cache Lokal'
+                      : syncStatus.lastSync
+                        ? `Live · Google Sheets (${syncStatus.lastSync})`
+                        : 'Live · Google Sheets'}
+                </span>
+                <button
+                  type="button"
+                  disabled={syncStatus.state === 'syncing'}
+                  onClick={() => void handlePullFromSheets()}
+                  title="Refresh / Sinkron ulang data terbaru dari Google Sheets"
+                  aria-label="Sinkron ulang data dari Google Sheets"
+                  className="p-1 rounded-lg hover:bg-white/80 text-current transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  <RefreshCw
+                    className={`w-3 h-3 ${syncStatus.state === 'syncing' ? 'animate-spin' : ''}`}
+                  />
+                </button>
+              </div>
+            )}
           </div>
 
           <div className="flex items-center gap-2 shrink-0">

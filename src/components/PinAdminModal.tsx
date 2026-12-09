@@ -20,6 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  DEFAULT_GAS_URL,
   GOOGLE_APPS_SCRIPT_CODE,
   buildConnectHtmlFile,
   downloadTextFile,
@@ -74,7 +75,7 @@ export function PinAdminModal({
 }: PinAdminModalProps) {
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState<string | null>(null);
-  const [urlDraft, setUrlDraft] = useState(gasUrl);
+  const [urlDraft, setUrlDraft] = useState(gasUrl || DEFAULT_GAS_URL);
   const [urlSavedFeedback, setUrlSavedFeedback] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
   const [downloadingMaster, setDownloadingMaster] = useState(false);
@@ -91,7 +92,7 @@ export function PinAdminModal({
       setUrlSavedFeedback(false);
       return;
     }
-    setUrlDraft(gasUrl);
+    setUrlDraft(gasUrl || DEFAULT_GAS_URL);
     if (!isAdmin) {
       window.setTimeout(() => pinInputRef.current?.focus(), 60);
     }
