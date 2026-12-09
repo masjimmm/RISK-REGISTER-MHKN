@@ -1696,4 +1696,111 @@ export default function App() {
               />
             </div>
 
-            <div class
+            <div className="print-page-break">
+              <EvalSem1PriorityView
+                metadata={state.metadata}
+                risks={computedRisks}
+                isAdmin={false}
+                onUpdateEval={() => {}}
+                onRequireAdmin={() => {}}
+                printOnlyMode
+              />
+            </div>
+
+            <div className="print-page-break">
+              <EvalSem1AllView
+                metadata={state.metadata}
+                risks={computedRisks}
+                isAdmin={false}
+                onUpdateEval={() => {}}
+                onRequireAdmin={() => {}}
+                printOnlyMode
+              />
+            </div>
+          </div>
+        )}
+      </div>
+
+      <RiskEditorModal
+        open={editorOpen}
+        initialRisk={editingRisk}
+        existingRisks={state.risks}
+        defaultPriority={editorDefaultPriority}
+        defaultYear={state.metadata.tahun}
+        onClose={() => setEditorOpen(false)}
+        onSave={handleSaveRisk}
+      />
+
+      <SmartSearchModal
+        open={smartSearchOpen}
+        risks={computedRisks}
+        onClose={() => setSmartSearchOpen(false)}
+        onSelectRisk={handleJumpToRisk}
+        onAuditRisk={(row) => {
+          setSmartSearchOpen(false);
+          setAuditRisk(row);
+        }}
+      />
+
+      <DecisionAuditModal
+        open={auditRisk !== null}
+        risk={auditRisk}
+        isAdmin={isAdmin}
+        onClose={() => setAuditRisk(null)}
+        onApplyRecommendation={handleApplyDecisionRecommendation}
+        onRequireAdmin={notifyReadOnlyLock}
+      />
+
+      <PinAdminModal
+        open={adminModalOpen}
+        onClose={() => setAdminModalOpen(false)}
+        isAdmin={isAdmin}
+        activePin={activePin}
+        gasUrl={gasUrl}
+        autoSync={autoSync}
+        syncStatus={syncStatus}
+        onUnlockSuccess={(pin) => {
+          setActivePin(pin);
+          setAdminModalOpen(false);
+          showToast('Mode Admin aktif. Tombol edit dan sinkronisasi Spreadsheet terbuka.');
+        }}
+        onLogout={() => {
+          setActivePin(null);
+          setSyncStatus({ state: 'idle' });
+          showToast('Keluar dari Mode Admin. Aplikasi kembali ke Mode Lihat Saja.');
+        }}
+        onSaveGasUrl={handleSaveGasUrl}
+        onToggleAutoSync={handleToggleAutoSync}
+        onPushToSheets={handlePushToSheets}
+        onPullFromSheets={handlePullFromSheets}
+        onExportJson={handleExportJson}
+        onImportJson={handleImportJson}
+        onDownloadMasterExcel={handleDownloadMasterExcel}
+        onLoadSampleData={handleLoadSampleData}
+        onClearWorkbook={handleClearWorkbook}
+      />
+
+      <PdfPreviewModal
+        open={pdfPreviewOpen}
+        initialScope={pdfPreviewScope}
+        metadata={state.metadata}
+        risks={computedRisks}
+        analytics={analytics}
+        onClose={() => setPdfPreviewOpen(false)}
+        onToast={showToast}
+        onBrowserPrintCurrent={handlePrintCurrentSheet}
+        onBrowserPrintFull={handlePrintFullReport}
+      />
+
+      {toast && (
+        <div
+          role="status"
+          className="no-print fixed bottom-5 right-5 z-50 liquid-glass-strong px-4 py-2.5 flex items-center gap-2 text-xs font-semibold text-[#003B63] animate-ios-in"
+        >
+          <CheckCircle2 className="w-4 h-4 text-[#009E49] shrink-0" />
+          <span>{toast}</span>
+        </div>
+      )}
+    </div>
+  );
+}
