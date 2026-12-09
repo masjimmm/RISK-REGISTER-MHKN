@@ -1123,13 +1123,13 @@ export default function App() {
               <div className="hidden lg:flex flex-col items-center gap-2.5">
                 <div
                   title={`${state.metadata.namaInstansi} · Risk Register FMSGA`}
-                  className="w-10 h-10 rounded-2xl bg-white/85 border border-white shadow-xs flex items-center justify-center shrink-0"
+                  className="w-12 h-12 rounded-2xl bg-white/90 border border-white shadow-sm flex items-center justify-center shrink-0 mayapada-logo-stage"
                 >
-                  <div className="w-[34px] h-[30px] overflow-hidden flex items-center">
+                  <div className="w-[40px] h-[36px] overflow-hidden flex items-center">
                     <img
                       src={MAYAPADA_LOGO_DATA_URL}
                       alt="Mayapada Hospital"
-                      className="h-[30px] w-auto max-w-none object-left select-none"
+                      className="h-[36px] w-auto max-w-none object-left select-none mayapada-logo-animated"
                     />
                   </div>
                 </div>
@@ -1148,11 +1148,13 @@ export default function App() {
             {/* Expanded Header (Always shown on mobile drawer; shown on desktop when expanded) */}
             <div className={sidebarCollapsed ? 'lg:hidden block' : 'block'}>
               <div className="flex items-start justify-between gap-2">
-                <img
-                  src={MAYAPADA_LOGO_DATA_URL}
-                  alt="Logo Mayapada Hospital"
-                  className="h-8 w-auto object-contain select-none"
-                />
+                <div className="mayapada-logo-stage min-w-0">
+                  <img
+                    src={MAYAPADA_LOGO_DATA_URL}
+                    alt="Logo Mayapada Hospital"
+                    className="h-12 sm:h-[52px] max-w-[186px] w-auto object-contain select-none mayapada-logo-animated"
+                  />
+                </div>
 
                 <div className="flex items-center gap-1 shrink-0">
                   <button

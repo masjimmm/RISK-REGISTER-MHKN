@@ -170,6 +170,76 @@
   animation: iosSheetIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+/* Animated Mayapada Brand Logo Effect (Gentle Float + Blue/Green Aura + Specular Sheen) */
+@keyframes mayapadaLogoFloat {
+  0%, 100% {
+    transform: translateY(0px) scale(1);
+    filter: drop-shadow(0 4px 10px rgba(0, 90, 156, 0.20));
+  }
+  50% {
+    transform: translateY(-2.5px) scale(1.015);
+    filter: drop-shadow(0 8px 16px rgba(0, 158, 73, 0.26));
+  }
+}
+
+@keyframes mayapadaLogoSheen {
+  0%, 62% {
+    transform: translateX(-160%) skewX(-22deg);
+    opacity: 0;
+  }
+  72% {
+    opacity: 0.72;
+  }
+  88% {
+    transform: translateX(220%) skewX(-22deg);
+    opacity: 0;
+  }
+  100% {
+    transform: translateX(220%) skewX(-22deg);
+    opacity: 0;
+  }
+}
+
+.mayapada-logo-stage {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: 14px;
+  padding: 2px 4px;
+  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), filter 0.35s ease;
+}
+
+.mayapada-logo-stage::after {
+  content: "";
+  position: absolute;
+  inset: -20% 0;
+  width: 42%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.65) 50%,
+    transparent 100%
+  );
+  pointer-events: none;
+  animation: mayapadaLogoSheen 5.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.mayapada-logo-stage:hover {
+  transform: scale(1.05);
+}
+
+.mayapada-logo-animated {
+  animation: mayapadaLogoFloat 4.2s ease-in-out infinite;
+  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), filter 0.35s ease;
+  will-change: transform, filter;
+}
+
+.mayapada-logo-stage:hover .mayapada-logo-animated {
+  filter: drop-shadow(0 10px 20px rgba(0, 90, 156, 0.32)) brightness(1.03);
+}
+
 /* Custom thin scrollbars for dense HSE spreadsheets */
 .ehs-scroll {
   -webkit-overflow-scrolling: touch;
@@ -200,7 +270,10 @@
   .animate-ios-in,
   .sidebar-slide,
   .liquid-glass-card,
-  .liquid-glass-card::after {
+  .liquid-glass-card::after,
+  .mayapada-logo-stage,
+  .mayapada-logo-stage::after,
+  .mayapada-logo-animated {
     animation: none !important;
     transition: none !important;
   }
@@ -257,6 +330,17 @@
     top: auto !important;
     left: auto !important;
     box-shadow: none !important;
+  }
+
+  .mayapada-logo-stage,
+  .mayapada-logo-animated {
+    animation: none !important;
+    transform: none !important;
+    filter: none !important;
+  }
+
+  .mayapada-logo-stage::after {
+    display: none !important;
   }
 
   .print-break-avoid {

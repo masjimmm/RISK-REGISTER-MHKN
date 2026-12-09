@@ -68,11 +68,11 @@ export function SheetDocumentHeader({
       <div className="h-1.5 mayapada-accent-bar" />
       <div className="px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex flex-col sm:flex-row sm:items-center gap-3.5 sm:gap-4 min-w-0">
-          <div className="shrink-0 flex items-center">
+          <div className="shrink-0 flex items-center mayapada-logo-stage">
             <img
               src={MAYAPADA_LOGO_DATA_URL}
               alt="Logo Mayapada Hospital"
-              className="h-10 sm:h-11 w-auto object-contain select-none"
+              className="h-14 sm:h-16 md:h-[72px] w-auto object-contain select-none mayapada-logo-animated"
             />
           </div>
 
