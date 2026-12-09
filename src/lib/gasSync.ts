@@ -8,7 +8,7 @@ const ENV_GAS_URL =
     : '';
 
 export const VERIFIED_DEFAULT_GAS_URL =
-  'https://script.google.com/macros/s/AKfycbwBvDU1-a-kGz0hahqSNHvWNVqpqPX7v-vzaY0MyvPq-qAKLnpTydR7y1ZsuVeItj_Log/exec';
+  'https://script.google.com/macros/s/AKfycbywZA41Dwky3oeCWtxxMCoMVqW0bi06MdGXSi5BdcioYTd6gm2kBDiY-GhOv6Jc5gEIyQ/exec';
 
 export const DEFAULT_GAS_URL =
   ENV_GAS_URL && ENV_GAS_URL.startsWith('https://script.google.com/')
