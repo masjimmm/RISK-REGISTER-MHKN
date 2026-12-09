@@ -4,8 +4,8 @@ export const DEFAULT_GAS_URL =
   'https://script.google.com/macros/s/AKfycbywZA41Dwky3oeCWtxxMCoMVqW0bi06MdGXSi5BdcioYTd6gm2kBDIY-GhOv6Jc5gElyQ/exec';
 
 export const VALID_ADMIN_PINS = ['666666', '888888'] as const;
-export const GAS_URL_STORAGE_KEY = 'hse_mhk_gas_web_app_url_v2';
-export const GAS_AUTOSYNC_STORAGE_KEY = 'hse_mhk_gas_autosync_v2';
+export const GAS_URL_STORAGE_KEY = 'hse_mhk_gas_web_app_url_v3';
+export const GAS_AUTOSYNC_STORAGE_KEY = 'hse_mhk_gas_autosync_v3';
 
 export function isValidAdminPin(pin: string): boolean {
   const clean = pin.trim();
@@ -40,7 +40,8 @@ export async function pushWorkbookToSheets(
   pin: string,
   state: HospitalWorkbookState
 ): Promise<GasSyncResult> {
-  if (!isValidGasUrl(webAppUrl)) {
+  const targetUrl = (webAppUrl || DEFAULT_GAS_URL).trim();
+  if (!isValidGasUrl(targetUrl)) {
     return {
       ok: false,
       message:
@@ -52,9 +53,8 @@ export async function pushWorkbookToSheets(
   }
 
   try {
-    const res = await fetch(webAppUrl.trim(), {
+    const res = await fetch(targetUrl, {
       method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify({
         action: 'push',
         pin: pin.trim(),
@@ -106,7 +106,8 @@ export async function pullWorkbookFromSheets(
   pin?: string | null,
   tahun?: string
 ): Promise<GasSyncResult> {
-  if (!isValidGasUrl(webAppUrl)) {
+  const targetUrl = (webAppUrl || DEFAULT_GAS_URL).trim();
+  if (!isValidGasUrl(targetUrl)) {
     return {
       ok: false,
       message: 'URL Web App Google Apps Script tidak valid.',
@@ -114,12 +115,12 @@ export async function pullWorkbookFromSheets(
   }
 
   try {
-    const sep = webAppUrl.includes('?') ? '&' : '?';
+    const sep = targetUrl.includes('?') ? '&' : '?';
     const pinParam =
       pin && pin.trim() ? `&pin=${encodeURIComponent(pin.trim())}` : '';
     const tahunParam =
       tahun && tahun.trim() ? `&tahun=${encodeURIComponent(tahun.trim())}` : '';
-    const url = `${webAppUrl.trim()}${sep}action=pull${tahunParam}${pinParam}&_t=${Date.now()}`;
+    const url = `${targetUrl}${sep}action=pull${tahunParam}${pinParam}&_t=${Date.now()}`;
     const res = await fetch(url);
     const text = await res.text();
 
@@ -246,6 +247,9 @@ const GOOGLE_APPS_SCRIPT_LINES: string[] = [
   ' */',
   '',
   "var VALID_PINS = ['666666', '888888'];",
+  '',
+  'var DEFAULT_EXEC_URL =',
+  "  'https://script.google.com/macros/s/AKfycbywZA41Dwky3oeCWtxxMCoMVqW0bi06MdGXSi5BdcioYTd6gm2kBDIY-GhOv6Jc5gElyQ/exec';",
   '',
   'var RISK_CATEGORIES = [',
   "  'Operational',",
@@ -407,6 +411,17 @@ const GOOGLE_APPS_SCRIPT_LINES: string[] = [
   'function doGet(e) {',
   '  try {',
   '    var params = (e && e.parameter) ? e.parameter : {};',
+  '',
+  '    if (!params.action && HtmlService) {',
+  '      try {',
+  "        var template = HtmlService.createTemplateFromFile('Index');",
+  '        template.scriptUrl = ScriptApp.getService().getUrl() || DEFAULT_EXEC_URL;',
+  '        return template.evaluate()',
+  "          .setTitle('Koneksi Risk Register FMSGA — Mayapada Hospital Kuningan')",
+  '          .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);',
+  '      } catch (htmlErr) {}',
+  '    }',
+  '',
   '    var ss = SpreadsheetApp.getActiveSpreadsheet();',
   '    var sheets = ss.getSheets();',
   '    var availableYears = [];',
@@ -438,7 +453,22 @@ const GOOGLE_APPS_SCRIPT_LINES: string[] = [
   '    }',
   '',
   "    var requestedYear = String(params.tahun || params.year || '').trim();",
-  '    var targetYear = (requestedYear && yearsMap[requestedYear]) ? requestedYear : availableYears[availableYears.length - 1];',
+  '    if (requestedYear && !yearsMap[requestedYear]) {',
+  '      return jsonOut_({',
+  '        ok: true,',
+  '        availableYears: availableYears,',
+  '        metadata: {',
+  "          namaInstansi: 'MAYAPADA HOSPITAL KUNINGAN',",
+  "          unit: 'FMSGA',",
+  "          unitFullName: 'Facility Management Service dan General Affairs',",
+  '          tahun: requestedYear',
+  '        },',
+  '        risks: [],',
+  '        timestamp: new Date().toISOString()',
+  '      });',
+  '    }',
+  '',
+  '    var targetYear = requestedYear || availableYears[availableYears.length - 1];',
   '    var activeBundle = yearsMap[targetYear];',
   '',
   '    return jsonOut_({',
@@ -455,16 +485,21 @@ const GOOGLE_APPS_SCRIPT_LINES: string[] = [
   '',
   'function doPost(e) {',
   '  try {',
+  '    if (!e || !e.postData || !e.postData.contents) {',
+  "      return jsonOut_({ ok: false, error: 'Data POST kosong.' });",
+  '    }',
+  '',
   '    var payload = JSON.parse(e.postData.contents);',
   '    if (!isPinAuthorized_(payload.pin)) {',
   "      return jsonOut_({ ok: false, error: 'PIN Admin tidak valid.' });",
   '    }',
+  '',
   '    var meta = payload.metadata || {',
   "      namaInstansi: 'MAYAPADA HOSPITAL KUNINGAN',",
   "      unit: 'FMSGA',",
   '      tahun: String(new Date().getFullYear())',
   '    };',
-  '    var yr = String(meta.tahun || new Date().getFullYear()).trim();',
+  '    var yr = String(payload.tahun || meta.tahun || new Date().getFullYear()).trim();',
   "    var suffix = ' ' + yr;",
   '    var rawRisks = Array.isArray(payload.risks) ? payload.risks : [];',
   '    var ss = SpreadsheetApp.getActiveSpreadsheet();',
