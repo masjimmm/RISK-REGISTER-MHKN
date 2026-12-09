@@ -117,10 +117,10 @@ const GUIDE_STEPS: GuideStep[] = [
     title: 'Penentuan Risk Category & Risk Group',
     tag: 'Klasifikasi Risiko',
     summary:
-      'Setiap potensi risiko fasilitas dan keselamatan dikelompokkan berdasarkan 8 Risk Category strategis rumah sakit serta 8 Risk Group MFK resmi.',
+      'Setiap potensi risiko fasilitas dan keselamatan dikelompokkan berdasarkan 8 Risk Category strategis rumah sakit serta 9 Risk Group MFK resmi.',
     bullets: [
       'Risk Category: Operational, Clinical/Patient Safety, Strategic, Financial, Human Capital, Legal/Regulatory, Technology, dan Hazard.',
-      'Risk Group: Keselamatan, Keselamatan Kebakaran, Pengelolaan Kedaruratan dan Bencana, Keamanan, Konstruksi dan Renovasi, Bahan dan Limbah Berbahaya, Utilitas, dan Peralatan Medis.',
+      'Risk Group: Keselamatan, Keselamatan Kebakaran, Pengelolaan Kedaruratan dan Bencana, Keamanan, Konstruksi dan Renovasi, Bahan dan Limbah Berbahaya, Utilitas, Peralatan Medis, dan Lainnya.',
       'Penulisan pernyataan risiko memuat kejadian spesifik, penyebab akar masalah, dan dampak terukur secara bernomor.',
     ],
   },

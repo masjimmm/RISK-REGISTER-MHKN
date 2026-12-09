@@ -135,6 +135,7 @@ const SHORT_GROUP_LABELS: Record<RiskGroup, string> = {
   'Bahan dan Limbah Berbahaya': 'Bahan & Limbah B3',
   Utilitas: 'Utilitas',
   'Peralatan Medis': 'Peralatan Medis',
+  Lainnya: 'Lainnya',
 };
 
 export function HospitalDashboardView({

@@ -16,7 +16,8 @@ export type RiskGroup =
   | 'Konstruksi dan Renovasi'
   | 'Bahan dan Limbah Berbahaya'
   | 'Utilitas'
-  | 'Peralatan Medis';
+  | 'Peralatan Medis'
+  | 'Lainnya';
 
 export type RatingScale = 1 | 2 | 3 | 4 | 5;
 export type EvalRatingScale = 0 | 1 | 2 | 3 | 4 | 5;

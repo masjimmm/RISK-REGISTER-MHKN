@@ -159,6 +159,71 @@ export async function pullWorkbookFromSheets(
 }
 
 /**
+ * Unduh file teks (.gs / .html / .txt) secara langsung di browser.
+ */
+export function downloadTextFile(filename: string, content: string, mimeType = 'text/plain;charset=utf-8'): void {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+/**
+ * Menghasilkan file HTML integrasi siap pakai (Connect_Risk_Register_FMSGA.html)
+ * yang dapat langsung dibuka di browser atau dipasang di Google Apps Script HtmlService
+ * untuk menghubungkan aplikasi web Risk Register FMSGA dengan Google Sheets.
+ */
+export function buildConnectHtmlFile(appUrl: string, gasUrl: string): string {
+  const safeAppUrl = (appUrl || 'https://riskregistermhkn.vercel.app/').replace(/"/g, '&quot;');
+  const safeGasUrl = (gasUrl || '').replace(/"/g, '&quot;');
+  return `<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Koneksi Risk Register FMSGA — Mayapada Hospital Kuningan</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
+    body { background: #eef6fc; color: #0f172a; min-height: 100vh; display: flex; flex-direction: column; }
+    header { background: linear-gradient(90deg, #003B63 0%, #005A9C 65%, #009E49 100%); color: #fff; padding: 12px 20px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+    header h1 { font-size: 15px; font-weight: 700; }
+    header p { font-size: 11.5px; opacity: 0.9; }
+    .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+    .btn { display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border-radius: 10px; font-size: 12px; font-weight: 600; text-decoration: none; border: none; cursor: pointer; }
+    .btn-primary { background: #ffffff; color: #003B63; }
+    .btn-green { background: #009E49; color: #ffffff; }
+    .bar { background: #ffffff; border-bottom: 1px solid #cbd5e1; padding: 8px 20px; font-size: 12px; color: #334155; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+    .bar code { background: #f1f5f9; padding: 2px 6px; border-radius: 6px; color: #003B63; font-size: 11px; }
+    iframe { flex: 1; width: 100%; min-height: calc(100vh - 96px); border: 0; background: #ffffff; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>RISK REGISTER FMSGA — MAYAPADA HOSPITAL KUNINGAN</h1>
+      <p>Portal Integrasi Spreadsheet Google Sheets &amp; Aplikasi Web</p>
+    </div>
+    <div class="actions">
+      <a class="btn btn-primary" href="${safeAppUrl}" target="_blank" rel="noopener">Buka Tab Penuh</a>
+      ${safeGasUrl ? `<a class="btn btn-green" href="${safeGasUrl}" target="_blank" rel="noopener">Cek Endpoint Web App</a>` : ''}
+    </div>
+  </header>
+  <div class="bar">
+    <span><strong>Web App:</strong> <code>${safeAppUrl}</code></span>
+    <span><strong>URL Apps Script (/exec):</strong> <code>${safeGasUrl || 'Belum diisi — tempel di menu Admin &amp; Sheets'}</code></span>
+  </div>
+  <iframe src="${safeAppUrl}" title="Risk Register FMSGA Mayapada Hospital Kuningan" allow="clipboard-read; clipboard-write"></iframe>
+</body>
+</html>
+`;
+}
+
+/**
  * Complete, ready-to-paste Google Apps Script (Code.gs) for Mayapada Hospital Kuningan
  * RISK ASSESSMENT FMSGA (5 Official Sheets + PIN 666666 & 888888).
  */
@@ -203,7 +268,8 @@ var RISK_GROUPS = [
   'Konstruksi dan Renovasi',
   'Bahan dan Limbah Berbahaya',
   'Utilitas',
-  'Peralatan Medis'
+  'Peralatan Medis',
+  'Lainnya'
 ];
 
 var GROUP_BANNERS = {
@@ -214,7 +280,8 @@ var GROUP_BANNERS = {
   'Konstruksi dan Renovasi': 'KONSTRUKSI DAN RENOVASI',
   'Bahan dan Limbah Berbahaya': 'BAHAN DAN LIMBAH BERBAHAYA',
   'Utilitas': 'UTILITAS',
-  'Peralatan Medis': 'PERALATAN MEDIS'
+  'Peralatan Medis': 'PERALATAN MEDIS',
+  'Lainnya': 'LAINNYA'
 };
 
 function isPinAuthorized_(pin) {
@@ -268,9 +335,11 @@ function doGet(e) {
       return jsonOut_({ ok: false, error: 'Sheet "Risk Assessment All Risk" belum tersedia. Jalankan sinkronisasi kirim data terlebih dahulu.' });
     }
 
-    // Ambil metadata dari header kop Sheet 1
-    var unitLine = String(wsAll.getRange('A3').getValue() || '');
-    var tahunMatch = unitLine.match(/Tahun\\s*:\\s*(\\d{4})/i);
+    // Ambil metadata tahun dari header kop Sheet 1 (mendukung format Excel Master maupun GAS Push)
+    var headerText = wsAll.getRange('A1:F4').getValues().map(function(row) {
+      return row.join(' ');
+    }).join(' ');
+    var tahunMatch = headerText.match(/Tahun\\s*:\\s*(\\d{4})/i) || headerText.match(/\\b(20\\d{2})\\b/);
     var metadata = {
       namaInstansi: 'MAYAPADA HOSPITAL KUNINGAN',
       unit: 'FMSGA',
@@ -278,10 +347,10 @@ function doGet(e) {
       tahun: tahunMatch ? tahunMatch[1].trim() : String(new Date().getFullYear())
     };
 
-    // Indeks Priority Measurement berdasarkan teks risiko
+    // Indeks Priority Measurement berdasarkan teks risiko (mulai baris 6 agar kompatibel Excel Master & GAS)
     var prioMap = {};
-    if (wsPrio && wsPrio.getLastRow() >= 7) {
-      var pVals = wsPrio.getRange(7, 1, wsPrio.getLastRow() - 6, 12).getValues();
+    if (wsPrio && wsPrio.getLastRow() >= 6) {
+      var pVals = wsPrio.getRange(6, 1, wsPrio.getLastRow() - 5, 12).getValues();
       for (var p = 0; p < pVals.length; p++) {
         var pCat = String(pVals[p][1] || '').trim();
         if (!pCat || RISK_CATEGORIES.indexOf(pCat) === -1) continue;
@@ -292,10 +361,10 @@ function doGet(e) {
       }
     }
 
-    // Indeks Evaluasi Semester 1 All Risk berdasarkan teks risiko
+    // Indeks Evaluasi Semester 1 All Risk berdasarkan teks risiko (mulai baris 7 agar kompatibel Excel Master & GAS)
     var evalMap = {};
-    if (wsEvalAll && wsEvalAll.getLastRow() >= 8) {
-      var eVals = wsEvalAll.getRange(8, 1, wsEvalAll.getLastRow() - 7, 10).getValues();
+    if (wsEvalAll && wsEvalAll.getLastRow() >= 7) {
+      var eVals = wsEvalAll.getRange(7, 1, wsEvalAll.getLastRow() - 6, 10).getValues();
       for (var k = 0; k < eVals.length; k++) {
         var eCat = String(eVals[k][1] || '').trim();
         if (!eCat || RISK_CATEGORIES.indexOf(eCat) === -1) continue;
@@ -308,10 +377,10 @@ function doGet(e) {
       }
     }
 
-    // Baca seluruh baris dari Sheet 1 (mulai baris 7)
+    // Baca seluruh baris dari Sheet 1 (mulai baris 6 agar kompatibel langsung dengan upload Excel Master)
     var risks = [];
-    if (wsAll.getLastRow() >= 7) {
-      var vals = wsAll.getRange(7, 1, wsAll.getLastRow() - 6, 12).getValues();
+    if (wsAll.getLastRow() >= 6) {
+      var vals = wsAll.getRange(6, 1, wsAll.getLastRow() - 5, 12).getValues();
       for (var i = 0; i < vals.length; i++) {
         var cat = String(vals[i][1] || '').trim();
         var grp = String(vals[i][2] || '').trim();
@@ -440,7 +509,7 @@ function doPost(e) {
     var grpRng = "'Risk Assessment All Risk'!$C$7:$C$" + lastRow1;
     var scrRng = "'Risk Assessment All Risk'!$I$7:$I$" + lastRow1;
 
-    for (var ci = 0; ci < 8; ci++) {
+    for (var ci = 0; ci < RISK_CATEGORIES.length; ci++) {
       var cr = 7 + ci;
       ws2.getRange(cr, 1, 1, 6).setValues([[
         ci + 1, RISK_CATEGORIES[ci],
@@ -449,18 +518,25 @@ function doPost(e) {
         '=SUMPRODUCT((' + catRng + '=B' + cr + ')*(ISNUMBER(' + scrRng + '))*(' + scrRng + '>=5)*(' + scrRng + '<=11))',
         '=SUMPRODUCT((' + catRng + '=B' + cr + ')*(ISNUMBER(' + scrRng + '))*(' + scrRng + '>=12))'
       ]]);
-      ws2.getRange(cr, 8, 1, 6).setValues([[
-        ci + 1, RISK_GROUPS[ci],
-        '=COUNTIF(' + grpRng + ',I' + cr + ')',
-        '=SUMPRODUCT((' + grpRng + '=I' + cr + ')*(ISNUMBER(' + scrRng + '))*(' + scrRng + '>=1)*(' + scrRng + '<=4))',
-        '=SUMPRODUCT((' + grpRng + '=I' + cr + ')*(ISNUMBER(' + scrRng + '))*(' + scrRng + '>=5)*(' + scrRng + '<=11))',
-        '=SUMPRODUCT((' + grpRng + '=I' + cr + ')*(ISNUMBER(' + scrRng + '))*(' + scrRng + '>=12))'
+    }
+    for (var gi = 0; gi < RISK_GROUPS.length; gi++) {
+      var gr = 7 + gi;
+      ws2.getRange(gr, 8, 1, 6).setValues([[
+        gi + 1, RISK_GROUPS[gi],
+        '=COUNTIF(' + grpRng + ',I' + gr + ')',
+        '=SUMPRODUCT((' + grpRng + '=I' + gr + ')*(ISNUMBER(' + scrRng + '))*(' + scrRng + '>=1)*(' + scrRng + '<=4))',
+        '=SUMPRODUCT((' + grpRng + '=I' + gr + ')*(ISNUMBER(' + scrRng + '))*(' + scrRng + '>=5)*(' + scrRng + '<=11))',
+        '=SUMPRODUCT((' + grpRng + '=I' + gr + ')*(ISNUMBER(' + scrRng + '))*(' + scrRng + '>=12))'
       ]]);
     }
-    ws2.getRange('A15:B15').merge().setValue('Total Risks').setFontWeight('bold').setHorizontalAlignment('right');
-    ws2.getRange('C15:F15').setFormulas([['=SUM(C7:C14)', '=SUM(D7:D14)', '=SUM(E7:E14)', '=SUM(F7:F14)']]).setFontWeight('bold').setHorizontalAlignment('center');
-    ws2.getRange('H15:I15').merge().setValue('Total Risks').setFontWeight('bold').setHorizontalAlignment('right');
-    ws2.getRange('J15:M15').setFormulas([['=SUM(J7:J14)', '=SUM(K7:K14)', '=SUM(L7:L14)', '=SUM(M7:M14)']]).setFontWeight('bold').setHorizontalAlignment('center');
+    var catEndRow = 6 + RISK_CATEGORIES.length;
+    var catTotRow = catEndRow + 1;
+    var grpEndRow = 6 + RISK_GROUPS.length;
+    var grpTotRow = grpEndRow + 1;
+    ws2.getRange('A' + catTotRow + ':B' + catTotRow).merge().setValue('Total Risks').setFontWeight('bold').setHorizontalAlignment('right');
+    ws2.getRange('C' + catTotRow + ':F' + catTotRow).setFormulas([['=SUM(C7:C' + catEndRow + ')', '=SUM(D7:D' + catEndRow + ')', '=SUM(E7:E' + catEndRow + ')', '=SUM(F7:F' + catEndRow + ')']]).setFontWeight('bold').setHorizontalAlignment('center');
+    ws2.getRange('H' + grpTotRow + ':I' + grpTotRow).merge().setValue('Total Risks').setFontWeight('bold').setHorizontalAlignment('right');
+    ws2.getRange('J' + grpTotRow + ':M' + grpTotRow).setFormulas([['=SUM(J7:J' + grpEndRow + ')', '=SUM(K7:K' + grpEndRow + ')', '=SUM(L7:L' + grpEndRow + ')', '=SUM(M7:M' + grpEndRow + ')']]).setFontWeight('bold').setHorizontalAlignment('center');
 
     // ==================== 3. Risk Assessment Priority ====================
     var ws3 = getOrCreateSheet_(ss, 'Risk Assessment Priority');

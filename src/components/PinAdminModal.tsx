@@ -6,8 +6,11 @@ import {
   Code2,
   Copy,
   Download,
+  FileCode2,
+  FileSpreadsheet,
   KeyRound,
   Link2,
+  Loader2,
   Lock,
   LogOut,
   RotateCcw,
@@ -18,6 +21,8 @@ import {
 } from 'lucide-react';
 import {
   GOOGLE_APPS_SCRIPT_CODE,
+  buildConnectHtmlFile,
+  downloadTextFile,
   isValidAdminPin,
   isValidGasUrl,
 } from '../lib/gasSync';
@@ -42,6 +47,7 @@ interface PinAdminModalProps {
   onPullFromSheets: () => Promise<void>;
   onExportJson: () => void;
   onImportJson: (e: React.ChangeEvent<HTMLInputElement>) => void;
+  onDownloadMasterExcel: () => Promise<void>;
   onLoadSampleData: () => void;
   onClearWorkbook: () => void;
 }
@@ -62,6 +68,7 @@ export function PinAdminModal({
   onPullFromSheets,
   onExportJson,
   onImportJson,
+  onDownloadMasterExcel,
   onLoadSampleData,
   onClearWorkbook,
 }: PinAdminModalProps) {
@@ -70,6 +77,7 @@ export function PinAdminModal({
   const [urlDraft, setUrlDraft] = useState(gasUrl);
   const [urlSavedFeedback, setUrlSavedFeedback] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
+  const [downloadingMaster, setDownloadingMaster] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
 
   const pinInputRef = useRef<HTMLInputElement | null>(null);
@@ -132,6 +140,32 @@ export function PinAdminModal({
       setCopiedCode(true);
       window.setTimeout(() => setCopiedCode(false), 2500);
     }
+  };
+
+  const handleDownloadMasterExcelClick = async () => {
+    setDownloadingMaster(true);
+    try {
+      await onDownloadMasterExcel();
+    } finally {
+      setDownloadingMaster(false);
+    }
+  };
+
+  const handleDownloadGsFile = () => {
+    downloadTextFile('Code.gs', GOOGLE_APPS_SCRIPT_CODE, 'text/javascript;charset=utf-8');
+  };
+
+  const handleDownloadHtmlFile = () => {
+    const appOrigin =
+      typeof window !== 'undefined' && window.location.origin
+        ? window.location.origin
+        : 'https://riskregistermhkn.vercel.app/';
+    const htmlContent = buildConnectHtmlFile(appOrigin, urlDraft.trim() || gasUrl);
+    downloadTextFile(
+      'Connect_Risk_Register_FMSGA.html',
+      htmlContent,
+      'text/html;charset=utf-8'
+    );
   };
 
   const hasValidUrl = isValidGasUrl(gasUrl);
@@ -260,12 +294,92 @@ export function PinAdminModal({
           </div>
 
           <div className="p-6 space-y-6 overflow-y-auto ehs-scroll text-xs">
-            {/* 1. GAS_WEB_APP_URL Input + Status */}
+            {/* 1. Download Excel Master & Paket Connect Spreadsheet */}
             <section className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="font-bold text-[#003B63] flex items-center gap-1.5">
+                  <FileSpreadsheet className="w-4 h-4 text-[#009E49]" />
+                  <span>1. Download Excel Master &amp; Paket Connect Spreadsheet</span>
+                </div>
+                <span className="text-[11px] font-semibold text-[#009E49]">
+                  Siap Unggah ke Google Sheets
+                </span>
+              </div>
+
+              <div className="liquid-glass-inner p-3.5 space-y-3 border-[#B8DEC9]/90 bg-gradient-to-br from-emerald-50/55 via-white/80 to-sky-50/55">
+                <p className="text-[11.5px] text-slate-600 leading-relaxed">
+                  Unduh <strong>Excel Master (.xlsx)</strong> berisi seluruh 5 sheet resmi berformula
+                  aktif + lembar <strong>Panduan &amp; Kode Sync</strong>, lalu unggah ke Google Drive
+                  &rarr; <strong>Buka dengan Google Sheets</strong> dan masukkan{' '}
+                  <strong>Code.gs</strong> atau file <strong>HTML</strong> agar data langsung sinkron
+                  2 arah.
+                </p>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <button
+                    type="button"
+                    disabled={downloadingMaster}
+                    onClick={() => void handleDownloadMasterExcelClick()}
+                    className="sm:col-span-3 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-[#007A3D] to-[#009E49] hover:opacity-95 text-white font-bold shadow-sm transition-opacity cursor-pointer disabled:opacity-60"
+                  >
+                    {downloadingMaster ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                        <span>Menyiapkan Excel Master...</span>
+                      </>
+                    ) : (
+                      <>
+                        <FileSpreadsheet className="w-4 h-4 shrink-0" />
+                        <span>Download Excel Master (.xlsx) — Siap Connect Sheets</span>
+                      </>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleDownloadGsFile}
+                    className="sm:col-span-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-[#F2F8FC] border border-[#C6DCEB] text-[#003B63] font-semibold transition-colors cursor-pointer"
+                  >
+                    <Code2 className="w-3.5 h-3.5 text-[#005A9C] shrink-0" />
+                    <span>Unduh Code.gs</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleDownloadHtmlFile}
+                    className="sm:col-span-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-[#F2F8FC] border border-[#C6DCEB] text-[#003B63] font-semibold transition-colors cursor-pointer"
+                  >
+                    <FileCode2 className="w-3.5 h-3.5 text-[#005A9C] shrink-0" />
+                    <span>Unduh File HTML</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyCode()}
+                    className="sm:col-span-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-[#F2F8FC] border border-[#C6DCEB] text-[#003B63] font-semibold transition-colors cursor-pointer"
+                  >
+                    {copiedCode ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-[#009E49] shrink-0" />
+                        <span className="text-[#009E49]">Code.gs Disalin!</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5 text-[#005A9C] shrink-0" />
+                        <span>Salin Code.gs</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+            </section>
+
+            {/* 2. GAS_WEB_APP_URL Input + Status */}
+            <section className="space-y-3 pt-4 border-t border-slate-200/75">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="font-bold text-[#003B63] flex items-center gap-1.5">
                   <Link2 className="w-3.5 h-3.5 text-[#005A9C]" />
-                  <span>1. URL Web App Google Apps Script</span>
+                  <span>2. URL Web App Google Apps Script (/exec)</span>
                 </div>
                 <span
                   className={`text-[11px] font-semibold ${
@@ -360,30 +474,40 @@ export function PinAdminModal({
               </div>
             </section>
 
-            {/* 2. Kode Google Apps Script (Code.gs) + Copy Button + 3-Step Guide */}
+            {/* 3. Kode Google Apps Script (Code.gs) + Copy Button + 3-Step Guide */}
             <section className="space-y-2.5 pt-4 border-t border-slate-200/75">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="font-bold text-[#003B63] flex items-center gap-1.5">
                   <Code2 className="w-3.5 h-3.5 text-[#005A9C]" />
-                  <span>2. Kode Google Apps Script · Code.gs</span>
+                  <span>3. Kode Google Apps Script · Code.gs</span>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => void handleCopyCode()}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-[#003B63] to-[#005A9C] text-white text-[11px] font-semibold hover:opacity-95 cursor-pointer"
-                >
-                  {copiedCode ? (
-                    <>
-                      <Check className="w-3.5 h-3.5" />
-                      <span>Kode Disalin!</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="w-3.5 h-3.5" />
-                      <span>Salin Kode Apps Script</span>
-                    </>
-                  )}
-                </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={handleDownloadGsFile}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-[#F2F8FC] border border-[#C6DCEB] text-[#003B63] text-[11px] font-semibold cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5 text-[#005A9C]" />
+                    <span>Unduh .gs</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyCode()}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-[#003B63] to-[#005A9C] text-white text-[11px] font-semibold hover:opacity-95 cursor-pointer"
+                  >
+                    {copiedCode ? (
+                      <>
+                        <Check className="w-3.5 h-3.5" />
+                        <span>Kode Disalin!</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>Salin Kode Apps Script</span>
+                      </>
+                    )}
+                  </button>
+                </div>
               </div>
 
               <pre className="p-3 rounded-xl bg-[#0F172A] text-slate-100 font-mono text-[10.5px] leading-relaxed max-h-48 overflow-auto ehs-scroll border border-slate-700 select-all">
@@ -392,25 +516,28 @@ export function PinAdminModal({
 
               <div className="liquid-glass-inner p-3 text-[11px] text-slate-600 space-y-1">
                 <div className="font-bold text-[#003B63]">
-                  Panduan Singkat Deploy Web App dalam 3 Langkah:
+                  Panduan Singkat Connect Spreadsheet dalam 4 Langkah:
                 </div>
                 <ol className="list-decimal list-inside space-y-0.5 leading-relaxed">
                   <li>
-                    Buka Google Sheets → klik <strong>Extensions → Apps Script</strong>, hapus kode lama, lalu tempel <strong>Code.gs</strong> di atas dan klik <strong>Save</strong>.
+                    Klik <strong>Download Excel Master (.xlsx)</strong> di atas &rarr; unggah ke Google Drive &rarr; buka dengan <strong>Google Sheets</strong> &rarr; <strong>File &rarr; Simpan sebagai Google Sheets</strong>.
                   </li>
                   <li>
-                    Klik <strong>Deploy → New deployment</strong> → pilih tipe <strong>Web app</strong>.
+                    Di Google Sheets, klik <strong>Extensions &rarr; Apps Script</strong>, hapus kode lama, lalu tempel <strong>Code.gs</strong> di atas dan klik <strong>Save</strong>.
                   </li>
                   <li>
-                    Setel <strong>Execute as: Me</strong> dan <strong>Who has access: Anyone</strong> → klik <strong>Deploy</strong>, lalu salin URL <code>/exec</code> ke kolom di atas.
+                    Klik <strong>Deploy &rarr; New deployment</strong> &rarr; pilih tipe <strong>Web app</strong>.
+                  </li>
+                  <li>
+                    Setel <strong>Execute as: Me</strong> dan <strong>Who has access: Anyone</strong> &rarr; klik <strong>Deploy</strong>, lalu salin URL <code>/exec</code> ke kolom di atas.
                   </li>
                 </ol>
               </div>
             </section>
 
-            {/* 3. Utilitas Backup & Reset Data */}
+            {/* 4. Utilitas Backup & Reset Data */}
             <section className="space-y-2.5 pt-4 border-t border-slate-200/75">
-              <div className="font-bold text-[#003B63]">3. Utilitas Backup &amp; Data Lokal</div>
+              <div className="font-bold text-[#003B63]">4. Utilitas Backup &amp; Data Lokal</div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <button
                   type="button"

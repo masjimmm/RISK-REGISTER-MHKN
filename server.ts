@@ -53,6 +53,8 @@ const RISK_GROUP_CRITERIA: Record<string, string> = {
     'Sistem utilitas vital rumah sakit meliputi listrik, genset, air bersih, HVAC/tata udara, gas medis, lift, dan sistem perpipaan.',
   'Peralatan Medis':
     'Pemeliharaan, kalibrasi, keandalan, dan keselamatan operasional alat kesehatan atau peralatan medis klinis.',
+  Lainnya:
+    'Risiko fasilitas, dukungan operasional, atau keselamatan rumah sakit lainnya yang berada di luar 8 kelompok utama MFK.',
 };
 
 const SEVERITY_RUBRIC: string[] = [

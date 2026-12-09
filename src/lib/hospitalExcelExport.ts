@@ -17,6 +17,7 @@ import {
   MAYAPADA_LOGO_HEIGHT,
   MAYAPADA_LOGO_WIDTH,
 } from '../assets/mayapadaLogo';
+import { GOOGLE_APPS_SCRIPT_CODE } from './gasSync';
 
 const FONT_NAME = 'Calibri';
 
@@ -170,9 +171,10 @@ function addGroupBannerRow(
   }
 }
 
-export async function exportHospitalRiskRegisterExcel(
-  state: HospitalWorkbookState
-): Promise<void> {
+async function buildHospitalWorkbook(
+  state: HospitalWorkbookState,
+  options?: { includeMasterSyncSheet?: boolean; gasUrl?: string }
+): Promise<ExcelJS.Workbook> {
   const wb = new ExcelJS.Workbook();
   wb.creator = `${state.metadata.namaInstansi} - Risk Register FMSGA`;
   wb.created = new Date();
@@ -393,49 +395,59 @@ export async function exportHospitalRiskRegisterExcel(
   const s1GrpRange = `'Risk Assessment All Risk'!$C$6:$C$${lastRowSheet1}`;
   const s1ScoreRange = `'Risk Assessment All Risk'!$I$6:$I$${lastRowSheet1}`;
 
-  for (let i = 0; i < 8; i++) {
+  const maxConsolRows = Math.max(RISK_CATEGORIES.length, RISK_GROUPS.length);
+
+  for (let i = 0; i < maxConsolRows; i++) {
     const rowNum = 7 + i;
     const row = ws2.getRow(rowNum);
     row.height = 22;
-    const cat = RISK_CATEGORIES[i];
-    const grp = RISK_GROUPS[i];
-    const catStat = analytics.categoryConsolidation.rows[i];
-    const grpStat = analytics.groupConsolidation.rows[i];
     const zebra = i % 2 === 1 ? COLOR.softIce : COLOR.white;
 
-    row.getCell(1).value = i + 1;
-    row.getCell(2).value = cat;
-    row.getCell(3).value = { formula: `COUNTIF(${s1CatRange},B${rowNum})`, result: catStat.total };
-    row.getCell(4).value = {
-      formula: `SUMPRODUCT((${s1CatRange}=B${rowNum})*(ISNUMBER(${s1ScoreRange}))*(${s1ScoreRange}>=1)*(${s1ScoreRange}<=4))`,
-      result: catStat.low,
-    };
-    row.getCell(5).value = {
-      formula: `SUMPRODUCT((${s1CatRange}=B${rowNum})*(ISNUMBER(${s1ScoreRange}))*(${s1ScoreRange}>=5)*(${s1ScoreRange}<=11))`,
-      result: catStat.medium,
-    };
-    row.getCell(6).value = {
-      formula: `SUMPRODUCT((${s1CatRange}=B${rowNum})*(ISNUMBER(${s1ScoreRange}))*(${s1ScoreRange}>=12))`,
-      result: catStat.high,
-    };
+    const styledCols: number[] = [];
 
-    row.getCell(8).value = i + 1;
-    row.getCell(9).value = grp;
-    row.getCell(10).value = { formula: `COUNTIF(${s1GrpRange},I${rowNum})`, result: grpStat.total };
-    row.getCell(11).value = {
-      formula: `SUMPRODUCT((${s1GrpRange}=I${rowNum})*(ISNUMBER(${s1ScoreRange}))*(${s1ScoreRange}>=1)*(${s1ScoreRange}<=4))`,
-      result: grpStat.low,
-    };
-    row.getCell(12).value = {
-      formula: `SUMPRODUCT((${s1GrpRange}=I${rowNum})*(ISNUMBER(${s1ScoreRange}))*(${s1ScoreRange}>=5)*(${s1ScoreRange}<=11))`,
-      result: grpStat.medium,
-    };
-    row.getCell(13).value = {
-      formula: `SUMPRODUCT((${s1GrpRange}=I${rowNum})*(ISNUMBER(${s1ScoreRange}))*(${s1ScoreRange}>=12))`,
-      result: grpStat.high,
-    };
+    if (i < RISK_CATEGORIES.length) {
+      const cat = RISK_CATEGORIES[i];
+      const catStat = analytics.categoryConsolidation.rows[i];
+      row.getCell(1).value = i + 1;
+      row.getCell(2).value = cat;
+      row.getCell(3).value = { formula: `COUNTIF(${s1CatRange},B${rowNum})`, result: catStat.total };
+      row.getCell(4).value = {
+        formula: `SUMPRODUCT((${s1CatRange}=B${rowNum})*(ISNUMBER(${s1ScoreRange}))*(${s1ScoreRange}>=1)*(${s1ScoreRange}<=4))`,
+        result: catStat.low,
+      };
+      row.getCell(5).value = {
+        formula: `SUMPRODUCT((${s1CatRange}=B${rowNum})*(ISNUMBER(${s1ScoreRange}))*(${s1ScoreRange}>=5)*(${s1ScoreRange}<=11))`,
+        result: catStat.medium,
+      };
+      row.getCell(6).value = {
+        formula: `SUMPRODUCT((${s1CatRange}=B${rowNum})*(ISNUMBER(${s1ScoreRange}))*(${s1ScoreRange}>=12))`,
+        result: catStat.high,
+      };
+      styledCols.push(1, 2, 3, 4, 5, 6);
+    }
 
-    [1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13].forEach((c) => {
+    if (i < RISK_GROUPS.length) {
+      const grp = RISK_GROUPS[i];
+      const grpStat = analytics.groupConsolidation.rows[i];
+      row.getCell(8).value = i + 1;
+      row.getCell(9).value = grp;
+      row.getCell(10).value = { formula: `COUNTIF(${s1GrpRange},I${rowNum})`, result: grpStat.total };
+      row.getCell(11).value = {
+        formula: `SUMPRODUCT((${s1GrpRange}=I${rowNum})*(ISNUMBER(${s1ScoreRange}))*(${s1ScoreRange}>=1)*(${s1ScoreRange}<=4))`,
+        result: grpStat.low,
+      };
+      row.getCell(12).value = {
+        formula: `SUMPRODUCT((${s1GrpRange}=I${rowNum})*(ISNUMBER(${s1ScoreRange}))*(${s1ScoreRange}>=5)*(${s1ScoreRange}<=11))`,
+        result: grpStat.medium,
+      };
+      row.getCell(13).value = {
+        formula: `SUMPRODUCT((${s1GrpRange}=I${rowNum})*(ISNUMBER(${s1ScoreRange}))*(${s1ScoreRange}>=12))`,
+        result: grpStat.high,
+      };
+      styledCols.push(8, 9, 10, 11, 12, 13);
+    }
+
+    styledCols.forEach((c) => {
       const cell = row.getCell(c);
       cell.border = thinBorder;
       cell.font = { name: FONT_NAME, size: 10, color: { argb: COLOR.textDark } };
@@ -461,31 +473,48 @@ export async function exportHospitalRiskRegisterExcel(
     });
   }
 
-  const totalRow = ws2.getRow(15);
-  totalRow.height = 25;
-  ws2.mergeCells('A15:B15');
-  ws2.mergeCells('H15:I15');
-  ws2.getCell('A15').value = 'Total Risks';
-  ws2.getCell('H15').value = 'Total Risks';
+  const catLastRow = 6 + RISK_CATEGORIES.length;
+  const catTotalRowIdx = catLastRow + 1;
+  const grpLastRow = 6 + RISK_GROUPS.length;
+  const grpTotalRowIdx = grpLastRow + 1;
 
-  ws2.getCell('C15').value = { formula: 'SUM(C7:C14)', result: analytics.categoryConsolidation.totals.total };
-  ws2.getCell('D15').value = { formula: 'SUM(D7:D14)', result: analytics.categoryConsolidation.totals.low };
-  ws2.getCell('E15').value = { formula: 'SUM(E7:E14)', result: analytics.categoryConsolidation.totals.medium };
-  ws2.getCell('F15').value = { formula: 'SUM(F7:F14)', result: analytics.categoryConsolidation.totals.high };
+  const catTotalRow = ws2.getRow(catTotalRowIdx);
+  catTotalRow.height = 25;
+  ws2.mergeCells(`A${catTotalRowIdx}:B${catTotalRowIdx}`);
+  ws2.getCell(`A${catTotalRowIdx}`).value = 'Total Risks';
+  ws2.getCell(`C${catTotalRowIdx}`).value = { formula: `SUM(C7:C${catLastRow})`, result: analytics.categoryConsolidation.totals.total };
+  ws2.getCell(`D${catTotalRowIdx}`).value = { formula: `SUM(D7:D${catLastRow})`, result: analytics.categoryConsolidation.totals.low };
+  ws2.getCell(`E${catTotalRowIdx}`).value = { formula: `SUM(E7:E${catLastRow})`, result: analytics.categoryConsolidation.totals.medium };
+  ws2.getCell(`F${catTotalRowIdx}`).value = { formula: `SUM(F7:F${catLastRow})`, result: analytics.categoryConsolidation.totals.high };
 
-  ws2.getCell('J15').value = { formula: 'SUM(J7:J14)', result: analytics.groupConsolidation.totals.total };
-  ws2.getCell('K15').value = { formula: 'SUM(K7:K14)', result: analytics.groupConsolidation.totals.low };
-  ws2.getCell('L15').value = { formula: 'SUM(L7:L14)', result: analytics.groupConsolidation.totals.medium };
-  ws2.getCell('M15').value = { formula: 'SUM(M7:M14)', result: analytics.groupConsolidation.totals.high };
-
-  [1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13].forEach((c) => {
-    const cell = totalRow.getCell(c);
+  [1, 2, 3, 4, 5, 6].forEach((c) => {
+    const cell = catTotalRow.getCell(c);
     cell.border = headerBorder;
     cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: COLOR.totalBg } };
     cell.font = { name: FONT_NAME, size: 10.5, bold: true, color: { argb: COLOR.deepBlue } };
     cell.alignment = {
       vertical: 'middle',
-      horizontal: c === 1 || c === 8 ? 'right' : 'center',
+      horizontal: c === 1 ? 'right' : 'center',
+    };
+  });
+
+  const grpTotalRow = ws2.getRow(grpTotalRowIdx);
+  grpTotalRow.height = 25;
+  ws2.mergeCells(`H${grpTotalRowIdx}:I${grpTotalRowIdx}`);
+  ws2.getCell(`H${grpTotalRowIdx}`).value = 'Total Risks';
+  ws2.getCell(`J${grpTotalRowIdx}`).value = { formula: `SUM(J7:J${grpLastRow})`, result: analytics.groupConsolidation.totals.total };
+  ws2.getCell(`K${grpTotalRowIdx}`).value = { formula: `SUM(K7:K${grpLastRow})`, result: analytics.groupConsolidation.totals.low };
+  ws2.getCell(`L${grpTotalRowIdx}`).value = { formula: `SUM(L7:L${grpLastRow})`, result: analytics.groupConsolidation.totals.medium };
+  ws2.getCell(`M${grpTotalRowIdx}`).value = { formula: `SUM(M7:M${grpLastRow})`, result: analytics.groupConsolidation.totals.high };
+
+  [8, 9, 10, 11, 12, 13].forEach((c) => {
+    const cell = grpTotalRow.getCell(c);
+    cell.border = headerBorder;
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: COLOR.totalBg } };
+    cell.font = { name: FONT_NAME, size: 10.5, bold: true, color: { argb: COLOR.deepBlue } };
+    cell.alignment = {
+      vertical: 'middle',
+      horizontal: c === 8 ? 'right' : 'center',
     };
   });
 
@@ -935,17 +964,200 @@ export async function exportHospitalRiskRegisterExcel(
     });
   });
 
+  /* ==========================================================================
+   * OPTIONAL SHEET 6 (EXCEL MASTER): Panduan & Kode Sync Google Sheets
+   * ======================================================================== */
+  if (options?.includeMasterSyncSheet) {
+    const wsSync = wb.addWorksheet('Panduan & Kode Sync', {
+      pageSetup: {
+        paperSize: 9,
+        orientation: 'portrait',
+        fitToPage: true,
+        fitToWidth: 1,
+        fitToHeight: 0,
+      },
+    });
+
+    wsSync.columns = [
+      { width: 8 },
+      { width: 32 },
+      { width: 92 },
+    ];
+
+    wsSync.mergeCells('A1:C1');
+    const titleCell = wsSync.getCell('A1');
+    titleCell.value = `EXCEL MASTER SINKRONISASI GOOGLE SHEETS — RISK REGISTER FMSGA (${state.metadata.tahun})`;
+    titleCell.font = { name: FONT_NAME, size: 13, bold: true, color: { argb: COLOR.white } };
+    titleCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: COLOR.deepBlue } };
+    titleCell.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+    wsSync.getRow(1).height = 30;
+
+    wsSync.mergeCells('A2:C2');
+    const subCell = wsSync.getCell('A2');
+    subCell.value = `${state.metadata.namaInstansi} | Siap diunggah ke Google Drive → Buka dengan Google Sheets → Pasang Code.gs`;
+    subCell.font = { name: FONT_NAME, size: 10, italic: true, color: { argb: COLOR.deepBlue } };
+    subCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: COLOR.softIce } };
+    subCell.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+    wsSync.getRow(2).height = 22;
+
+    const infoRows: Array<[string, string, string]> = [
+      ['1', 'Nama Instansi', state.metadata.namaInstansi],
+      ['2', 'Unit Pengelola', `${state.metadata.unit} (${state.metadata.unitFullName})`],
+      ['3', 'Tahun Aktif', state.metadata.tahun],
+      ['4', 'Jumlah Risiko Saat Ekspor', `${computedRisks.length} risiko (${priorityRisks.length} Risk Priority)`],
+      ['5', 'PIN Admin Valid di Code.gs', '666666 / 888888'],
+      [
+        '6',
+        'URL Web App (/exec) Tersimpan',
+        options.gasUrl?.trim() || 'Belum diisi — tempel URL hasil Deploy Web App ke menu Admin & Sheets',
+      ],
+    ];
+
+    let rIdx = 4;
+    wsSync.getRow(rIdx).values = ['No', 'Parameter Koneksi', 'Nilai / Keterangan'];
+    [1, 2, 3].forEach((c) => {
+      const cell = wsSync.getCell(rIdx, c);
+      cell.font = { name: FONT_NAME, size: 10, bold: true, color: { argb: COLOR.white } };
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: COLOR.primaryBlue } };
+      cell.alignment = { vertical: 'middle', horizontal: c === 1 ? 'center' : 'left' };
+      cell.border = headerBorder;
+    });
+    wsSync.getRow(rIdx).height = 24;
+    rIdx += 1;
+
+    infoRows.forEach(([no, label, val], idx) => {
+      const row = wsSync.getRow(rIdx);
+      row.values = [no, label, val];
+      row.height = 22;
+      const bg = idx % 2 === 1 ? COLOR.softIce : COLOR.white;
+      [1, 2, 3].forEach((c) => {
+        const cell = row.getCell(c);
+        cell.border = thinBorder;
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: bg } };
+        cell.font = {
+          name: FONT_NAME,
+          size: 10,
+          bold: c <= 2,
+          color: { argb: c === 2 ? COLOR.deepBlue : COLOR.textDark },
+        };
+        cell.alignment = { vertical: 'middle', horizontal: c === 1 ? 'center' : 'left', wrapText: true };
+      });
+      rIdx += 1;
+    });
+
+    rIdx += 1;
+    wsSync.mergeCells(`A${rIdx}:C${rIdx}`);
+    const stepHdr = wsSync.getCell(`A${rIdx}`);
+    stepHdr.value = 'LANGKAH CONNECT LANGSUNG KE GOOGLE SPREADSHEET (4 LANGKAH)';
+    stepHdr.font = { name: FONT_NAME, size: 10.5, bold: true, color: { argb: COLOR.white } };
+    stepHdr.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: COLOR.darkGreen } };
+    stepHdr.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+    wsSync.getRow(rIdx).height = 24;
+    rIdx += 1;
+
+    const steps: Array<[string, string, string]> = [
+      [
+        '1',
+        'Upload ke Google Sheets',
+        'Unggah file Excel Master (.xlsx) ini ke Google Drive → klik kanan → Buka dengan Google Sheets → klik File → Simpan sebagai Google Sheets (agar menjadi Spreadsheet native).',
+      ],
+      [
+        '2',
+        'Tempel Kode Apps Script (Code.gs)',
+        'Di Google Sheets hasil konversi, klik Extensions → Apps Script → hapus isi Code.gs lama → tempel seluruh isi Code.gs (dari file Code.gs yang diunduh atau tombol Salin di aplikasi web) → klik Save.',
+      ],
+      [
+        '3',
+        'Deploy sebagai Web App',
+        'Klik Deploy → New deployment → pilih jenis Web app → Execute as: Me → Who has access: Anyone → klik Deploy → beri izin akses → salin URL yang berakhiran /exec.',
+      ],
+      [
+        '4',
+        'Hubungkan di Aplikasi Web',
+        'Buka tombol Admin & Sheets di aplikasi web → tempel URL /exec pada kolom URL Web App → klik Simpan URL → aktifkan Auto-Sync. Klik Kirim ke Spreadsheet atau Tarik Data kapan saja!',
+      ],
+    ];
+
+    steps.forEach(([no, title, desc], idx) => {
+      const row = wsSync.getRow(rIdx);
+      row.values = [no, title, desc];
+      row.height = 36;
+      const bg = idx % 2 === 1 ? COLOR.softIce : COLOR.white;
+      [1, 2, 3].forEach((c) => {
+        const cell = row.getCell(c);
+        cell.border = thinBorder;
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: bg } };
+        cell.font = {
+          name: FONT_NAME,
+          size: 10,
+          bold: c <= 2,
+          color: { argb: c === 2 ? COLOR.deepBlue : COLOR.textDark },
+        };
+        cell.alignment = { vertical: 'middle', horizontal: c === 1 ? 'center' : 'left', wrapText: true };
+      });
+      rIdx += 1;
+    });
+
+    rIdx += 1;
+    wsSync.mergeCells(`A${rIdx}:C${rIdx}`);
+    const codeHdr = wsSync.getCell(`A${rIdx}`);
+    codeHdr.value = 'REFERENSI RINGKAS KODE GOOGLE APPS SCRIPT (Code.gs) — DISARANKAN SALIN / UNDUH LANGSUNG DARI APLIKASI WEB';
+    codeHdr.font = { name: FONT_NAME, size: 10, bold: true, color: { argb: COLOR.white } };
+    codeHdr.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: COLOR.deepBlue } };
+    codeHdr.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+    wsSync.getRow(rIdx).height = 24;
+    rIdx += 1;
+
+    wsSync.mergeCells(`A${rIdx}:C${rIdx}`);
+    const codeCell = wsSync.getCell(`A${rIdx}`);
+    codeCell.value = GOOGLE_APPS_SCRIPT_CODE;
+    codeCell.font = { name: 'Courier New', size: 8.5, color: { argb: COLOR.textDark } };
+    codeCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: COLOR.softIce } };
+    codeCell.alignment = { vertical: 'top', horizontal: 'left', wrapText: true };
+    codeCell.border = thinBorder;
+    wsSync.getRow(rIdx).height = 240;
+  }
+
+  return wb;
+}
+
+async function triggerWorkbookDownload(wb: ExcelJS.Workbook, filename: string): Promise<void> {
   const buffer = await wb.xlsx.writeBuffer();
   const blob = new Blob([buffer], {
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
-  const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, '');
   a.href = url;
-  a.download = `Consolidate_${state.metadata.unit}-GA_RISK_REGISTER_PRIORITAS_${state.metadata.tahun}_Mayapada_Hospital_Kuningan_${stamp}.xlsx`;
+  a.download = filename;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
+}
+
+export async function exportHospitalRiskRegisterExcel(
+  state: HospitalWorkbookState
+): Promise<void> {
+  const wb = await buildHospitalWorkbook(state, { includeMasterSyncSheet: false });
+  const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+  await triggerWorkbookDownload(
+    wb,
+    `Consolidate_${state.metadata.unit}-GA_RISK_REGISTER_PRIORITAS_${state.metadata.tahun}_Mayapada_Hospital_Kuningan_${stamp}.xlsx`
+  );
+}
+
+export async function exportMasterSpreadsheetExcel(
+  state: HospitalWorkbookState,
+  gasUrl?: string
+): Promise<void> {
+  const wb = await buildHospitalWorkbook(state, {
+    includeMasterSyncSheet: true,
+    gasUrl,
+  });
+  const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+  await triggerWorkbookDownload(
+    wb,
+    `EXCEL_MASTER_GOOGLE_SHEETS_${state.metadata.unit}_${state.metadata.tahun}_Mayapada_Hospital_Kuningan_${stamp}.xlsx`
+  );
 }

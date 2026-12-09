@@ -52,7 +52,10 @@ import {
   findDuplicateRisk,
   normalizeRiskGroupName,
 } from './lib/riskEngine';
-import { exportHospitalRiskRegisterExcel } from './lib/hospitalExcelExport';
+import {
+  exportHospitalRiskRegisterExcel,
+  exportMasterSpreadsheetExcel,
+} from './lib/hospitalExcelExport';
 import {
   GAS_AUTOSYNC_STORAGE_KEY,
   GAS_URL_STORAGE_KEY,
@@ -1060,6 +1063,16 @@ export default function App() {
     }
   };
 
+  const handleDownloadMasterExcel = async () => {
+    try {
+      await exportMasterSpreadsheetExcel(state, gasUrl);
+      showToast('Excel Master siap unggah ke Google Sheets berhasil diunduh.');
+    } catch (err) {
+      console.error('Master Excel export failed:', err);
+      showToast('Gagal membuat Excel Master. Coba ulangi.');
+    }
+  };
+
   const handleOpenPdfPreview = (scope: PdfSheetScope) => {
     setPdfMenuOpen(false);
     setPdfPreviewScope(scope);
@@ -1716,6 +1729,7 @@ export default function App() {
         onPullFromSheets={handlePullFromSheets}
         onExportJson={handleExportJson}
         onImportJson={handleImportJson}
+        onDownloadMasterExcel={handleDownloadMasterExcel}
         onLoadSampleData={handleLoadSampleData}
         onClearWorkbook={handleClearWorkbook}
       />

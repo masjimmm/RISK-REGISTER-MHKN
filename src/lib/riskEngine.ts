@@ -31,6 +31,7 @@ export const RISK_GROUPS: RiskGroup[] = [
   'Bahan dan Limbah Berbahaya',
   'Utilitas',
   'Peralatan Medis',
+  'Lainnya',
 ];
 
 export const RISK_GROUP_BANNERS: Record<RiskGroup, string> = {
@@ -42,6 +43,7 @@ export const RISK_GROUP_BANNERS: Record<RiskGroup, string> = {
   'Bahan dan Limbah Berbahaya': 'BAHAN DAN LIMBAH BERBAHAYA',
   Utilitas: 'UTILITAS',
   'Peralatan Medis': 'PERALATAN MEDIS',
+  Lainnya: 'LAINNYA',
 };
 
 export function normalizeRiskGroupName(raw: unknown): RiskGroup {
