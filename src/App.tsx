@@ -262,7 +262,7 @@ export default function App() {
   const isAdmin = activePin !== null;
   const [adminModalOpen, setAdminModalOpen] = useState(false);
 
-  // Google Apps Script Web App URL + Auto-Sync settings (permanently defaults to DEFAULT_GAS_URL)
+  // Google Apps Script Web App URL + Auto-Sync settings (permanently defaults to DEFAULT_GAS_URL & true)
   const [gasUrl, setGasUrl] = useState<string>(() => {
     try {
       const saved = localStorage.getItem(GAS_URL_STORAGE_KEY);
@@ -274,9 +274,10 @@ export default function App() {
   });
   const [autoSync, setAutoSync] = useState<boolean>(() => {
     try {
-      return localStorage.getItem(GAS_AUTOSYNC_STORAGE_KEY) === 'true';
+      const saved = localStorage.getItem(GAS_AUTOSYNC_STORAGE_KEY);
+      return saved === null ? true : saved === 'true';
     } catch {
-      return false;
+      return true;
     }
   });
   const [syncStatus, setSyncStatus] = useState<{
@@ -537,21 +538,22 @@ export default function App() {
   }, [activePin, gasUrl, state, showToast]);
 
   const pullFromGoogleSheets = useCallback(
-    async (options?: { silent?: boolean }) => {
+    async (options?: { silent?: boolean; targetYear?: string }) => {
       const targetUrl = (gasUrl || DEFAULT_GAS_URL).trim();
       if (!isValidGasUrl(targetUrl)) return;
+      const yearToPull = options?.targetYear || state.metadata.tahun;
       setSyncStatus((prev) => ({
         state: 'syncing',
-        message: 'Menyinkronkan data terbaru dari Google Sheets...',
+        message: `Menyinkronkan data Tahun ${yearToPull} dari Google Sheets...`,
         lastSync: prev.lastSync,
       }));
-      const result = await pullWorkbookFromSheets(targetUrl, activePin);
+      const result = await pullWorkbookFromSheets(targetUrl, activePin, yearToPull);
       if (result.ok && result.data) {
         const pulledRisks = Array.isArray(result.data.risks) ? result.data.risks : [];
         if (pulledRisks.length > 0) {
           setState((prev) =>
             normalizeWorkbookState({
-              metadata: result.data?.metadata || prev.metadata,
+              metadata: result.data?.metadata || { ...prev.metadata, tahun: yearToPull },
               risks: pulledRisks,
             })
           );
@@ -561,14 +563,14 @@ export default function App() {
           message:
             pulledRisks.length > 0
               ? result.message
-              : 'Terhubung ke Google Sheets (belum ada baris risiko di spreadsheet).',
+              : `Terhubung ke Google Sheets (belum ada data Tahun ${yearToPull}).`,
           lastSync: result.timestamp,
         });
         if (!options?.silent) {
           showToast(
             pulledRisks.length > 0
               ? result.message
-              : 'Terhubung ke Google Sheets (sheet masih kosong, data lokal dipertahankan).'
+              : `Terhubung ke Google Sheets (Tahun ${yearToPull} masih kosong, data lokal dipertahankan).`
           );
         }
       } else {
@@ -582,7 +584,7 @@ export default function App() {
         }
       }
     },
-    [activePin, gasUrl, showToast]
+    [activePin, gasUrl, state.metadata.tahun, showToast]
   );
 
   const handlePullFromSheets = useCallback(async () => {
@@ -617,19 +619,18 @@ export default function App() {
       if (!cleaned) return;
       setState((prev) => {
         if (prev.metadata.tahun === cleaned) return prev;
-        const nextState: HospitalWorkbookState = {
+        return {
           ...prev,
           metadata: {
             ...prev.metadata,
             tahun: cleaned,
           },
         };
-        triggerAutoSync(nextState);
-        return nextState;
       });
+      void pullFromGoogleSheets({ silent: true, targetYear: cleaned });
       showToast(`Tahun aktif diubah ke ${cleaned}.`);
     },
-    [triggerAutoSync, showToast]
+    [pullFromGoogleSheets, showToast]
   );
 
   const handleSaveRisk = useCallback(
@@ -1260,7 +1261,7 @@ export default function App() {
             </div>
           </div>
 
-          {/* 6 Official Navigation Items */}
+          {/* 8 Official Navigation Items */}
           <nav
             aria-label="Menu Utama"
             className={`space-y-1.5 flex-1 ${
