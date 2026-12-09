@@ -260,11 +260,13 @@ export default function App() {
   const isAdmin = activePin !== null;
   const [adminModalOpen, setAdminModalOpen] = useState(false);
 
-  // Google Apps Script Web App URL + Auto-Sync settings (selalu memakai DEFAULT_GAS_URL terbaru)
+  // Bersihkan URL lama v1/v2 & selalu default ke DEFAULT_GAS_URL terbaru
   const [gasUrl, setGasUrl] = useState<string>(() => {
     try {
+      localStorage.removeItem('hse_mhk_gas_web_app_url_v1');
+      localStorage.removeItem('hse_mhk_gas_web_app_url_v2');
       const saved = localStorage.getItem(GAS_URL_STORAGE_KEY);
-      if (saved && saved.trim()) return saved.trim();
+      if (saved && saved.trim() && isValidGasUrl(saved.trim())) return saved.trim();
       return DEFAULT_GAS_URL;
     } catch {
       return DEFAULT_GAS_URL;
