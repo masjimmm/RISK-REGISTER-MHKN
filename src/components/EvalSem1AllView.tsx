@@ -47,6 +47,7 @@ interface EvalSem1AllViewProps {
   ) => void;
   onEditRisk?: (row: ComputedHospitalRisk) => void;
   onRequireAdmin: () => void;
+  readOnlyLabel?: string;
   printOnlyMode?: boolean;
 }
 
@@ -120,6 +121,7 @@ export function EvalSem1AllView({
   onUpdateEval,
   onEditRisk,
   onRequireAdmin,
+  readOnlyLabel = 'Mode Lihat Saja',
   printOnlyMode = false,
 }: EvalSem1AllViewProps) {
   const [searchText, setSearchText] = useState('');
@@ -378,7 +380,7 @@ export function EvalSem1AllView({
                   className="inline-flex items-center gap-1 text-slate-500 hover:text-[#003B63] cursor-pointer"
                 >
                   <Lock className="w-3 h-3" />
-                  <span>Mode Lihat Saja</span>
+                  <span>{readOnlyLabel}</span>
                 </button>
               )}
             </div>

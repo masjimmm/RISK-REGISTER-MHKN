@@ -46,7 +46,12 @@ import {
   RiskLevel,
   YearlyRiskSnapshot,
 } from '../types/riskRegister';
-import { DashboardAnalytics, formatPercent } from '../lib/riskEngine';
+import {
+  clampEvalScale,
+  DashboardAnalytics,
+  formatPercent,
+  getRiskLevel,
+} from '../lib/riskEngine';
 import { RiskScoreCell, SheetDocumentHeader } from './RiskBadgeHeader';
 
 export interface DashboardQuickJumpIntent {
@@ -268,26 +273,90 @@ export function HospitalDashboardView({
   const ringCircumference = 2 * Math.PI * ringRadius;
   const ringOffset = ringCircumference * (1 - evalProgressPct / 100);
 
-  // Chart 1: Donut data for Inherent vs Residual Semester 1
-  const inherentDonutData = useMemo(
-    () =>
-      [
-        { name: 'High', value: analytics.highCount, color: LEVEL_COLORS.High },
-        { name: 'Moderate', value: analytics.mediumCount, color: LEVEL_COLORS.Moderate },
-        { name: 'Low', value: analytics.lowCount, color: LEVEL_COLORS.Low },
-      ].filter((d) => d.value > 0),
-    [analytics.highCount, analytics.mediumCount, analytics.lowCount]
-  );
+  // Chart 1: Donut data for Semester 1 vs Semester 2
+  const semesterComparison = useMemo(() => {
+    let sem1High = 0;
+    let sem1Moderate = 0;
+    let sem1Low = 0;
+    let sem1Count = 0;
+    let sem1Sum = 0;
 
-  const residualDonutData = useMemo(
-    () =>
-      [
-        { name: 'High', value: analytics.residualHighCount, color: LEVEL_COLORS.High },
-        { name: 'Moderate', value: analytics.residualMediumCount, color: LEVEL_COLORS.Moderate },
-        { name: 'Low', value: analytics.residualLowCount, color: LEVEL_COLORS.Low },
-      ].filter((d) => d.value > 0),
-    [analytics.residualHighCount, analytics.residualMediumCount, analytics.residualLowCount]
-  );
+    let sem2High = 0;
+    let sem2Moderate = 0;
+    let sem2Low = 0;
+    let sem2Count = 0;
+    let sem2Sum = 0;
+
+    risks.forEach((r) => {
+      const entries = Array.isArray(r.semesterEvaluations) ? r.semesterEvaluations : [];
+      const sem1Entry = entries[0];
+      const sem2Entry = entries[1];
+
+      const sem1Sev = sem1Entry
+        ? clampEvalScale(sem1Entry.residualSeverity)
+        : clampEvalScale(r.evalSeveritySem1);
+      const sem1Lik = sem1Entry
+        ? clampEvalScale(sem1Entry.residualLikelihood)
+        : clampEvalScale(r.evalLikelihoodSem1);
+
+      if (sem1Sev >= 1 && sem1Lik >= 1) {
+        const score1 = sem1Sev * sem1Lik;
+        const lvl1 = getRiskLevel(score1);
+        if (lvl1 === 'High') sem1High += 1;
+        else if (lvl1 === 'Moderate') sem1Moderate += 1;
+        else sem1Low += 1;
+        sem1Count += 1;
+        sem1Sum += score1;
+      }
+
+      const sem2Sev = sem2Entry ? clampEvalScale(sem2Entry.residualSeverity) : 0;
+      const sem2Lik = sem2Entry ? clampEvalScale(sem2Entry.residualLikelihood) : 0;
+
+      if (sem2Sev >= 1 && sem2Lik >= 1) {
+        const score2 = sem2Sev * sem2Lik;
+        const lvl2 = getRiskLevel(score2);
+        if (lvl2 === 'High') sem2High += 1;
+        else if (lvl2 === 'Moderate') sem2Moderate += 1;
+        else sem2Low += 1;
+        sem2Count += 1;
+        sem2Sum += score2;
+      }
+    });
+
+    const sem1Avg = sem1Count > 0 ? sem1Sum / sem1Count : 0;
+    const sem2Avg = sem2Count > 0 ? sem2Sum / sem2Count : 0;
+
+    return {
+      sem1: {
+        high: sem1High,
+        moderate: sem1Moderate,
+        low: sem1Low,
+        evaluatedCount: sem1Count,
+        avgScore: sem1Avg,
+        donutData: [
+          { name: 'High', value: sem1High, color: LEVEL_COLORS.High },
+          { name: 'Moderate', value: sem1Moderate, color: LEVEL_COLORS.Moderate },
+          { name: 'Low', value: sem1Low, color: LEVEL_COLORS.Low },
+        ].filter((d) => d.value > 0),
+      },
+      sem2: {
+        high: sem2High,
+        moderate: sem2Moderate,
+        low: sem2Low,
+        evaluatedCount: sem2Count,
+        avgScore: sem2Avg,
+        donutData: [
+          { name: 'High', value: sem2High, color: LEVEL_COLORS.High },
+          { name: 'Moderate', value: sem2Moderate, color: LEVEL_COLORS.Moderate },
+          { name: 'Low', value: sem2Low, color: LEVEL_COLORS.Low },
+        ].filter((d) => d.value > 0),
+      },
+      avgScoreDelta:
+        sem1Count > 0 && sem2Count > 0 && sem1Avg > 0
+          ? ((sem1Avg - sem2Avg) / sem1Avg) * 100
+          : null,
+    };
+  }, [risks]);
 
   // Chart 2: Horizontal Stacked Bar data for 8 Risk Groups
   const groupBarData = useMemo(
@@ -372,11 +441,7 @@ export function HospitalDashboardView({
 
   const maxOwnerCount = Math.max(1, ...ownerDistribution.map((o) => o.total));
 
-  const avgScoreDelta =
-    analytics.evaluatedCount > 0 && analytics.avgInherentScore > 0
-      ? ((analytics.avgInherentScore - analytics.avgResidualScore) / analytics.avgInherentScore) *
-        100
-      : null;
+  const avgScoreDelta = semesterComparison.avgScoreDelta;
 
   return (
     <div className="space-y-5 animate-ios-in">
@@ -585,17 +650,17 @@ export function HospitalDashboardView({
         </button>
       </section>
 
-      {/* Row 2: Panel 1 (Dual Donut Inherent vs Residual) & Panel 2 (Horizontal Stacked Bar 8 Risk Group) */}
+      {/* Row 2: Panel 1 (Dual Donut Semester 1 vs Semester 2) & Panel 2 (Horizontal Stacked Bar Risk Group) */}
       <section className="grid grid-cols-1 xl:grid-cols-12 gap-4 print-break-avoid">
         {/* Panel 1: Dual Donut Gauge Comparison */}
         <div className="xl:col-span-5 liquid-glass liquid-glass-card overflow-hidden flex flex-col">
           <div className="bg-gradient-to-r from-[#003B63] to-[#005A9C] text-white px-4 py-2.5 flex items-center justify-between gap-2">
             <div>
               <h2 className="text-xs font-bold tracking-wide uppercase">
-                Inherent Awal vs Residual Semester 1
+                Semester 1 vs Semester 2
               </h2>
               <p className="text-[10.5px] text-sky-100/80">
-                Pergeseran distribusi profil risiko setelah mitigasi
+                Perbandingan distribusi profil risiko antara Semester 1 dan Semester 2
               </p>
             </div>
             {avgScoreDelta !== null && (
@@ -608,17 +673,19 @@ export function HospitalDashboardView({
 
           <div className="p-4 flex-1 flex flex-col justify-between gap-3">
             <div className="grid grid-cols-2 gap-3">
-              {/* Inherent Donut */}
+              {/* Semester 1 Donut */}
               <div className="liquid-glass-inner p-3 flex flex-col items-center">
-                <div className="text-[11px] font-bold text-[#003B63] mb-1">Inherent Risk Awal</div>
+                <div className="text-[11px] font-bold text-[#003B63] mb-1">
+                  Semester 1
+                </div>
                 <div className="relative w-full h-[155px]">
                   <ResponsiveContainer width="100%" height={155}>
                     <PieChart>
                       <Pie
                         data={
-                          inherentDonutData.length > 0
-                            ? inherentDonutData
-                            : [{ name: 'Kosong', value: 1, color: '#CBD5E1' }]
+                          semesterComparison.sem1.donutData.length > 0
+                            ? semesterComparison.sem1.donutData
+                            : [{ name: 'Belum Dievaluasi', value: 1, color: '#E2E8F0' }]
                         }
                         dataKey="value"
                         nameKey="name"
@@ -629,9 +696,9 @@ export function HospitalDashboardView({
                         paddingAngle={3}
                         strokeWidth={0}
                       >
-                        {(inherentDonutData.length > 0
-                          ? inherentDonutData
-                          : [{ name: 'Kosong', value: 1, color: '#CBD5E1' }]
+                        {(semesterComparison.sem1.donutData.length > 0
+                          ? semesterComparison.sem1.donutData
+                          : [{ name: 'Belum Dievaluasi', value: 1, color: '#E2E8F0' }]
                         ).map((entry) => (
                           <Cell key={entry.name} fill={entry.color} />
                         ))}
@@ -652,7 +719,9 @@ export function HospitalDashboardView({
                   </ResponsiveContainer>
                   <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
                     <span className="font-mono text-lg font-extrabold text-[#003B63] tabular-nums leading-none">
-                      {analytics.avgInherentScore.toFixed(1)}
+                      {semesterComparison.sem1.evaluatedCount > 0
+                        ? semesterComparison.sem1.avgScore.toFixed(1)
+                        : '—'}
                     </span>
                     <span className="text-[9.5px] font-semibold text-slate-500 mt-0.5">
                       Rata-rata
@@ -660,24 +729,24 @@ export function HospitalDashboardView({
                   </div>
                 </div>
                 <div className="w-full grid grid-cols-3 gap-1 text-center text-[10.5px] font-mono tabular-nums mt-1">
-                  <div className="text-[#DC2626] font-bold">H:{analytics.highCount}</div>
-                  <div className="text-[#D97706] font-bold">M:{analytics.mediumCount}</div>
-                  <div className="text-[#009E49] font-bold">L:{analytics.lowCount}</div>
+                  <div className="text-[#DC2626] font-bold">H:{semesterComparison.sem1.high}</div>
+                  <div className="text-[#D97706] font-bold">M:{semesterComparison.sem1.moderate}</div>
+                  <div className="text-[#009E49] font-bold">L:{semesterComparison.sem1.low}</div>
                 </div>
               </div>
 
-              {/* Residual Donut */}
+              {/* Semester 2 Donut */}
               <div className="liquid-glass-inner p-3 flex flex-col items-center">
                 <div className="text-[11px] font-bold text-[#007A3D] mb-1">
-                  Residual Semester 1
+                  Semester 2
                 </div>
                 <div className="relative w-full h-[155px]">
                   <ResponsiveContainer width="100%" height={155}>
                     <PieChart>
                       <Pie
                         data={
-                          residualDonutData.length > 0
-                            ? residualDonutData
+                          semesterComparison.sem2.donutData.length > 0
+                            ? semesterComparison.sem2.donutData
                             : [{ name: 'Belum Dievaluasi', value: 1, color: '#E2E8F0' }]
                         }
                         dataKey="value"
@@ -689,8 +758,8 @@ export function HospitalDashboardView({
                         paddingAngle={3}
                         strokeWidth={0}
                       >
-                        {(residualDonutData.length > 0
-                          ? residualDonutData
+                        {(semesterComparison.sem2.donutData.length > 0
+                          ? semesterComparison.sem2.donutData
                           : [{ name: 'Belum Dievaluasi', value: 1, color: '#E2E8F0' }]
                         ).map((entry) => (
                           <Cell key={entry.name} fill={entry.color} />
@@ -712,7 +781,9 @@ export function HospitalDashboardView({
                   </ResponsiveContainer>
                   <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
                     <span className="font-mono text-lg font-extrabold text-[#007A3D] tabular-nums leading-none">
-                      {analytics.evaluatedCount > 0 ? analytics.avgResidualScore.toFixed(1) : '—'}
+                      {semesterComparison.sem2.evaluatedCount > 0
+                        ? semesterComparison.sem2.avgScore.toFixed(1)
+                        : '—'}
                     </span>
                     <span className="text-[9.5px] font-semibold text-slate-500 mt-0.5">
                       Rata-rata
@@ -720,9 +791,9 @@ export function HospitalDashboardView({
                   </div>
                 </div>
                 <div className="w-full grid grid-cols-3 gap-1 text-center text-[10.5px] font-mono tabular-nums mt-1">
-                  <div className="text-[#DC2626] font-bold">H:{analytics.residualHighCount}</div>
-                  <div className="text-[#D97706] font-bold">M:{analytics.residualMediumCount}</div>
-                  <div className="text-[#009E49] font-bold">L:{analytics.residualLowCount}</div>
+                  <div className="text-[#DC2626] font-bold">H:{semesterComparison.sem2.high}</div>
+                  <div className="text-[#D97706] font-bold">M:{semesterComparison.sem2.moderate}</div>
+                  <div className="text-[#009E49] font-bold">L:{semesterComparison.sem2.low}</div>
                 </div>
               </div>
             </div>
@@ -759,7 +830,7 @@ export function HospitalDashboardView({
           <div className="bg-gradient-to-r from-[#003B63] to-[#005A9C] text-white px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-xs font-bold tracking-wide uppercase">
-                Distribusi 8 Risk Group · Klik Bar untuk Filter Langsung
+                DISTRIBUSI RISK GROUP
               </h2>
               <p className="text-[10.5px] text-sky-100/80">
                 Komposisi Low, Moderate, dan High pada setiap kelompok fasilitas rumah sakit

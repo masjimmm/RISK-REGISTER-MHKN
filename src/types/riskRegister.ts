@@ -91,10 +91,10 @@ export interface PcraAssessmentItem {
   jenisPengendali: string;
   /** Langkah Perbaikan (daftar bernomor) */
   langkahPerbaikan: string;
-  /** Setelah Perbaikan — D (Dampak Residual 1..5) */
-  dampakSetelah: RatingScale;
-  /** Setelah Perbaikan — P (Probabilitas Residual 1..5) */
-  probabilitasSetelah: RatingScale;
+  /** Setelah Perbaikan — D (Dampak Residual 0 = belum dievaluasi PSQRM, 1..5) */
+  dampakSetelah: EvalRatingScale;
+  /** Setelah Perbaikan — P (Probabilitas Residual 0 = belum dievaluasi PSQRM, 1..5) */
+  probabilitasSetelah: EvalRatingScale;
   /** PIC penanggung jawab */
   pic: string;
   /** Tanggal Penyelesaian */

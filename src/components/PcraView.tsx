@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Building2,
+  ClipboardCheck,
   Columns3,
   Edit3,
   FolderPlus,
@@ -15,6 +16,7 @@ import {
 } from 'lucide-react';
 import {
   DocumentMetadata,
+  EvalRatingScale,
   PcraAssessmentItem,
   PcraConstructionType,
   PcraItemStatus,
@@ -197,6 +199,14 @@ export function createDefaultPcraProjects(tahun: string): PcraProjectRow[] {
   ];
 }
 
+function clampEvalRatingScale(value: unknown, fallback: EvalRatingScale): EvalRatingScale {
+  const n = Number(value);
+  if (n === 0 || n === 1 || n === 2 || n === 3 || n === 4 || n === 5) {
+    return n;
+  }
+  return fallback;
+}
+
 /**
  * Migrates any saved legacy PCRA projects (7-field cards) into the new structured
  * PCRA Form table rows without deleting or losing user data.
@@ -231,8 +241,8 @@ export function normalizePcraProjects(raw: unknown, fallbackYear: string): PcraP
           it?.jenisPengendali || 'Rekayasa Teknik (Engineering Control), Administrasi, APD'
         ).replace(/K3RS/gi, 'HSE'),
         langkahPerbaikan: String(it?.langkahPerbaikan || '').replace(/K3RS/gi, 'HSE'),
-        dampakSetelah: clampRatingScale(it?.dampakSetelah, 2),
-        probabilitasSetelah: clampRatingScale(it?.probabilitasSetelah, 1),
+        dampakSetelah: clampEvalRatingScale(it?.dampakSetelah, 0),
+        probabilitasSetelah: clampEvalRatingScale(it?.probabilitasSetelah, 0),
         pic: String(it?.pic || p.pic || 'FMSGA · HSE').replace(/K3RS/gi, 'HSE'),
         tanggalPenyelesaian: String(it?.tanggalPenyelesaian || p.periode || fallbackYear),
         status:
@@ -404,8 +414,14 @@ interface PcraViewProps {
   metadata: DocumentMetadata;
   projects: PcraProjectRow[];
   isAdmin: boolean;
+  isPsqrm?: boolean;
   onSaveProject: (project: PcraProjectRow) => void;
   onDeleteProject: (id: string) => void;
+  onUpdateResidual?: (
+    projectId: string,
+    itemId: string,
+    patch: { dampakSetelah?: EvalRatingScale; probabilitasSetelah?: EvalRatingScale }
+  ) => void;
   onRequireAdmin: () => void;
   printOnlyMode?: boolean;
 }
@@ -414,8 +430,10 @@ export function PcraView({
   metadata,
   projects,
   isAdmin,
+  isPsqrm = false,
   onSaveProject,
   onDeleteProject,
+  onUpdateResidual,
   onRequireAdmin,
   printOnlyMode = false,
 }: PcraViewProps) {
@@ -427,7 +445,7 @@ export function PcraView({
   const [colFilters, setColFilters] = useState<PcraColumnFilters>(EMPTY_PCRA_FILTERS);
   const [showAllColsMobile, setShowAllColsMobile] = useState(false);
 
-  // Item Editor Modal (styled like Risk Assessment All modal)
+  // Item Editor Modal (styled like Risk Assessment All modal — Admin FMSGA only)
   const [itemModalOpen, setItemModalOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<PcraAssessmentItem | null>(null);
   const [formPemeriksaan, setFormPemeriksaan] = useState(FORM_PEMERIKSAAN_PRESETS[0]);
@@ -440,12 +458,17 @@ export function PcraView({
     'Rekayasa Teknik (Engineering Control), Administrasi, APD'
   );
   const [langkahPerbaikan, setLangkahPerbaikan] = useState('');
-  const [dampakSetelah, setDampakSetelah] = useState<RatingScale>(2);
-  const [probabilitasSetelah, setProbabilitasSetelah] = useState<RatingScale>(1);
+  const [dampakSetelah, setDampakSetelah] = useState<EvalRatingScale>(0);
+  const [probabilitasSetelah, setProbabilitasSetelah] = useState<EvalRatingScale>(0);
   const [itemPic, setItemPic] = useState('');
   const [tanggalPenyelesaian, setTanggalPenyelesaian] = useState('');
   const [itemStatus, setItemStatus] = useState<PcraItemStatus>('Open');
   const [itemError, setItemError] = useState<string | null>(null);
+
+  // Dedicated PSQRM Residual Evaluation Modal (Penilaian Setelah Perbaikan D x P = R)
+  const [residualModalItem, setResidualModalItem] = useState<PcraAssessmentItem | null>(null);
+  const [residualDampakDraft, setResidualDampakDraft] = useState<EvalRatingScale>(0);
+  const [residualProbDraft, setResidualProbDraft] = useState<EvalRatingScale>(0);
 
   // Project Info Modal (Add / Edit PCRA Project Header)
   const [projectModalOpen, setProjectModalOpen] = useState(false);
@@ -511,9 +534,12 @@ export function PcraView({
       .map((item, idx) => ({ item, rowNo: idx + 1 }))
       .filter(({ item, rowNo }) => {
         const rAwal = item.dampakAwal * item.probabilitasAwal;
-        const rSetelah = item.dampakSetelah * item.probabilitasSetelah;
+        const rSetelah =
+          item.dampakSetelah >= 1 && item.probabilitasSetelah >= 1
+            ? item.dampakSetelah * item.probabilitasSetelah
+            : null;
         const lvlAwal = getRiskLevel(rAwal);
-        const lvlSetelah = getRiskLevel(rSetelah);
+        const lvlSetelah = rSetelah !== null ? getRiskLevel(rSetelah) : 'Belum';
 
         if (filterForm !== 'ALL' && item.formPemeriksaan !== filterForm) return false;
         if (filterStatus !== 'ALL' && item.status !== filterStatus) return false;
@@ -541,9 +567,22 @@ export function PcraView({
         if (!matchesText(`${rAwal} ${lvlAwal}`, colFilters.rAwal)) return false;
         if (!matchesText(item.jenisPengendali, colFilters.jenisPengendali)) return false;
         if (!matchesText(item.langkahPerbaikan, colFilters.langkahPerbaikan)) return false;
-        if (!matchesText(item.dampakSetelah, colFilters.dSetelah)) return false;
-        if (!matchesText(item.probabilitasSetelah, colFilters.pSetelah)) return false;
-        if (!matchesText(`${rSetelah} ${lvlSetelah}`, colFilters.rSetelah)) return false;
+        if (!matchesText(item.dampakSetelah >= 1 ? item.dampakSetelah : '-', colFilters.dSetelah))
+          return false;
+        if (
+          !matchesText(
+            item.probabilitasSetelah >= 1 ? item.probabilitasSetelah : '-',
+            colFilters.pSetelah
+          )
+        )
+          return false;
+        if (
+          !matchesText(
+            rSetelah !== null ? `${rSetelah} ${lvlSetelah}` : 'Belum',
+            colFilters.rSetelah
+          )
+        )
+          return false;
         if (!matchesText(item.pic, colFilters.pic)) return false;
         if (!matchesText(item.tanggalPenyelesaian, colFilters.tanggalPenyelesaian)) return false;
         if (!matchesText(item.status, colFilters.status)) return false;
@@ -656,8 +695,8 @@ export function PcraView({
     setProbabilitasAwal(4);
     setJenisPengendali('Rekayasa Teknik (Engineering Control), Administrasi, APD');
     setLangkahPerbaikan('');
-    setDampakSetelah(2);
-    setProbabilitasSetelah(1);
+    setDampakSetelah(0);
+    setProbabilitasSetelah(0);
     setItemPic(activeProject.pic || 'FMSGA, PPI, HSE');
     setTanggalPenyelesaian(activeProject.periode || metadata.tahun);
     setItemStatus('Open');
@@ -731,8 +770,9 @@ export function PcraView({
       probabilitasAwal,
       jenisPengendali: jenisPengendali.trim() || 'Rekayasa Teknik (Engineering Control), Administrasi, APD',
       langkahPerbaikan: langkahPerbaikan.trim(),
-      dampakSetelah,
-      probabilitasSetelah,
+      // Penilaian Setelah Perbaikan (Residual) strictly belongs to PSQRM: preserve existing or 0
+      dampakSetelah: editingItem ? editingItem.dampakSetelah : 0,
+      probabilitasSetelah: editingItem ? editingItem.probabilitasSetelah : 0,
       pic: itemPic.trim() || activeProject.pic || 'FMSGA · HSE',
       tanggalPenyelesaian: tanggalPenyelesaian.trim() || activeProject.periode || metadata.tahun,
       status: itemStatus,
@@ -747,6 +787,26 @@ export function PcraView({
       items: nextItems,
     });
     setItemModalOpen(false);
+  };
+
+  const openResidualModal = (item: PcraAssessmentItem) => {
+    if (!isPsqrm) {
+      onRequireAdmin();
+      return;
+    }
+    setResidualModalItem(item);
+    setResidualDampakDraft(item.dampakSetelah);
+    setResidualProbDraft(item.probabilitasSetelah);
+  };
+
+  const handleSaveResidualModal = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isPsqrm || !activeProject || !residualModalItem) return;
+    onUpdateResidual?.(activeProject.id, residualModalItem.id, {
+      dampakSetelah: residualDampakDraft,
+      probabilitasSetelah: residualProbDraft,
+    });
+    setResidualModalItem(null);
   };
 
   const handleDeleteItem = (itemId: string) => {
@@ -778,8 +838,14 @@ export function PcraView({
   const xlCol = printOnlyMode || showAllColsMobile ? '' : 'hidden xl:table-cell print:table-cell';
 
   const previewRAwal = dampakAwal * probabilitasAwal;
-  const previewRSetelah = dampakSetelah * probabilitasSetelah;
+  const previewRSetelah =
+    dampakSetelah >= 1 && probabilitasSetelah >= 1 ? dampakSetelah * probabilitasSetelah : null;
+  const previewResidualModalScore =
+    residualDampakDraft >= 1 && residualProbDraft >= 1
+      ? residualDampakDraft * residualProbDraft
+      : null;
   const previewProjClass = computePcraClass(projTipe, projPasien);
+  const showActionCol = !printOnlyMode && (isAdmin || isPsqrm);
 
   return (
     <div className="space-y-4 animate-ios-in">
@@ -798,6 +864,11 @@ export function PcraView({
                   <Plus className="w-3.5 h-3.5" />
                   <span>Tambah Risiko PCRA</span>
                 </button>
+              ) : isPsqrm ? (
+                <div className="no-print inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#ECFDF3] border border-[#86EFAC] text-xs font-semibold text-[#15803D] whitespace-nowrap">
+                  <ClipboardCheck className="w-3.5 h-3.5 text-[#009E49]" />
+                  <span>Evaluasi Residual (PSQRM)</span>
+                </div>
               ) : (
                 <button
                   type="button"
@@ -1090,12 +1161,12 @@ export function PcraView({
                 >
                   Status
                 </th>
-                {!printOnlyMode && isAdmin && (
+                {showActionCol && (
                   <th
                     rowSpan={2}
-                    className="no-print px-2.5 py-2.5 text-center align-middle font-bold border border-[#002D4C] w-[78px] min-w-[78px]"
+                    className="no-print px-2.5 py-2.5 text-center align-middle font-bold border border-[#002D4C] w-[86px] min-w-[86px]"
                   >
-                    Aksi
+                    {isPsqrm ? 'Residual' : 'Aksi'}
                   </th>
                 )}
               </tr>
@@ -1252,7 +1323,7 @@ export function PcraView({
                       align="center"
                     />
                   </th>
-                  {isAdmin && <th className="no-print p-1.5 border border-[#C6DCEB]" />}
+                  {showActionCol && <th className="no-print p-1.5 border border-[#C6DCEB]" />}
                 </tr>
               )}
             </thead>
@@ -1260,7 +1331,7 @@ export function PcraView({
               {filteredItems.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={isAdmin && !printOnlyMode ? 16 : 15}
+                    colSpan={showActionCol ? 16 : 15}
                     className="px-6 py-10 text-center text-xs text-slate-500 bg-white/75"
                   >
                     Belum ada baris identifikasi risiko PCRA yang sesuai filter.
@@ -1272,7 +1343,10 @@ export function PcraView({
                   const rowBg = isOdd ? 'bg-[#F2F8FC]/90' : 'bg-white/95';
                   const stickyCellBg = isOdd ? 'bg-[#F2F8FC]' : 'bg-white';
                   const rAwal = item.dampakAwal * item.probabilitasAwal;
-                  const rSetelah = item.dampakSetelah * item.probabilitasSetelah;
+                  const rSetelah =
+                    item.dampakSetelah >= 1 && item.probabilitasSetelah >= 1
+                      ? item.dampakSetelah * item.probabilitasSetelah
+                      : null;
 
                   return (
                     <tr
@@ -1316,11 +1390,51 @@ export function PcraView({
                       >
                         {item.langkahPerbaikan || '—'}
                       </td>
-                      <td className="px-2 py-2.5 text-center align-middle font-mono text-xs font-bold text-[#007A3D] border border-slate-200/90 tabular-nums">
-                        {item.dampakSetelah}
+                      <td className="px-1.5 py-2 text-center align-middle font-mono text-xs font-bold text-[#007A3D] border border-slate-200/90 tabular-nums">
+                        {isPsqrm && !printOnlyMode && activeProject ? (
+                          <select
+                            aria-label={`Dampak Setelah Perbaikan (Residual) untuk ${item.formPemeriksaan}`}
+                            value={item.dampakSetelah}
+                            onChange={(e) =>
+                              onUpdateResidual?.(activeProject.id, item.id, {
+                                dampakSetelah: Number(e.target.value) as EvalRatingScale,
+                              })
+                            }
+                            className="w-12 px-1 py-1 rounded-lg border border-[#86EFAC] bg-[#ECFDF3] text-[#007A3D] font-mono text-xs font-bold text-center focus:outline-none focus:border-[#009E49] cursor-pointer"
+                          >
+                            <option value={0}>—</option>
+                            <option value={1}>1</option>
+                            <option value={2}>2</option>
+                            <option value={3}>3</option>
+                            <option value={4}>4</option>
+                            <option value={5}>5</option>
+                          </select>
+                        ) : (
+                          <span>{item.dampakSetelah >= 1 ? item.dampakSetelah : '—'}</span>
+                        )}
                       </td>
-                      <td className="px-2 py-2.5 text-center align-middle font-mono text-xs font-bold text-[#007A3D] border border-slate-200/90 tabular-nums">
-                        {item.probabilitasSetelah}
+                      <td className="px-1.5 py-2 text-center align-middle font-mono text-xs font-bold text-[#007A3D] border border-slate-200/90 tabular-nums">
+                        {isPsqrm && !printOnlyMode && activeProject ? (
+                          <select
+                            aria-label={`Probabilitas Setelah Perbaikan (Residual) untuk ${item.formPemeriksaan}`}
+                            value={item.probabilitasSetelah}
+                            onChange={(e) =>
+                              onUpdateResidual?.(activeProject.id, item.id, {
+                                probabilitasSetelah: Number(e.target.value) as EvalRatingScale,
+                              })
+                            }
+                            className="w-12 px-1 py-1 rounded-lg border border-[#86EFAC] bg-[#ECFDF3] text-[#007A3D] font-mono text-xs font-bold text-center focus:outline-none focus:border-[#009E49] cursor-pointer"
+                          >
+                            <option value={0}>—</option>
+                            <option value={1}>1</option>
+                            <option value={2}>2</option>
+                            <option value={3}>3</option>
+                            <option value={4}>4</option>
+                            <option value={5}>5</option>
+                          </select>
+                        ) : (
+                          <span>{item.probabilitasSetelah >= 1 ? item.probabilitasSetelah : '—'}</span>
+                        )}
                       </td>
                       <td className="px-2 py-2.5 text-center align-middle border border-slate-200/90">
                         <RiskScoreCell score={rSetelah} compact />
@@ -1344,26 +1458,38 @@ export function PcraView({
                           {item.status}
                         </span>
                       </td>
-                      {!printOnlyMode && isAdmin && (
+                      {showActionCol && (
                         <td className="no-print px-2 py-2.5 text-center align-middle border border-slate-200/90">
-                          <div className="inline-flex items-center gap-1">
+                          {isAdmin ? (
+                            <div className="inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => openEditItemModal(item)}
+                                title="Edit item PCRA"
+                                className="p-1.5 rounded-lg text-[#005A9C] hover:bg-[#005A9C]/10 cursor-pointer"
+                              >
+                                <Edit3 className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteItem(item.id)}
+                                title="Hapus item PCRA"
+                                className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          ) : (
                             <button
                               type="button"
-                              onClick={() => openEditItemModal(item)}
-                              title="Edit item PCRA"
-                              className="p-1.5 rounded-lg text-[#005A9C] hover:bg-[#005A9C]/10 cursor-pointer"
+                              onClick={() => openResidualModal(item)}
+                              title="Isi Penilaian Setelah Perbaikan (Residual) · D × P = R"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#ECFDF3] hover:bg-[#009E49] text-[#007A3D] hover:text-white border border-[#86EFAC] text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap"
                             >
-                              <Edit3 className="w-3.5 h-3.5" />
+                              <ClipboardCheck className="w-3.5 h-3.5" />
+                              <span>Nilai</span>
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteItem(item.id)}
-                              title="Hapus item PCRA"
-                              className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
+                          )}
                         </td>
                       )}
                     </tr>
@@ -1591,56 +1717,36 @@ export function PcraView({
                 </label>
               </div>
 
-              {/* Setelah Perbaikan (Residual D x P = R) */}
-              <div className="liquid-glass-inner p-4 space-y-2.5">
-                <div className="font-bold text-[#007A3D]">
-                  Penilaian Setelah Perbaikan (Residual) · D × P = R
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-center">
-                  <label className="block">
-                    <span className="font-semibold text-slate-700">D · DAMPAK SETELAH (1–5)</span>
-                    <select
-                      value={dampakSetelah}
-                      onChange={(e) => setDampakSetelah(Number(e.target.value) as RatingScale)}
-                      className="mt-1 w-full px-3 py-2 rounded-xl border border-[#C6DCEB] bg-white font-semibold"
-                    >
-                      {SEVERITY_CRITERIA.map((c) => (
-                        <option key={c.value} value={c.value}>
-                          {c.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="block">
-                    <span className="font-semibold text-slate-700">
-                      P · PROBABILITAS SETELAH (1–5)
+              {/* Setelah Perbaikan (Residual D x P = R) — Dikunci khusus Departemen PSQRM */}
+              <div className="liquid-glass-inner p-4 border border-[#B8D9EE] bg-[#F2F8FC]/75 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 font-bold text-[#003B63]">
+                    <Lock className="w-3.5 h-3.5 text-[#005A9C] shrink-0" />
+                    <span>
+                      Penilaian Setelah Perbaikan (Residual) · D × P = R (Khusus Departemen PSQRM)
                     </span>
-                    <select
-                      value={probabilitasSetelah}
-                      onChange={(e) =>
-                        setProbabilitasSetelah(Number(e.target.value) as RatingScale)
-                      }
-                      className="mt-1 w-full px-3 py-2 rounded-xl border border-[#C6DCEB] bg-white font-semibold"
-                    >
-                      {LIKELIHOOD_CRITERIA.map((c) => (
-                        <option key={c.value} value={c.value}>
-                          {c.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <div className="flex items-center justify-between px-3.5 py-2 rounded-xl bg-white border border-slate-200/80">
-                    <div>
-                      <div className="text-[10.5px] font-semibold text-slate-500">
-                        RESIDUAL (R)
-                      </div>
-                      <div className="text-[11px] text-slate-600">
-                        Tingkat: <strong>{getRiskLevel(previewRSetelah)}</strong>
-                      </div>
-                    </div>
-                    <RiskScoreCell score={previewRSetelah} />
                   </div>
+                  <RiskScoreCell score={previewRSetelah} compact />
                 </div>
+                <p className="text-[11px] text-slate-600 leading-relaxed">
+                  Penilaian risiko setelah perbaikan (residual) merupakan ranah{' '}
+                  <strong className="text-[#003B63]">Departemen PSQRM</strong>. Admin FMSGA tidak
+                  diperkenankan mengisi atau mengubah skor residual sendiri; data penilaian residual
+                  yang sudah diisi PSQRM akan tetap tersimpan aman saat data risiko disimpan.
+                </p>
+                {previewRSetelah !== null && (
+                  <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px] text-slate-700 font-mono">
+                    <span className="px-2 py-0.5 rounded-md bg-white border border-slate-200/80">
+                      D Setelah: <strong>{dampakSetelah}</strong>
+                    </span>
+                    <span className="px-2 py-0.5 rounded-md bg-white border border-slate-200/80">
+                      P Setelah: <strong>{probabilitasSetelah}</strong>
+                    </span>
+                    <span className="px-2 py-0.5 rounded-md bg-white border border-slate-200/80 font-sans">
+                      Tingkat Residual: <strong>{getRiskLevel(previewRSetelah)}</strong>
+                    </span>
+                  </div>
+                )}
               </div>
 
               {/* PIC & Tanggal Penyelesaian */}
@@ -1848,6 +1954,159 @@ export function PcraView({
                   className="px-4 py-2 rounded-xl bg-gradient-to-r from-[#003B63] to-[#005A9C] text-white font-bold shadow-sm cursor-pointer"
                 >
                   Simpan Proyek PCRA
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* PSQRM Residual Evaluation Modal (Penilaian Setelah Perbaikan D x P = R) */}
+      {residualModalItem && isPsqrm && (
+        <div
+          className="no-print fixed inset-0 z-50 bg-[#003B63]/35 backdrop-blur-sm flex items-center justify-center p-4 animate-ios-in"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div
+            className="fixed inset-0"
+            aria-hidden="true"
+            onClick={() => setResidualModalItem(null)}
+          />
+          <div className="relative z-10 w-full max-w-2xl liquid-glass-strong overflow-hidden max-h-[90vh] flex flex-col">
+            <div className="h-1.5 mayapada-accent-bar shrink-0" />
+            <div className="px-6 py-4 border-b border-slate-200/75 flex items-center justify-between gap-3 shrink-0">
+              <div className="min-w-0">
+                <h3 className="text-base font-bold text-[#003B63]">
+                  Penilaian Setelah Perbaikan (Residual) · D × P = R
+                </h3>
+                <p className="text-[11px] text-slate-500 mt-0.5 truncate">
+                  Departemen PSQRM · {residualModalItem.formPemeriksaan}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setResidualModalItem(null)}
+                aria-label="Tutup modal penilaian residual PCRA"
+                className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100/80 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={handleSaveResidualModal}
+              className="p-6 space-y-4 overflow-y-auto ehs-scroll text-xs"
+            >
+              {/* Ringkasan Risiko & Langkah Perbaikan (Read-Only) */}
+              <div className="liquid-glass-inner p-3.5 space-y-2.5 bg-white/75">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-bold text-[#003B63]">
+                    {residualModalItem.formPemeriksaan}
+                  </span>
+                  <div className="inline-flex items-center gap-1.5 text-[11px] text-slate-600">
+                    <span>Risiko Awal:</span>
+                    <span className="font-mono font-bold text-[#003B63]">
+                      {residualModalItem.dampakAwal} × {residualModalItem.probabilitasAwal}
+                    </span>
+                    <RiskScoreCell
+                      score={residualModalItem.dampakAwal * residualModalItem.probabilitasAwal}
+                      compact
+                    />
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10.5px] font-bold uppercase tracking-wider text-slate-500">
+                    Identifikasi Bahaya
+                  </div>
+                  <p className="mt-0.5 text-slate-700 whitespace-pre-line leading-relaxed">
+                    {residualModalItem.identifikasiBahaya}
+                  </p>
+                </div>
+                {residualModalItem.langkahPerbaikan && (
+                  <div className="pt-2 border-t border-slate-200/70">
+                    <div className="text-[10.5px] font-bold uppercase tracking-wider text-slate-500">
+                      Langkah Perbaikan
+                    </div>
+                    <p className="mt-0.5 text-slate-700 whitespace-pre-line leading-relaxed">
+                      {residualModalItem.langkahPerbaikan}
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              {/* Form Penilaian Setelah Perbaikan (Residual D x P = R) */}
+              <div className="liquid-glass-inner p-4 space-y-3 border border-[#86EFAC] bg-[#ECFDF3]/45">
+                <div className="font-bold text-[#007A3D]">
+                  Penilaian Setelah Perbaikan (Residual) · D × P = R
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-center">
+                  <label className="block">
+                    <span className="font-semibold text-slate-700">D · DAMPAK SETELAH (1–5)</span>
+                    <select
+                      value={residualDampakDraft}
+                      onChange={(e) =>
+                        setResidualDampakDraft(Number(e.target.value) as EvalRatingScale)
+                      }
+                      className="mt-1 w-full px-3 py-2 rounded-xl border border-[#86EFAC] bg-white font-semibold focus:outline-none focus:border-[#009E49]"
+                    >
+                      <option value={0}>— Belum Dievaluasi</option>
+                      {SEVERITY_CRITERIA.map((c) => (
+                        <option key={c.value} value={c.value}>
+                          {c.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="block">
+                    <span className="font-semibold text-slate-700">
+                      P · PROBABILITAS SETELAH (1–5)
+                    </span>
+                    <select
+                      value={residualProbDraft}
+                      onChange={(e) =>
+                        setResidualProbDraft(Number(e.target.value) as EvalRatingScale)
+                      }
+                      className="mt-1 w-full px-3 py-2 rounded-xl border border-[#86EFAC] bg-white font-semibold focus:outline-none focus:border-[#009E49]"
+                    >
+                      <option value={0}>— Belum Dievaluasi</option>
+                      {LIKELIHOOD_CRITERIA.map((c) => (
+                        <option key={c.value} value={c.value}>
+                          {c.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <div className="flex items-center justify-between px-3.5 py-2 rounded-xl bg-white border border-slate-200/80">
+                    <div>
+                      <div className="text-[10.5px] font-semibold text-slate-500">RESIDUAL (R)</div>
+                      <div className="text-[11px] text-slate-600">
+                        Tingkat:{' '}
+                        <strong>
+                          {previewResidualModalScore !== null
+                            ? getRiskLevel(previewResidualModalScore)
+                            : 'Belum'}
+                        </strong>
+                      </div>
+                    </div>
+                    <RiskScoreCell score={previewResidualModalScore} />
+                  </div>
+                </div>
+              </div>
+
+              <div className="pt-3 border-t border-slate-200/75 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setResidualModalItem(null)}
+                  className="px-4 py-2 rounded-xl border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 font-medium cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 rounded-xl bg-gradient-to-r from-[#007A3D] to-[#009E49] text-white font-semibold hover:opacity-95 shadow-sm cursor-pointer"
+                >
+                  Simpan Penilaian Residual
                 </button>
               </div>
             </form>

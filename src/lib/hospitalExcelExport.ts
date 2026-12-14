@@ -1005,7 +1005,7 @@ async function buildHospitalWorkbook(
       ['2', 'Unit Pengelola', `${state.metadata.unit} (${state.metadata.unitFullName})`],
       ['3', 'Tahun Aktif', state.metadata.tahun],
       ['4', 'Jumlah Risiko Saat Ekspor', `${computedRisks.length} risiko (${priorityRisks.length} Risk Priority)`],
-      ['5', 'PIN Admin Valid di Code.gs', '666666 / 888888'],
+      ['5', 'PIN Valid di Code.gs', '666666 (Admin FMSGA) / 777777 (PSQRM)'],
       [
         '6',
         'URL Web App (/exec) Tersimpan',

@@ -58,6 +58,7 @@ import {
   exportMasterSpreadsheetExcel,
 } from './lib/hospitalExcelExport';
 import {
+  AccessRole,
   DEFAULT_GAS_URL,
   GAS_AUTOSYNC_STORAGE_KEY,
   GAS_URL_STORAGE_KEY,
@@ -70,6 +71,7 @@ import {
   loadSyncLogs,
   pullWorkbookFromSheets,
   pushWorkbookToSheets,
+  resolveAccessRoleByPin,
   saveSyncLogs,
   testGasEndpointConnection,
 } from './lib/gasSync';
@@ -265,7 +267,13 @@ export default function App() {
   }, []);
 
   const [activePin, setActivePin] = useState<string | null>(null);
-  const isAdmin = activePin !== null;
+  const accessRole: AccessRole = useMemo(
+    () => (activePin ? resolveAccessRoleByPin(activePin) : 'viewer'),
+    [activePin]
+  );
+  const isAdmin = accessRole === 'admin';
+  const isPsqrm = accessRole === 'psqrm';
+  const canEvaluate = isAdmin || isPsqrm;
   const [adminModalOpen, setAdminModalOpen] = useState(false);
 
   // Bersihkan URL lama v1/v2/v3 & selalu default ke DEFAULT_GAS_URL terverifikasi
@@ -386,8 +394,14 @@ export default function App() {
   }, []);
 
   const notifyReadOnlyLock = useCallback(() => {
-    showToast('Mode Lihat Saja · Masukkan PIN Admin untuk mengedit.');
-  }, [showToast]);
+    if (isPsqrm) {
+      showToast(
+        'Mode PSQRM: Anda dapat mengisi Evaluasi Semester 1–2 & Penilaian Residual PCRA. Edit master data khusus Admin FMSGA.'
+      );
+      return;
+    }
+    showToast('Mode Lihat Saja · Masukkan PIN Admin atau PSQRM untuk melanjutkan.');
+  }, [isPsqrm, showToast]);
 
   useEffect(() => {
     try {
@@ -448,9 +462,24 @@ export default function App() {
 
   const computedRisks = useMemo(() => computeHospitalRisks(state.risks), [state.risks]);
   const analytics = useMemo(() => computeDashboardAnalytics(computedRisks), [computedRisks]);
+  const visibleNavItems = useMemo(
+    () =>
+      isPsqrm
+        ? NAV_ITEMS.filter(
+            (n) =>
+              n.id === 'dashboard' ||
+              n.id === 'consolidated' ||
+              n.id === 'eval-semester' ||
+              n.id === 'pcra'
+          )
+        : NAV_ITEMS,
+    [isPsqrm]
+  );
+
   const normalizedNavTab: ActiveTab =
     activeTab === 'eval-all' || activeTab === 'eval-priority' ? 'eval-semester' : activeTab;
-  const activeNav = NAV_ITEMS.find((n) => n.id === normalizedNavTab) ?? NAV_ITEMS[0];
+  const activeNav =
+    visibleNavItems.find((n) => n.id === normalizedNavTab) ?? visibleNavItems[0] ?? NAV_ITEMS[0];
   const prevYearKey = String(
     (Number.parseInt(state.metadata.tahun, 10) || new Date().getFullYear()) - 1
   );
@@ -492,7 +521,7 @@ export default function App() {
 
   const triggerAutoSync = useCallback(
     (nextState: HospitalWorkbookState) => {
-      if (!isAdmin || !activePin || !autoSync || !isValidGasUrl(gasUrl)) return;
+      if (!canEvaluate || !activePin || !autoSync || !isValidGasUrl(gasUrl)) return;
       if (autoSyncTimerRef.current) window.clearTimeout(autoSyncTimerRef.current);
       autoSyncTimerRef.current = window.setTimeout(async () => {
         setSyncStatus((prev) => ({
@@ -517,7 +546,7 @@ export default function App() {
         }
       }, 700);
     },
-    [isAdmin, activePin, autoSync, gasUrl, appendSyncLog, showToast]
+    [canEvaluate, activePin, autoSync, gasUrl, appendSyncLog, showToast]
   );
 
   const handleSaveGasUrl = useCallback(
@@ -808,8 +837,14 @@ export default function App() {
         evalLikelihoodSem1?: EvalRatingScale;
       }
     ) => {
-      if (!isAdmin) {
-        notifyReadOnlyLock();
+      if (!isPsqrm) {
+        if (isAdmin) {
+          showToast(
+            'Evaluasi risiko merupakan ranah Departemen PSQRM. Admin FMSGA tidak diperkenankan mengisi evaluasi sendiri.'
+          );
+        } else {
+          showToast('Mode Lihat Saja · Masukkan PIN Departemen PSQRM untuk mengisi evaluasi.');
+        }
         return;
       }
       setState((prev) => {
@@ -877,7 +912,7 @@ export default function App() {
         return nextState;
       });
     },
-    [isAdmin, notifyReadOnlyLock, triggerAutoSync]
+    [isPsqrm, isAdmin, showToast, triggerAutoSync]
   );
 
   const handleUpdatePreviousYearSnapshot = useCallback(
@@ -922,39 +957,64 @@ export default function App() {
     [isAdmin, notifyReadOnlyLock, triggerAutoSync, showToast]
   );
 
-  const handleJumpToRisk = useCallback((target: ComputedHospitalRisk) => {
-    setSmartSearchOpen(false);
-    setActiveTab(target.isPriority ? 'priority' : 'all-risk');
-    setHighlightedUid(target.uid);
-    if (highlightTimerRef.current) window.clearTimeout(highlightTimerRef.current);
-    highlightTimerRef.current = window.setTimeout(() => setHighlightedUid(null), 4500);
-  }, []);
-
-  const handleDashboardQuickJump = useCallback((intent: DashboardQuickJumpIntent) => {
-    const resolvedTab: ActiveTab =
-      intent.tab === 'eval-all' || intent.tab === 'eval-priority'
-        ? 'eval-semester'
-        : intent.tab;
-    setActiveTab(resolvedTab);
-    if (resolvedTab === 'all-risk') {
-      setJumpPresetLevel(intent.level ?? 'ALL');
-      setJumpPresetGroup(intent.group ?? 'ALL');
-      setJumpPresetNonce((n) => n + 1);
-    } else if (resolvedTab === 'eval-semester') {
-      const nextScope: 'all' | 'priority' =
-        intent.evalScope ?? (intent.tab === 'eval-priority' ? 'priority' : 'all');
-      setJumpPresetEvalScope(nextScope);
-      if (intent.evalStatus) {
-        setJumpPresetEvalStatus(intent.evalStatus);
+  const handleJumpToRisk = useCallback(
+    (target: ComputedHospitalRisk) => {
+      setSmartSearchOpen(false);
+      if (isPsqrm) {
+        setActiveTab('eval-semester');
+        setJumpPresetEvalScope(target.isPriority ? 'priority' : 'all');
+        setJumpPresetNonce((n) => n + 1);
+      } else {
+        setActiveTab(target.isPriority ? 'priority' : 'all-risk');
       }
-      setJumpPresetNonce((n) => n + 1);
-    }
-    if (intent.highlightUid) {
-      setHighlightedUid(intent.highlightUid);
+      setHighlightedUid(target.uid);
       if (highlightTimerRef.current) window.clearTimeout(highlightTimerRef.current);
       highlightTimerRef.current = window.setTimeout(() => setHighlightedUid(null), 4500);
-    }
-  }, []);
+    },
+    [isPsqrm]
+  );
+
+  const handleDashboardQuickJump = useCallback(
+    (intent: DashboardQuickJumpIntent) => {
+      let resolvedTab: ActiveTab =
+        intent.tab === 'eval-all' || intent.tab === 'eval-priority'
+          ? 'eval-semester'
+          : intent.tab;
+
+      if (isPsqrm) {
+        if (
+          resolvedTab !== 'dashboard' &&
+          resolvedTab !== 'consolidated' &&
+          resolvedTab !== 'eval-semester' &&
+          resolvedTab !== 'pcra'
+        ) {
+          resolvedTab = 'eval-semester';
+        }
+      }
+
+      setActiveTab(resolvedTab);
+      if (resolvedTab === 'all-risk') {
+        setJumpPresetLevel(intent.level ?? 'ALL');
+        setJumpPresetGroup(intent.group ?? 'ALL');
+        setJumpPresetNonce((n) => n + 1);
+      } else if (resolvedTab === 'eval-semester') {
+        const nextScope: 'all' | 'priority' =
+          intent.evalScope ??
+          (intent.tab === 'eval-priority' || intent.tab === 'priority' ? 'priority' : 'all');
+        setJumpPresetEvalScope(nextScope);
+        if (intent.evalStatus) {
+          setJumpPresetEvalStatus(intent.evalStatus);
+        }
+        setJumpPresetNonce((n) => n + 1);
+      }
+      if (intent.highlightUid) {
+        setHighlightedUid(intent.highlightUid);
+        if (highlightTimerRef.current) window.clearTimeout(highlightTimerRef.current);
+        highlightTimerRef.current = window.setTimeout(() => setHighlightedUid(null), 4500);
+      }
+    },
+    [isPsqrm]
+  );
 
   const handleAddRegulation = useCallback(
     (reg: ReferenceRegulation) => {
@@ -1108,12 +1168,71 @@ export default function App() {
         return;
       }
       setPcraProjects((prev) => {
-        const exists = prev.some((x) => x.id === item.id);
-        return exists ? prev.map((x) => (x.id === item.id ? item : x)) : [item, ...prev];
+        const existingProject = prev.find((x) => x.id === item.id);
+        const existingItemMap = new Map((existingProject?.items ?? []).map((it) => [it.id, it]));
+        // Preserve PSQRM's Penilaian Setelah Perbaikan (Residual) scores on Admin saves
+        const sanitizedProject: PcraProjectRow = {
+          ...item,
+          items: (item.items ?? []).map((it) => {
+            const prevIt = existingItemMap.get(it.id);
+            return {
+              ...it,
+              dampakSetelah: prevIt ? prevIt.dampakSetelah : 0,
+              probabilitasSetelah: prevIt ? prevIt.probabilitasSetelah : 0,
+            };
+          }),
+        };
+        return existingProject
+          ? prev.map((x) => (x.id === item.id ? sanitizedProject : x))
+          : [sanitizedProject, ...prev];
       });
       showToast('Kajian Risk Assessment PCRA berhasil disimpan.');
     },
     [isAdmin, notifyReadOnlyLock, showToast]
+  );
+
+  const handleUpdatePcraResidual = useCallback(
+    (
+      projectId: string,
+      itemId: string,
+      patch: { dampakSetelah?: EvalRatingScale; probabilitasSetelah?: EvalRatingScale }
+    ) => {
+      if (!isPsqrm) {
+        if (isAdmin) {
+          showToast(
+            'Penilaian Setelah Perbaikan (Residual) PCRA merupakan ranah Departemen PSQRM. Admin FMSGA tidak diperkenankan mengisi sendiri.'
+          );
+        } else {
+          showToast(
+            'Mode Lihat Saja · Masukkan PIN Departemen PSQRM untuk mengisi penilaian residual PCRA.'
+          );
+        }
+        return;
+      }
+      setPcraProjects((prev) =>
+        prev.map((proj) => {
+          if (proj.id !== projectId) return proj;
+          return {
+            ...proj,
+            items: (proj.items ?? []).map((it) =>
+              it.id === itemId
+                ? {
+                    ...it,
+                    ...(patch.dampakSetelah !== undefined
+                      ? { dampakSetelah: patch.dampakSetelah }
+                      : {}),
+                    ...(patch.probabilitasSetelah !== undefined
+                      ? { probabilitasSetelah: patch.probabilitasSetelah }
+                      : {}),
+                  }
+                : it
+            ),
+          };
+        })
+      );
+      showToast('Penilaian Setelah Perbaikan (Residual) PCRA berhasil diperbarui PSQRM.');
+    },
+    [isPsqrm, isAdmin, showToast]
   );
 
   const handleDeletePcraProject = useCallback(
@@ -1353,7 +1472,7 @@ export default function App() {
                 : 'p-3 overflow-y-auto ehs-scroll'
             }`}
           >
-            {NAV_ITEMS.map((item) => {
+            {visibleNavItems.map((item) => {
               const Icon = item.icon;
               const active = normalizedNavTab === item.id;
               return (
@@ -1416,10 +1535,12 @@ export default function App() {
                 sidebarCollapsed
                   ? isAdmin
                     ? 'Admin · Mode Edit Aktif'
-                    : 'Admin · Masuk dengan PIN'
+                    : isPsqrm
+                      ? 'PSQRM · Mode Review & Evaluasi'
+                      : 'Login · Admin / PSQRM'
                   : undefined
               }
-              aria-label="Pengaturan Mode Admin"
+              aria-label="Pengaturan Akses Admin & PSQRM"
               className={`inline-flex items-center justify-center rounded-full text-xs font-semibold transition-all ios-ease cursor-pointer shadow-sm border ${
                 sidebarCollapsed
                   ? 'lg:w-11 lg:h-10 lg:px-0 gap-2 px-3.5 py-2'
@@ -1427,17 +1548,30 @@ export default function App() {
               } ${
                 isAdmin
                   ? 'bg-white/90 border-[#009E49]/45 text-[#003B63] hover:bg-white'
-                  : 'bg-white/75 border-white/90 text-slate-700 hover:bg-white hover:text-[#003B63]'
+                  : isPsqrm
+                    ? 'bg-white/90 border-[#005A9C]/45 text-[#003B63] hover:bg-white'
+                    : 'bg-white/75 border-white/90 text-slate-700 hover:bg-white hover:text-[#003B63]'
               }`}
             >
               {isAdmin ? (
                 sidebarCollapsed ? (
                   <ShieldCheck className="w-4 h-4 text-[#009E49] shrink-0 hidden lg:block" />
                 ) : null
+              ) : isPsqrm ? (
+                sidebarCollapsed ? (
+                  <ClipboardCheck className="w-4 h-4 text-[#005A9C] shrink-0 hidden lg:block" />
+                ) : null
               ) : null}
               {isAdmin ? (
                 <span
                   className={`w-2 h-2 rounded-full bg-[#009E49] shrink-0 ${
+                    sidebarCollapsed ? 'lg:hidden' : ''
+                  }`}
+                  aria-hidden="true"
+                />
+              ) : isPsqrm ? (
+                <span
+                  className={`w-2 h-2 rounded-full bg-[#005A9C] shrink-0 ${
                     sidebarCollapsed ? 'lg:hidden' : ''
                   }`}
                   aria-hidden="true"
@@ -1450,7 +1584,7 @@ export default function App() {
                   sidebarCollapsed ? 'lg:hidden' : 'inline'
                 }`}
               >
-                Admin
+                {isAdmin ? 'Admin' : isPsqrm ? 'PSQRM' : 'Login'}
               </span>
             </button>
 
@@ -1459,7 +1593,11 @@ export default function App() {
                 role="tooltip"
                 className="hidden lg:block pointer-events-none opacity-0 group-hover/admin:opacity-100 translate-x-1 group-hover/admin:translate-x-0 transition-all duration-200 absolute left-[58px] top-1/2 -translate-y-1/2 z-50 px-3 py-1.5 rounded-xl liquid-glass-strong text-[11.5px] font-semibold text-[#003B63] whitespace-nowrap shadow-lg"
               >
-                {isAdmin ? 'Admin · Mode Edit Aktif' : 'Admin · Masuk PIN'}
+                {isAdmin
+                  ? 'Admin · Mode Edit Aktif'
+                  : isPsqrm
+                    ? 'PSQRM · Mode Evaluasi Aktif'
+                    : 'Masuk PIN Admin / PSQRM'}
               </span>
             )}
           </div>
@@ -1548,16 +1686,8 @@ export default function App() {
                     syncStatus.state === 'syncing' ? 'animate-spin' : ''
                   }`}
                 />
-                <span className="hidden xl:inline whitespace-nowrap">
-                  {syncStatus.state === 'syncing'
-                    ? 'Menarik Data Sheets...'
-                    : 'Paksa Tarik Data Google Sheets'}
-                </span>
-                <span className="hidden md:inline xl:hidden whitespace-nowrap">
-                  {syncStatus.state === 'syncing' ? 'Menarik...' : 'Paksa Tarik Sheets'}
-                </span>
-                <span className="md:hidden whitespace-nowrap">
-                  {syncStatus.state === 'syncing' ? 'Sync...' : 'SYNC'}
+                <span className="whitespace-nowrap">
+                  {syncStatus.state === 'syncing' ? 'Sync...' : 'Sync'}
                 </span>
                 <span className="hidden sm:inline px-1.5 py-0.5 rounded-md bg-white/80 text-[10px] font-mono font-bold tabular-nums text-[#003B63] border border-black/5">
                   {analytics.totalRisks}
@@ -1584,6 +1714,17 @@ export default function App() {
               >
                 <Database className="w-3.5 h-3.5 text-[#009E49]" />
                 <span className="hidden md:inline">Admin &amp; Sheets</span>
+              </button>
+            )}
+
+            {isPsqrm && (
+              <button
+                type="button"
+                onClick={() => setAdminModalOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/85 hover:bg-white border border-[#005A9C]/40 text-[#003B63] text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <ClipboardCheck className="w-3.5 h-3.5 text-[#005A9C]" />
+                <span className="hidden md:inline">Portal PSQRM</span>
               </button>
             )}
 
@@ -1654,7 +1795,19 @@ export default function App() {
               onRequireAdmin={notifyReadOnlyLock}
               onInstantDownloadFullPdf={handleInstantDownloadFullPdf}
               onOpenFullPdfPreview={() => handleOpenPdfPreview('full')}
-              onNavigateTab={setActiveTab}
+              onNavigateTab={(tab) => {
+                if (
+                  isPsqrm &&
+                  tab !== 'dashboard' &&
+                  tab !== 'consolidated' &&
+                  tab !== 'eval-semester' &&
+                  tab !== 'pcra'
+                ) {
+                  setActiveTab('eval-semester');
+                  return;
+                }
+                setActiveTab(tab);
+              }}
               onQuickJump={handleDashboardQuickJump}
             />
           )}
@@ -1717,17 +1870,19 @@ export default function App() {
             <EvaluasiSemesterView
               metadata={state.metadata}
               risks={computedRisks}
-              isAdmin={isAdmin}
+              isAdmin={isPsqrm}
               presetScope={jumpPresetEvalScope}
               presetStatus={jumpPresetEvalStatus}
               presetNonce={jumpPresetNonce}
               onUpdateEvalSemester={handleUpdateSemesterEvaluation}
-              onEditRisk={(row) => {
-                setEditingRisk(row);
-                setEditorDefaultPriority(row.isPriority);
-                setEditorOpen(true);
-              }}
-              onRequireAdmin={notifyReadOnlyLock}
+              readOnlyLabel={isAdmin ? 'Khusus Departemen PSQRM' : 'Mode Lihat Saja'}
+              onRequireAdmin={() =>
+                showToast(
+                  isAdmin
+                    ? 'Evaluasi risiko merupakan ranah Departemen PSQRM. Admin FMSGA tidak diperkenankan mengisi evaluasi sendiri.'
+                    : 'Mode Lihat Saja · Masukkan PIN Departemen PSQRM untuk mengisi evaluasi.'
+                )
+              }
             />
           )}
 
@@ -1752,8 +1907,10 @@ export default function App() {
               metadata={state.metadata}
               projects={pcraProjects}
               isAdmin={isAdmin}
+              isPsqrm={isPsqrm}
               onSaveProject={handleSavePcraProject}
               onDeleteProject={handleDeletePcraProject}
+              onUpdateResidual={handleUpdatePcraResidual}
               onRequireAdmin={notifyReadOnlyLock}
             />
           )}
@@ -1848,6 +2005,7 @@ export default function App() {
         existingRisks={state.risks}
         defaultPriority={editorDefaultPriority}
         defaultYear={state.metadata.tahun}
+        allowEvaluationEdit={false}
         onClose={() => setEditorOpen(false)}
         onSave={handleSaveRisk}
       />
@@ -1876,20 +2034,49 @@ export default function App() {
         open={adminModalOpen}
         onClose={() => setAdminModalOpen(false)}
         isAdmin={isAdmin}
+        accessRole={accessRole}
         activePin={activePin}
         gasUrl={gasUrl}
         autoSync={autoSync}
         syncStatus={syncStatus}
         syncLogs={syncLogs}
-        onUnlockSuccess={(pin) => {
+        psqrmSummary={{
+          totalRisks: analytics.totalRisks,
+          priorityRisks: analytics.priorityRisks,
+          highRisks: analytics.highCount,
+          sem1Evaluated: computedRisks.filter((r) => {
+            const e1 = Array.isArray(r.semesterEvaluations) ? r.semesterEvaluations[0] : undefined;
+            const s = e1 ? e1.residualSeverity : r.evalSeveritySem1;
+            const l = e1 ? e1.residualLikelihood : r.evalLikelihoodSem1;
+            return s >= 1 && l >= 1;
+          }).length,
+          sem2Evaluated: computedRisks.filter((r) => {
+            const e2 = Array.isArray(r.semesterEvaluations) ? r.semesterEvaluations[1] : undefined;
+            return Boolean(e2 && e2.residualSeverity >= 1 && e2.residualLikelihood >= 1);
+          }).length,
+        }}
+        onNavigateTab={setActiveTab}
+        onUnlockSuccess={(pin, role) => {
           setActivePin(pin);
           setAdminModalOpen(false);
-          showToast('Mode Admin aktif. Tombol edit dan sinkronisasi Spreadsheet terbuka.');
+          if (role === 'psqrm') {
+            setActiveTab('dashboard');
+            showToast(
+              'Mode Departemen PSQRM aktif. Akses Dashboard, Consolidated Risk, dan Evaluasi Semester terbuka.'
+            );
+          } else {
+            showToast('Mode Admin FMSGA aktif. Pengisian evaluasi tetap dikhususkan untuk PSQRM.');
+          }
         }}
         onLogout={() => {
+          const wasPsqrm = accessRole === 'psqrm';
           setActivePin(null);
           setSyncStatus({ state: 'idle' });
-          showToast('Keluar dari Mode Admin. Aplikasi kembali ke Mode Lihat Saja.');
+          showToast(
+            wasPsqrm
+              ? 'Keluar dari Mode Departemen PSQRM. Aplikasi kembali ke Mode Lihat Saja.'
+              : 'Keluar dari Mode Admin. Aplikasi kembali ke Mode Lihat Saja.'
+          );
         }}
         onSaveGasUrl={handleSaveGasUrl}
         onTestGasUrl={handleTestGasUrl}

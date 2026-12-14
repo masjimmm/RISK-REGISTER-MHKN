@@ -15,7 +15,10 @@ export const DEFAULT_GAS_URL =
     ? ENV_GAS_URL
     : VERIFIED_DEFAULT_GAS_URL;
 
-export const VALID_ADMIN_PINS = ['6666', '8888', '666666', '888888'] as const;
+export type AccessRole = 'viewer' | 'psqrm' | 'admin';
+
+export const VALID_ADMIN_PINS = ['6666', '666666'] as const;
+export const VALID_PSQRM_PINS = ['7777', '777777'] as const;
 export const GAS_URL_STORAGE_KEY = 'hse_mhk_gas_web_app_url_v4';
 export const GAS_AUTOSYNC_STORAGE_KEY = 'hse_mhk_gas_autosync_v4';
 export const GAS_SYNC_LOGS_STORAGE_KEY = 'hse_mhk_gas_sync_logs_v1';
@@ -23,8 +26,19 @@ export const GAS_SYNC_LOGS_STORAGE_KEY = 'hse_mhk_gas_sync_logs_v1';
 export function normalizePinForAppsScript(pin: string): string {
   const clean = pin.trim();
   if (clean === '6666') return '666666';
-  if (clean === '8888') return '888888';
+  if (clean === '7777') return '777777';
   return clean;
+}
+
+export function resolveAccessRoleByPin(pin: string): AccessRole {
+  const clean = pin.trim();
+  if ((VALID_ADMIN_PINS as readonly string[]).includes(clean)) return 'admin';
+  if ((VALID_PSQRM_PINS as readonly string[]).includes(clean)) return 'psqrm';
+  return 'viewer';
+}
+
+export function isValidAccessPin(pin: string): boolean {
+  return resolveAccessRoleByPin(pin) !== 'viewer';
 }
 
 export type SyncActionType =
@@ -480,12 +494,12 @@ const GOOGLE_APPS_SCRIPT_LINES: string[] = [
   ' * GOOGLE APPS SCRIPT (Code.gs) — RISK REGISTER FMSGA (MULTI-TAHUN & ANTI-GAGAL)',
   ' * MAYAPADA HOSPITAL KUNINGAN | RISK ASSESSMENT FMSGA',
   ' * - doGet  : Terbuka publik (semua perangkat langsung memuat data terbaru)',
-  ' * - doPost : Terkunci PIN Admin (6666 / 8888 / 666666 / 888888) + flush()',
+  ' * - doPost : Terkunci PIN Admin (6666) & PSQRM (7777) + flush()',
   ' * - Deploy : Execute as "Me" | Who has access "Anyone" | Version "New version"',
   ' * ============================================================================',
   ' */',
   '',
-  "var VALID_PINS = ['6666', '8888', '666666', '888888'];",
+  "var VALID_PINS = ['6666', '7777', '666666', '777777'];",
   '',
   'var DEFAULT_EXEC_URL =',
   `  '${VERIFIED_DEFAULT_GAS_URL}';`,

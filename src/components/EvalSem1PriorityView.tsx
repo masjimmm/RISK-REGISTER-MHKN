@@ -43,6 +43,7 @@ interface EvalSem1PriorityViewProps {
   ) => void;
   onEditRisk?: (row: ComputedHospitalRisk) => void;
   onRequireAdmin: () => void;
+  readOnlyLabel?: string;
   printOnlyMode?: boolean;
 }
 
@@ -98,6 +99,7 @@ export function EvalSem1PriorityView({
   onUpdateEval,
   onEditRisk,
   onRequireAdmin,
+  readOnlyLabel = 'Mode Lihat Saja',
   printOnlyMode = false,
 }: EvalSem1PriorityViewProps) {
   const [searchText, setSearchText] = useState('');
@@ -369,7 +371,7 @@ export function EvalSem1PriorityView({
                   className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-500 hover:text-[#003B63] cursor-pointer"
                 >
                   <Lock className="w-3 h-3" />
-                  <span>Mode Lihat Saja</span>
+                  <span>{readOnlyLabel}</span>
                 </button>
               )}
             </div>

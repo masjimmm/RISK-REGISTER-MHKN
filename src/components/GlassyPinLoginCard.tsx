@@ -1,16 +1,14 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
-import { isValidAdminPin, normalizePinForAppsScript } from '../lib/gasSync';
+import { normalizePinForAppsScript, resolveAccessRoleByPin } from '../lib/gasSync';
 
 interface GlassyPinLoginCardProps {
-  onUnlockSuccess: (pin: string) => void;
+  onUnlockSuccess: (pin: string, role: 'admin' | 'psqrm') => void;
   onClose: () => void;
 }
 
 type PinPhase = 'idle' | 'verifying' | 'morph' | 'collapse' | 'verified' | 'error';
 type BtnMode = 'disabled' | 'ready' | 'verifying' | 'verified' | 'error';
-
-const WRONG_SAMPLE = ['1', '2', '3', '4'];
 
 interface Coord {
   x: number;
@@ -41,6 +39,7 @@ export function GlassyPinLoginCard({ onUnlockSuccess, onClose }: GlassyPinLoginC
   const [toastMsg, setToastMsg] = useState<string>('');
   const [toastVisible, setToastVisible] = useState<boolean>(false);
   const [verifiedPin, setVerifiedPin] = useState<string>('666666');
+  const [verifiedRole, setVerifiedRole] = useState<'admin' | 'psqrm'>('admin');
 
   const [stageDims, setStageDims] = useState<{
     w: number;
@@ -242,8 +241,9 @@ export function GlassyPinLoginCard({ onUnlockSuccess, onClose }: GlassyPinLoginC
   }, [clearAllTimers]);
 
   const runSuccessChoreography = useCallback(
-    (normalizedPin: string) => {
+    (normalizedPin: string, role: 'admin' | 'psqrm') => {
       setVerifiedPin(normalizedPin);
+      setVerifiedRole(role);
       phaseRef.current = 'verifying';
       setPhase('verifying');
       setGlowMode('bottom');
@@ -321,8 +321,9 @@ export function GlassyPinLoginCard({ onUnlockSuccess, onClose }: GlassyPinLoginC
       if (document.activeElement instanceof HTMLElement) {
         document.activeElement.blur();
       }
-      if (isValidAdminPin(pinSnapshot)) {
-        runSuccessChoreography(normalizePinForAppsScript(pinSnapshot));
+      const resolvedRole = resolveAccessRoleByPin(pinSnapshot);
+      if (resolvedRole === 'admin' || resolvedRole === 'psqrm') {
+        runSuccessChoreography(normalizePinForAppsScript(pinSnapshot), resolvedRole);
       } else {
         runErrorChoreography();
       }
@@ -440,24 +441,6 @@ export function GlassyPinLoginCard({ onUnlockSuccess, onClose }: GlassyPinLoginC
     return () => document.removeEventListener('keydown', onGlobalKeyDown);
   }, [applyDigitAt, focusTile, recoverFromErrorIfNeeded, updateDigitsState]);
 
-  const handleTryWrongDemo = () => {
-    resetAll(false);
-    WRONG_SAMPLE.forEach((char, idx) => {
-      schedule(() => {
-        const next = [...digitsRef.current];
-        next[idx] = char;
-        activeIndexRef.current = idx;
-        setActiveIndex(idx);
-        updateDigitsState(next);
-        if (idx === 3) {
-          schedule(() => {
-            verifyPin(next.join(''));
-          }, 220);
-        }
-      }, 160 + idx * 190);
-    });
-  };
-
   const isLocked = phase !== 'idle';
   const showFocusRing = phase === 'idle';
   const isGrid2x2 = phase === 'verifying' || phase === 'morph';
@@ -493,8 +476,7 @@ export function GlassyPinLoginCard({ onUnlockSuccess, onClose }: GlassyPinLoginC
 
       <div className="gp15-stage" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
         <header className="gp15-brand-header">
-          <h1>Admin Access</h1>
-          <p>Frosted Security &middot; V15</p>
+          <h1>Risk Register FMSGA MHKN</h1>
         </header>
 
         <section
@@ -551,7 +533,7 @@ export function GlassyPinLoginCard({ onUnlockSuccess, onClose }: GlassyPinLoginC
               {/* PHASE: idle / verifying / morph / collapse / error */}
               <div className={`gp15-phase-view gp15-phase-input ${phase === 'verified' ? 'exiting' : ''}`}>
                 <h2 id="gp15-login-title" className="gp15-card-title">
-                  Login Admin
+                  Login
                 </h2>
                 <p className="gp15-card-subtitle">Masukkan 4 digit PIN untuk masuk</p>
 
@@ -753,7 +735,7 @@ export function GlassyPinLoginCard({ onUnlockSuccess, onClose }: GlassyPinLoginC
                   className={`gp15-error-msg ${phase === 'error' ? 'visible' : ''}`}
                   role="alert"
                 >
-                  PIN admin salah. Silakan coba lagi.
+                  PIN salah. Silakan coba lagi.
                 </div>
 
                 <button
@@ -842,9 +824,15 @@ export function GlassyPinLoginCard({ onUnlockSuccess, onClose }: GlassyPinLoginC
                   phase === 'verified' ? 'active' : ''
                 }`}
               >
-                <h2 className="gp15-card-title">Akses Admin Terverifikasi</h2>
+                <h2 className="gp15-card-title">
+                  {verifiedRole === 'psqrm'
+                    ? 'Akses PSQRM Terverifikasi'
+                    : 'Akses Admin Terverifikasi'}
+                </h2>
                 <p className="gp15-card-subtitle">
-                  PIN admin valid dan sesi ini sekarang dipercaya. Selamat datang kembali.
+                  {verifiedRole === 'psqrm'
+                    ? 'Pin departemen PSQRM valid, selamat datang kembali.'
+                    : 'Pin admin valid, selamat datang kembali.'}
                 </p>
 
                 <div className="gp15-summary-stack">
@@ -867,7 +855,11 @@ export function GlassyPinLoginCard({ onUnlockSuccess, onClose }: GlassyPinLoginC
                     </div>
                     <div className="gp15-summary-text">
                       <span className="gp15-summary-title">Akses terkonfirmasi</span>
-                      <span className="gp15-summary-desc">Sesi administrator aktif</span>
+                      <span className="gp15-summary-desc">
+                        {verifiedRole === 'psqrm'
+                          ? 'Sesi review & evaluasi PSQRM aktif'
+                          : 'Sesi administrator aktif'}
+                      </span>
                     </div>
                   </div>
 
@@ -898,7 +890,7 @@ export function GlassyPinLoginCard({ onUnlockSuccess, onClose }: GlassyPinLoginC
 
                 <button
                   type="button"
-                  onClick={() => onUnlockSuccess(verifiedPin)}
+                  onClick={() => onUnlockSuccess(verifiedPin, verifiedRole)}
                   className="gp15-btn-continue"
                 >
                   <span>Lanjutkan ke Dashboard</span>
@@ -932,31 +924,6 @@ export function GlassyPinLoginCard({ onUnlockSuccess, onClose }: GlassyPinLoginC
             </div>
           </div>
         </section>
-
-        {/* Floating Toolbar (Coba salah & Ulangi) */}
-        <nav className="gp15-demo-toolbar" aria-label="Kontrol pengujian">
-          <button type="button" onClick={handleTryWrongDemo} className="gp15-toolbar-btn">
-            Coba salah
-          </button>
-          <div className="gp15-toolbar-divider" aria-hidden="true" />
-          <button type="button" onClick={() => resetAll(true)} className="gp15-toolbar-btn">
-            <svg
-              width="12"
-              height="12"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M21 12a9 9 0 1 1-2.64-6.36" />
-              <polyline points="21 3 21 9 15 9" />
-            </svg>
-            <span>Ulangi</span>
-          </button>
-        </nav>
       </div>
 
       <div className={`gp15-toast ${toastVisible ? 'show' : ''}`} role="status">

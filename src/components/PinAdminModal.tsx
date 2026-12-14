@@ -3,8 +3,10 @@ import { createPortal } from 'react-dom';
 import {
   Activity,
   AlertTriangle,
+  ArrowRight,
   Check,
   CheckCircle2,
+  ClipboardCheck,
   CloudDownload,
   CloudUpload,
   Code2,
@@ -25,6 +27,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  AccessRole,
   DEFAULT_GAS_URL,
   GOOGLE_APPS_SCRIPT_CODE,
   GasSyncResult,
@@ -36,12 +39,14 @@ import {
   isValidGasUrl,
   validateGasUrlFormat,
 } from '../lib/gasSync';
+import { ActiveTab } from '../types/riskRegister';
 import { GlassyPinLoginCard } from './GlassyPinLoginCard';
 
 interface PinAdminModalProps {
   open: boolean;
   onClose: () => void;
   isAdmin: boolean;
+  accessRole: AccessRole;
   activePin: string | null;
   gasUrl: string;
   autoSync: boolean;
@@ -51,7 +56,15 @@ interface PinAdminModalProps {
     lastSync?: string;
   };
   syncLogs: SyncLogEntry[];
-  onUnlockSuccess: (pin: string) => void;
+  psqrmSummary?: {
+    totalRisks: number;
+    priorityRisks: number;
+    highRisks: number;
+    sem1Evaluated: number;
+    sem2Evaluated: number;
+  };
+  onNavigateTab?: (tab: ActiveTab) => void;
+  onUnlockSuccess: (pin: string, role: 'admin' | 'psqrm') => void;
   onLogout: () => void;
   onSaveGasUrl: (url: string) => void;
   onTestGasUrl: (url: string) => Promise<GasSyncResult>;
@@ -80,11 +93,14 @@ export function PinAdminModal({
   open,
   onClose,
   isAdmin,
+  accessRole,
   activePin,
   gasUrl,
   autoSync,
   syncStatus,
   syncLogs,
+  psqrmSummary,
+  onNavigateTab,
   onUnlockSuccess,
   onLogout,
   onSaveGasUrl,
@@ -201,10 +217,208 @@ export function PinAdminModal({
   const hasValidUrl = isValidGasUrl(gasUrl);
   const isBusy = syncStatus.state === 'syncing';
 
-  if (!isAdmin) {
+  if (accessRole === 'viewer') {
     return createPortal(
       <GlassyPinLoginCard onUnlockSuccess={onUnlockSuccess} onClose={onClose} />,
       document.body
+    );
+  }
+
+  if (accessRole === 'psqrm' && !isAdmin) {
+    const total = psqrmSummary?.totalRisks ?? 0;
+    const priority = psqrmSummary?.priorityRisks ?? 0;
+    const high = psqrmSummary?.highRisks ?? 0;
+    const sem1 = psqrmSummary?.sem1Evaluated ?? 0;
+    const sem2 = psqrmSummary?.sem2Evaluated ?? 0;
+
+    return (
+      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#003B63]/35 backdrop-blur-sm animate-ios-in no-print">
+        <div className="fixed inset-0" aria-hidden="true" onClick={onClose} />
+
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="psqrm-portal-title"
+          className="relative z-10 w-full max-w-2xl liquid-glass-strong overflow-hidden max-h-[90vh] flex flex-col"
+        >
+          <div className="h-1.5 mayapada-accent-bar shrink-0" />
+
+          {/* Header */}
+          <div className="px-6 py-4 border-b border-slate-200/75 flex items-center justify-between gap-3 shrink-0">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-9 h-9 rounded-2xl bg-[#005A9C]/12 border border-[#005A9C]/30 flex items-center justify-center text-[#005A9C] shrink-0">
+                <ClipboardCheck className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <h2 id="psqrm-portal-title" className="text-sm font-bold text-[#003B63]">
+                  Portal Departemen PSQRM &mdash; Review &amp; Evaluasi Risiko
+                </h2>
+                <div className="text-[11px] text-slate-500 font-mono">
+                  Akses Evaluasi Aktif · PIN PSQRM Terverifikasi {activePin ? '••••' + activePin.slice(-2) : 'OK'}
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Tutup portal PSQRM"
+              className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100/80 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="p-6 space-y-5 overflow-y-auto ehs-scroll text-xs">
+            {/* Ringkasan Pengecekan PSQRM */}
+            <section className="space-y-2.5">
+              <div className="font-bold text-[#003B63]">Ringkasan Pengecekan Risk Register</div>
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                <div className="liquid-glass-inner p-3 text-center">
+                  <div className="font-mono text-lg font-extrabold text-[#003B63] tabular-nums">{total}</div>
+                  <div className="text-[10.5px] font-semibold text-slate-500">Total Risiko</div>
+                </div>
+                <div className="liquid-glass-inner p-3 text-center">
+                  <div className="font-mono text-lg font-extrabold text-[#005A9C] tabular-nums">{priority}</div>
+                  <div className="text-[10.5px] font-semibold text-slate-500">Prioritas</div>
+                </div>
+                <div className="liquid-glass-inner p-3 text-center">
+                  <div className="font-mono text-lg font-extrabold text-[#DC2626] tabular-nums">{high}</div>
+                  <div className="text-[10.5px] font-semibold text-slate-500">High Risk</div>
+                </div>
+                <div className="liquid-glass-inner p-3 text-center">
+                  <div className="font-mono text-lg font-extrabold text-[#009E49] tabular-nums">{sem1}/{total}</div>
+                  <div className="text-[10.5px] font-semibold text-slate-500">Eval Sem 1</div>
+                </div>
+                <div className="liquid-glass-inner p-3 text-center col-span-2 sm:col-span-1">
+                  <div className="font-mono text-lg font-extrabold text-[#007A3D] tabular-nums">{sem2}/{total}</div>
+                  <div className="text-[10.5px] font-semibold text-slate-500">Eval Sem 2</div>
+                </div>
+              </div>
+            </section>
+
+            {/* Navigasi Cepat Evaluasi */}
+            {onNavigateTab && (
+              <section className="space-y-2.5">
+                <div className="font-bold text-[#003B63]">Menu Departemen PSQRM</div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onNavigateTab('dashboard');
+                      onClose();
+                    }}
+                    className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-white hover:bg-[#F2F8FC] border border-[#C6DCEB] text-[#003B63] font-semibold cursor-pointer"
+                  >
+                    <span>Dashboard</span>
+                    <ArrowRight className="w-3.5 h-3.5 text-[#005A9C] shrink-0" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onNavigateTab('consolidated');
+                      onClose();
+                    }}
+                    className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-white hover:bg-[#F2F8FC] border border-[#C6DCEB] text-[#003B63] font-semibold cursor-pointer"
+                  >
+                    <span>Consolidated Risk</span>
+                    <ArrowRight className="w-3.5 h-3.5 text-[#005A9C] shrink-0" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onNavigateTab('eval-semester');
+                      onClose();
+                    }}
+                    className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-[#003B63] to-[#005A9C] hover:opacity-95 text-white font-semibold shadow-sm cursor-pointer"
+                  >
+                    <span>Evaluasi Semester</span>
+                    <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onNavigateTab('pcra');
+                      onClose();
+                    }}
+                    className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-[#007A3D] to-[#009E49] hover:opacity-95 text-white font-semibold shadow-sm cursor-pointer"
+                  >
+                    <span>Risk Assessment PCRA (Residual)</span>
+                    <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+                  </button>
+                </div>
+              </section>
+            )}
+
+            {/* Sinkronisasi Data Evaluasi */}
+            <section className="space-y-2.5 pt-3 border-t border-slate-200/75">
+              <div className="flex items-center justify-between gap-2">
+                <div className="font-bold text-[#003B63]">Sinkronisasi Data Google Sheets</div>
+                {syncStatus.lastSync && (
+                  <span className="text-[11px] font-mono text-slate-500">
+                    Terakhir: {syncStatus.lastSync}
+                  </span>
+                )}
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  disabled={!hasValidUrl || isBusy}
+                  onClick={() => void onForcePullFromSheets()}
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-white hover:bg-[#F2F8FC] border border-[#005A9C]/35 text-[#003B63] font-semibold transition-colors cursor-pointer disabled:opacity-45"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 text-[#005A9C] shrink-0 ${isBusy ? 'animate-spin' : ''}`} />
+                  <span>Tarik Data Terbaru Sheets</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={!hasValidUrl || isBusy}
+                  onClick={() => void onPushToSheets()}
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-[#009E49] hover:bg-[#007A3D] text-white font-semibold transition-colors cursor-pointer disabled:opacity-45"
+                >
+                  <CloudUpload className="w-4 h-4 shrink-0" />
+                  <span>{isBusy ? 'Menyimpan...' : 'Simpan Evaluasi ke Sheets'}</span>
+                </button>
+              </div>
+              {syncStatus.message && (
+                <div
+                  className={`px-3 py-2 rounded-xl text-[11px] font-medium ${
+                    syncStatus.state === 'error'
+                      ? 'bg-red-50 text-[#B91C1C] border border-red-200'
+                      : syncStatus.state === 'ok'
+                        ? 'bg-emerald-50 text-[#15803D] border border-emerald-200'
+                        : 'bg-sky-50 text-[#005A9C] border border-sky-200'
+                  }`}
+                >
+                  {syncStatus.message}
+                </div>
+              )}
+            </section>
+
+            {/* Info Hak Akses */}
+            <div className="liquid-glass-inner p-3.5 text-[11px] text-slate-600 leading-relaxed border-[#B8D9EE]">
+              <strong className="text-[#003B63]">Hak Akses Departemen PSQRM:</strong> Anda dapat memeriksa seluruh data Risk Register, mengekspor laporan PDF/Excel, mengisi &amp; memperbarui <strong>Evaluasi Semester 1 &amp; 2</strong>, serta mengisi <strong>Penilaian Setelah Perbaikan (Residual) · D × P = R</strong> pada menu <strong>Risk Assessment PCRA</strong>. Pengubahan master data risiko, penghapusan baris, dan konfigurasi Apps Script tetap dikunci khusus Admin FMSGA.
+            </div>
+          </div>
+
+          {/* Footer Logout */}
+          <div className="px-6 py-3.5 border-t border-slate-200/75 bg-white/55 flex items-center justify-between gap-3 shrink-0">
+            <span className="text-[11px] text-slate-500">
+              Keluar dari sesi PSQRM untuk kembali ke Mode Lihat Saja.
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                onLogout();
+                onClose();
+              }}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white hover:bg-red-50 border border-slate-200 hover:border-red-200 text-slate-700 hover:text-[#B91C1C] text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span>Keluar Mode PSQRM</span>
+            </button>
+          </div>
+        </div>
+      </div>
     );
   }
 

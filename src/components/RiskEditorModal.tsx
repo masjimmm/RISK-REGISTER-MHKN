@@ -55,6 +55,7 @@ interface RiskEditorModalProps {
   existingRisks?: HospitalRiskRow[];
   defaultPriority?: boolean;
   defaultYear?: string;
+  allowEvaluationEdit?: boolean;
   onClose: () => void;
   onSave: (risk: HospitalRiskRow) => void;
 }
@@ -212,6 +213,7 @@ export function RiskEditorModal({
   existingRisks = [],
   defaultPriority = false,
   defaultYear = String(new Date().getFullYear()),
+  allowEvaluationEdit = false,
   onClose,
   onSave,
 }: RiskEditorModalProps) {
@@ -1243,6 +1245,35 @@ export function RiskEditorModal({
           </div>
 
           {/* Multi-Period (Per 6 Bulan) Residual Evaluation + Accumulated RPN + Photo/Document Evidence */}
+          {!allowEvaluationEdit ? (
+            <div className="liquid-glass-inner p-4 space-y-2 border-[#B8D9EE] bg-[#F4F9FD]/85">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="font-bold text-[#003B63]">
+                  Monitoring &amp; Evaluasi Semester (Ranah Departemen PSQRM)
+                </div>
+                <span className="text-[11px] font-semibold text-[#005A9C]">
+                  Terkunci untuk Admin FMSGA
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-600 leading-relaxed">
+                Pengisian nilai residual Semester 1 &amp; Semester 2 hanya dapat dilakukan melalui akun{' '}
+                <strong>Departemen PSQRM</strong>. Data evaluasi yang sudah dinilai PSQRM tetap aman dan tidak akan berubah saat Anda menyimpan risiko ini.
+              </p>
+              {evalSummary.evaluatedCount > 0 && (
+                <div className="pt-1 flex flex-wrap items-center gap-3 text-[11px] text-slate-700 font-mono tabular-nums">
+                  <span>
+                    Periode Dinilai: <strong>{evalSummary.evaluatedCount}</strong>
+                  </span>
+                  <span>
+                    Residual Terakhir: <strong>{evalSummary.latestResidualScore ?? '—'}</strong>
+                  </span>
+                  <span>
+                    RPN: <strong className="text-[#007A3D]">{formatPercent(evalSummary.effectiveAchievementRpn, 0)}</strong>
+                  </span>
+                </div>
+              )}
+            </div>
+          ) : (
           <div className="liquid-glass-inner p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
@@ -1621,6 +1652,7 @@ export function RiskEditorModal({
               </div>
             )}
           </div>
+          )}
 
           {/* Duplicate Warning Banner */}
           {duplicateMatch && (

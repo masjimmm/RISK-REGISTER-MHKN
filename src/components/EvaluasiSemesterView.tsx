@@ -27,6 +27,7 @@ export interface EvaluasiSemesterViewProps {
   ) => void;
   onEditRisk?: (row: ComputedHospitalRisk) => void;
   onRequireAdmin: () => void;
+  readOnlyLabel?: string;
 }
 
 /**
@@ -114,6 +115,7 @@ export function EvaluasiSemesterView({
   onUpdateEvalSemester,
   onEditRisk,
   onRequireAdmin,
+  readOnlyLabel,
 }: EvaluasiSemesterViewProps) {
   const [semester, setSemester] = useState<1 | 2>(1);
   const [scope, setScope] = useState<'all' | 'priority'>(presetScope ?? 'all');
@@ -245,8 +247,9 @@ export function EvaluasiSemesterView({
           presetStatus={presetStatus}
           presetNonce={presetNonce}
           onUpdateEval={(uid, patch) => onUpdateEvalSemester(uid, semester, patch)}
-          onEditRisk={handleEditOriginal}
+          onEditRisk={onEditRisk ? handleEditOriginal : undefined}
           onRequireAdmin={onRequireAdmin}
+          readOnlyLabel={readOnlyLabel}
         />
       ) : (
         <EvalSem1PriorityView
@@ -259,8 +262,9 @@ export function EvaluasiSemesterView({
           presetStatus={presetStatus}
           presetNonce={presetNonce}
           onUpdateEval={(uid, patch) => onUpdateEvalSemester(uid, semester, patch)}
-          onEditRisk={handleEditOriginal}
+          onEditRisk={onEditRisk ? handleEditOriginal : undefined}
           onRequireAdmin={onRequireAdmin}
+          readOnlyLabel={readOnlyLabel}
         />
       )}
     </div>
