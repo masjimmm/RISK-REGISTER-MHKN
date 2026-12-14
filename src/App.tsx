@@ -113,6 +113,7 @@ const REGULATIONS_STORAGE_KEY = 'hse_mhk_regulations_v1';
 const QUALITY_INDICATORS_STORAGE_KEY = 'fmsga_mhk_indikator_mutu_v1';
 const PCRA_PROJECTS_STORAGE_KEY = 'fmsga_mhk_pcra_v1';
 const YEARLY_TREND_STORAGE_KEY = 'fmsga_mhk_yearly_trend_v1';
+const SESSION_PIN_STORAGE_KEY = 'fmsga_mhk_session_pin_v1';
 
 interface NavItem {
   id: ActiveTab;
@@ -266,7 +267,18 @@ export default function App() {
     });
   }, []);
 
-  const [activePin, setActivePin] = useState<string | null>(null);
+  const [activePin, setActivePin] = useState<string | null>(() => {
+    try {
+      const saved = sessionStorage.getItem(SESSION_PIN_STORAGE_KEY);
+      if (saved && resolveAccessRoleByPin(saved) !== 'viewer') {
+        return saved;
+      }
+      sessionStorage.removeItem(SESSION_PIN_STORAGE_KEY);
+      return null;
+    } catch {
+      return null;
+    }
+  });
   const accessRole: AccessRole = useMemo(
     () => (activePin ? resolveAccessRoleByPin(activePin) : 'viewer'),
     [activePin]
@@ -274,7 +286,15 @@ export default function App() {
   const isAdmin = accessRole === 'admin';
   const isPsqrm = accessRole === 'psqrm';
   const canEvaluate = isAdmin || isPsqrm;
-  const [adminModalOpen, setAdminModalOpen] = useState(false);
+  // Munculkan pop-up login otomatis saat masuk / refresh web jika belum login
+  const [adminModalOpen, setAdminModalOpen] = useState<boolean>(() => {
+    try {
+      const saved = sessionStorage.getItem(SESSION_PIN_STORAGE_KEY);
+      return !(saved && resolveAccessRoleByPin(saved) !== 'viewer');
+    } catch {
+      return true;
+    }
+  });
 
   // Bersihkan URL lama v1/v2/v3 & selalu default ke DEFAULT_GAS_URL terverifikasi
   const [gasUrl, setGasUrl] = useState<string>(() => {
@@ -2057,12 +2077,17 @@ export default function App() {
         }}
         onNavigateTab={setActiveTab}
         onUnlockSuccess={(pin, role) => {
+          try {
+            sessionStorage.setItem(SESSION_PIN_STORAGE_KEY, pin);
+          } catch {
+            // ignore storage errors
+          }
           setActivePin(pin);
           setAdminModalOpen(false);
           if (role === 'psqrm') {
             setActiveTab('dashboard');
             showToast(
-              'Mode Departemen PSQRM aktif. Akses Dashboard, Consolidated Risk, dan Evaluasi Semester terbuka.'
+              'Mode Departemen PSQRM aktif. Akses Dashboard, Consolidated Risk, Evaluasi Semester, dan PCRA terbuka.'
             );
           } else {
             showToast('Mode Admin FMSGA aktif. Pengisian evaluasi tetap dikhususkan untuk PSQRM.');
@@ -2070,6 +2095,11 @@ export default function App() {
         }}
         onLogout={() => {
           const wasPsqrm = accessRole === 'psqrm';
+          try {
+            sessionStorage.removeItem(SESSION_PIN_STORAGE_KEY);
+          } catch {
+            // ignore storage errors
+          }
           setActivePin(null);
           setSyncStatus({ state: 'idle' });
           showToast(
