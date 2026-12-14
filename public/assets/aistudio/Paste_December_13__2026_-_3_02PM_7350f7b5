@@ -1,0 +1,1828 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Login Admin — Glassy PIN V15</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    /* ============================================================
+       1. DESIGN TOKENS & RESET
+       ============================================================ */
+    :root {
+      --bg-base: #0f0e0d;
+      --card-bg: rgba(24, 24, 26, 0.56);
+      --card-border: rgba(255, 255, 255, 0.16);
+      --card-specular: rgba(255, 255, 255, 0.24);
+      --text-primary: rgba(255, 255, 255, 0.96);
+      --text-secondary: rgba(255, 255, 255, 0.62);
+      --text-muted: rgba(255, 255, 255, 0.44);
+      --tile-bg: rgba(255, 255, 255, 0.06);
+      --tile-border: rgba(255, 255, 255, 0.16);
+      --emerald-solid: #34d399;
+      --emerald-soft: rgba(52, 211, 153, 0.28);
+      --emerald-border: rgba(110, 231, 183, 0.48);
+      --crimson-border: rgba(248, 113, 113, 0.78);
+      --crimson-glow: rgba(239, 68, 68, 0.28);
+      --spring-morph: cubic-bezier(0.34, 1.32, 0.64, 1);
+      --spring-smooth: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      min-height: 100%;
+      width: 100%;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background-color: var(--bg-base);
+      color: var(--text-primary);
+      overflow-x: hidden;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+
+    /* ============================================================
+       2. ATMOSPHERIC DARK INTERIOR BACKGROUND (PURE CSS + NOISE)
+       ============================================================ */
+    .scene-bg {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      overflow: hidden;
+      background:
+        radial-gradient(ellipse 75% 55% at 16% 24%, rgba(168, 120, 74, 0.24) 0%, transparent 65%),
+        radial-gradient(ellipse 68% 54% at 84% 76%, rgba(44, 96, 102, 0.22) 0%, transparent 65%),
+        radial-gradient(ellipse 85% 65% at 50% 42%, rgba(58, 48, 42, 0.36) 0%, transparent 72%),
+        linear-gradient(155deg, #1a1613 0%, #121213 52%, #0c1012 100%);
+    }
+
+    .arch-panel {
+      position: absolute;
+      pointer-events: none;
+    }
+
+    .arch-wall-left {
+      top: -10%;
+      left: -5%;
+      width: 36vw;
+      height: 82vh;
+      border-radius: 24px;
+      background: linear-gradient(180deg, rgba(132, 94, 62, 0.16) 0%, rgba(30, 24, 20, 0.18) 100%);
+      border-right: 1px solid rgba(255, 224, 186, 0.06);
+      filter: blur(26px);
+      transform: skewX(-4deg);
+    }
+
+    .arch-tv-silhouette {
+      top: 16%;
+      left: 50%;
+      width: min(62vw, 560px);
+      height: 36vh;
+      transform: translateX(-50%);
+      border-radius: 12px;
+      background: linear-gradient(180deg, rgba(10, 12, 14, 0.52) 0%, rgba(16, 18, 22, 0.28) 100%);
+      border: 1px solid rgba(255, 255, 255, 0.04);
+      filter: blur(18px);
+    }
+
+    .arch-cabinet {
+      bottom: -4%;
+      left: 50%;
+      width: min(86vw, 760px);
+      height: 22vh;
+      transform: translateX(-50%);
+      border-radius: 16px 16px 0 0;
+      background: linear-gradient(180deg, rgba(92, 66, 44, 0.20) 0%, rgba(22, 18, 14, 0.45) 100%);
+      border-top: 1px solid rgba(255, 214, 170, 0.08);
+      filter: blur(20px);
+    }
+
+    .bokeh-orb {
+      position: absolute;
+      border-radius: 50%;
+      pointer-events: none;
+      filter: blur(46px);
+      animation: ambientBreath 14s ease-in-out infinite alternate;
+    }
+
+    .bokeh-warm {
+      top: 12%;
+      left: 16%;
+      width: 240px;
+      height: 240px;
+      background: radial-gradient(circle, rgba(240, 192, 132, 0.20) 0%, transparent 72%);
+    }
+
+    .bokeh-cool {
+      bottom: 18%;
+      right: 16%;
+      width: 260px;
+      height: 260px;
+      background: radial-gradient(circle, rgba(84, 176, 152, 0.14) 0%, transparent 72%);
+      animation-delay: -6s;
+    }
+
+    .film-grain {
+      position: fixed;
+      inset: 0;
+      z-index: 1;
+      pointer-events: none;
+      opacity: 0.036;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    }
+
+    @keyframes ambientBreath {
+      0% { transform: scale(1) translate3d(0, 0, 0); opacity: 0.8; }
+      100% { transform: scale(1.1) translate3d(0, -14px, 0); opacity: 1; }
+    }
+
+    /* ============================================================
+       3. STAGE & HEADER
+       ============================================================ */
+    .stage {
+      position: relative;
+      z-index: 2;
+      min-height: 100vh;
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 28px 16px 36px;
+    }
+
+    .brand-header {
+      text-align: center;
+      margin-bottom: 18px;
+      user-select: none;
+    }
+
+    .brand-header h1 {
+      font-size: 16px;
+      font-weight: 600;
+      letter-spacing: -0.015em;
+      color: rgba(255, 255, 255, 0.90);
+    }
+
+    .brand-header p {
+      margin-top: 2px;
+      font-size: 12px;
+      color: rgba(255, 255, 255, 0.44);
+      letter-spacing: 0.02em;
+    }
+
+    /* ============================================================
+       4. FROSTED GLASS CARD & EMERALD BACKLIGHT GLOW
+       ============================================================ */
+    .glass-card {
+      position: relative;
+      width: min(92vw, 440px);
+      border-radius: 30px;
+      padding: 36px 32px 28px;
+      background: var(--card-bg);
+      backdrop-filter: blur(28px) saturate(135%);
+      -webkit-backdrop-filter: blur(28px) saturate(135%);
+      border: 1px solid var(--card-border);
+      box-shadow:
+        inset 0 1px 0 var(--card-specular),
+        inset 0 -1px 0 rgba(255, 255, 255, 0.05),
+        0 30px 72px -18px rgba(0, 0, 0, 0.68),
+        0 8px 24px -8px rgba(0, 0, 0, 0.45);
+      overflow: hidden;
+    }
+
+    /* Dynamic radial emerald glow inside the card */
+    .card-emerald-glow {
+      position: absolute;
+      left: 50%;
+      top: 72%;
+      width: 340px;
+      height: 220px;
+      transform: translate3d(-50%, -50%, 0) scale(0.85);
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(52, 211, 153, 0.34) 0%, rgba(16, 185, 129, 0.12) 45%, transparent 72%);
+      filter: blur(26px);
+      opacity: 0;
+      pointer-events: none;
+      z-index: 0;
+      transition:
+        opacity 650ms var(--spring-smooth),
+        top 750ms var(--spring-smooth),
+        transform 750ms var(--spring-smooth);
+    }
+
+    .glass-card.glow-bottom .card-emerald-glow {
+      opacity: 1;
+      top: 74%;
+      transform: translate3d(-50%, -50%, 0) scale(1);
+    }
+
+    .glass-card.glow-top .card-emerald-glow {
+      opacity: 1;
+      top: 12%;
+      transform: translate3d(-50%, -50%, 0) scale(1.08);
+    }
+
+    .card-inner {
+      position: relative;
+      z-index: 1;
+    }
+
+    /* ============================================================
+       5. TOP BADGE SLOT (SHIELD-LOCK & ARRIVED VERIFIED BADGE)
+       ============================================================ */
+    .badge-slot {
+      position: relative;
+      width: 60px;
+      height: 60px;
+      margin: 0 auto 20px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .shield-badge {
+      width: 56px;
+      height: 56px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.20);
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.24),
+        0 0 0 6px rgba(255, 255, 255, 0.03);
+      color: rgba(255, 255, 255, 0.92);
+      transition: opacity 360ms ease, transform 440ms var(--spring-smooth);
+    }
+
+    .shield-badge.hidden {
+      opacity: 0;
+      transform: scale(0.72);
+    }
+
+    .verified-top-badge {
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: linear-gradient(145deg, rgba(64, 200, 140, 0.72) 0%, rgba(24, 118, 78, 0.56) 100%);
+      border: 1px solid rgba(167, 243, 208, 0.55);
+      box-shadow:
+        inset 0 2px 2px rgba(255, 255, 255, 0.42),
+        0 0 32px rgba(52, 211, 153, 0.42);
+      opacity: 0;
+      transform: translate3d(0, 120px, 0) scale(1.16);
+      pointer-events: none;
+      transition:
+        opacity 320ms ease,
+        transform 640ms var(--spring-morph),
+        border-radius 520ms var(--spring-smooth);
+    }
+
+    .verified-top-badge.arrived {
+      opacity: 1;
+      transform: translate3d(0, 0, 0) scale(1);
+    }
+
+    .verified-top-badge::before {
+      content: '';
+      position: absolute;
+      inset: -8px;
+      border-radius: 50%;
+      border: 1px solid rgba(110, 231, 183, 0.36);
+      opacity: 0;
+      transform: scale(0.9);
+    }
+
+    .verified-top-badge.arrived::before {
+      animation: haloPulse 2.8s ease-out infinite;
+    }
+
+    @keyframes haloPulse {
+      0% { opacity: 0.72; transform: scale(0.92); }
+      72% { opacity: 0; transform: scale(1.38); }
+      100% { opacity: 0; transform: scale(1.38); }
+    }
+
+    /* ============================================================
+       6. CARD VIEWS CROSSFADE & TYPOGRAPHY
+       ============================================================ */
+    .card-views {
+      position: relative;
+      width: 100%;
+    }
+
+    .phase-view {
+      width: 100%;
+      transition:
+        opacity 420ms var(--spring-smooth),
+        transform 500ms var(--spring-smooth),
+        filter 380ms var(--spring-smooth);
+    }
+
+    .phase-input {
+      position: relative;
+      opacity: 1;
+      transform: translate3d(0, 0, 0);
+      filter: blur(0px);
+    }
+
+    .phase-input.exiting {
+      opacity: 0;
+      transform: translate3d(0, -14px, 0);
+      filter: blur(6px);
+      pointer-events: none;
+    }
+
+    .phase-verified {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      opacity: 0;
+      transform: translate3d(0, 18px, 0);
+      filter: blur(6px);
+      pointer-events: none;
+    }
+
+    .phase-verified.active {
+      opacity: 1;
+      transform: translate3d(0, 0, 0);
+      filter: blur(0px);
+      pointer-events: auto;
+    }
+
+    .card-title {
+      text-align: center;
+      font-size: 22px;
+      font-weight: 600;
+      letter-spacing: -0.025em;
+      color: var(--text-primary);
+      margin-bottom: 8px;
+    }
+
+    .card-subtitle {
+      text-align: center;
+      font-size: 13.5px;
+      line-height: 1.55;
+      color: var(--text-secondary);
+      margin-bottom: 22px;
+    }
+
+    .access-pill {
+      display: inline-block;
+      margin-top: 6px;
+      padding: 3px 10px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      color: rgba(255, 255, 255, 0.90);
+      font-size: 12px;
+      font-weight: 500;
+    }
+
+    /* ============================================================
+       7. OTP STAGE (DYNAMIC COORDINATE LAYOUT)
+       ============================================================ */
+    .otp-stage {
+      position: relative;
+      width: 100%;
+      height: 158px;
+      margin: 0 auto 12px;
+    }
+
+    .otp-tiles-wrap {
+      position: relative;
+      width: 100%;
+      height: 100%;
+    }
+
+    .otp-tiles-wrap.shake {
+      animation: otpShake 460ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+    }
+
+    @keyframes otpShake {
+      0%, 100% { transform: translate3d(0, 0, 0); }
+      14%, 54% { transform: translate3d(-9px, 0, 0); }
+      32%, 74% { transform: translate3d(9px, 0, 0); }
+      88% { transform: translate3d(-3px, 0, 0); }
+    }
+
+    /* Each tile is positioned dynamically from stage center using translate3d */
+    .otp-tile {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: var(--tile-w, 60px);
+      height: var(--tile-h, 64px);
+      border-radius: 17px;
+      background: var(--tile-bg);
+      border: 1px solid var(--tile-border);
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.16),
+        0 8px 20px -10px rgba(0, 0, 0, 0.45);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition:
+        transform 580ms var(--spring-morph),
+        background-color 320ms ease,
+        border-color 280ms ease,
+        box-shadow 280ms ease,
+        opacity 320ms ease;
+      will-change: transform, opacity;
+      z-index: 3;
+    }
+
+    .otp-tile.filled {
+      background: rgba(255, 255, 255, 0.09);
+      border-color: rgba(255, 255, 255, 0.24);
+    }
+
+    .otp-stage.grid-2x2 .otp-tile {
+      background: rgba(255, 255, 255, 0.11);
+      border-color: rgba(255, 255, 255, 0.30);
+    }
+
+    .otp-stage.collapse .otp-tile {
+      background: rgba(52, 211, 153, 0.34);
+      border-color: rgba(167, 243, 208, 0.55);
+      opacity: 0;
+    }
+
+    .otp-stage.error .otp-tile {
+      border-color: var(--crimson-border);
+      background: rgba(239, 68, 68, 0.12);
+      box-shadow:
+        inset 0 1px 0 rgba(254, 202, 202, 0.25),
+        0 0 18px var(--crimson-glow);
+    }
+
+    .otp-input {
+      width: 100%;
+      height: 100%;
+      background: transparent;
+      border: none;
+      outline: none;
+      text-align: center;
+      font-family: inherit;
+      font-size: 26px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      color: var(--text-primary);
+      caret-color: transparent;
+      cursor: text;
+      border-radius: 17px;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    .otp-input:read-only {
+      pointer-events: none;
+      cursor: default;
+    }
+
+    .otp-stage.collapse .otp-input {
+      opacity: 0;
+      transition: opacity 200ms ease;
+    }
+
+    /* Shared sliding focus ring */
+    .focus-ring {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: var(--tile-w, 60px);
+      height: var(--tile-h, 64px);
+      border-radius: 17px;
+      border: 1.5px solid rgba(255, 255, 255, 0.90);
+      box-shadow:
+        0 0 0 4px rgba(255, 255, 255, 0.08),
+        0 0 22px rgba(255, 255, 255, 0.18);
+      pointer-events: none;
+      z-index: 4;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition:
+        transform 320ms var(--spring-smooth),
+        opacity 220ms ease;
+      will-change: transform, opacity;
+    }
+
+    .focus-ring.hidden {
+      opacity: 0;
+    }
+
+    .focus-caret {
+      width: 1.5px;
+      height: 22px;
+      border-radius: 2px;
+      background: rgba(255, 255, 255, 0.90);
+      animation: caretBlink 1s steps(2, start) infinite;
+      transition: opacity 120ms ease;
+    }
+
+    .focus-caret.hidden {
+      opacity: 0;
+    }
+
+    @keyframes caretBlink {
+      0%, 49% { opacity: 1; }
+      50%, 100% { opacity: 0; }
+    }
+
+    /* Diagonal SVG X-connector behind the 4 tiles in 2x2 mode */
+    .x-connector {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 2;
+      opacity: 0;
+      transition: opacity 280ms ease;
+    }
+
+    .x-connector.visible {
+      opacity: 1;
+    }
+
+    .x-line {
+      stroke: rgba(167, 243, 208, 0.90);
+      stroke-width: 2;
+      stroke-linecap: round;
+      filter: drop-shadow(0 0 6px rgba(52, 211, 153, 0.60));
+      transition: stroke-dashoffset 480ms var(--spring-smooth);
+    }
+
+    .x-node {
+      fill: rgba(236, 253, 245, 0.95);
+      filter: drop-shadow(0 0 5px rgba(52, 211, 153, 0.8));
+      opacity: 0;
+      transition: opacity 300ms ease 180ms;
+    }
+
+    .x-connector.draw .x-node {
+      opacity: 1;
+    }
+
+    /* Emerald glass squircle checkmark */
+    .squircle-wrap {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 82px;
+      height: 82px;
+      margin-top: -41px;
+      margin-left: -41px;
+      z-index: 6;
+      pointer-events: none;
+      opacity: 0;
+      transform: translate3d(0, 0, 0) scale(0.45);
+      transition:
+        opacity 300ms ease,
+        transform 540ms var(--spring-morph);
+      will-change: transform, opacity;
+    }
+
+    .squircle-wrap.show {
+      opacity: 1;
+      transform: translate3d(0, 0, 0) scale(1);
+    }
+
+    .squircle-wrap.fly-up {
+      opacity: 0;
+      transform: translate3d(0, -148px, 0) scale(0.72);
+      transition:
+        opacity 260ms ease,
+        transform 560ms var(--spring-smooth);
+    }
+
+    .squircle-halo {
+      position: absolute;
+      inset: -20px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(52, 211, 153, 0.48) 0%, transparent 72%);
+      filter: blur(14px);
+      z-index: -1;
+    }
+
+    .squircle-badge {
+      position: relative;
+      width: 82px;
+      height: 82px;
+      border-radius: 25px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: linear-gradient(155deg, rgba(74, 212, 152, 0.68) 0%, rgba(22, 118, 78, 0.52) 100%);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid rgba(167, 243, 208, 0.56);
+      box-shadow:
+        inset 0 2px 3px rgba(255, 255, 255, 0.48),
+        inset 0 -2px 4px rgba(0, 0, 0, 0.18),
+        0 18px 38px -10px rgba(16, 118, 72, 0.72);
+      overflow: hidden;
+    }
+
+    /* Glossy top specular sheen */
+    .squircle-badge::after {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 44%;
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.28) 0%, rgba(255, 255, 255, 0.02) 100%);
+      pointer-events: none;
+    }
+
+    .check-path {
+      stroke: #ffffff;
+      stroke-width: 3.6;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      fill: none;
+      stroke-dasharray: 42;
+      stroke-dashoffset: 42;
+      transition: stroke-dashoffset 400ms var(--spring-smooth);
+    }
+
+    .squircle-wrap.draw-check .check-path,
+    .verified-top-badge.arrived .check-path {
+      stroke-dashoffset: 0;
+    }
+
+    /* Inline error caption */
+    .error-msg {
+      min-height: 20px;
+      text-align: center;
+      font-size: 12.5px;
+      font-weight: 500;
+      color: rgba(252, 165, 165, 0.96);
+      margin-bottom: 12px;
+      opacity: 0;
+      transform: translate3d(0, -4px, 0);
+      transition: opacity 220ms ease, transform 220ms ease;
+    }
+
+    .error-msg.visible {
+      opacity: 1;
+      transform: translate3d(0, 0, 0);
+    }
+
+    /* ============================================================
+       8. PRIMARY VERIFY BUTTON
+       ============================================================ */
+    .btn-primary {
+      width: 100%;
+      height: 48px;
+      border-radius: 14px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: rgba(255, 255, 255, 0.07);
+      color: rgba(255, 255, 255, 0.42);
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 500;
+      cursor: not-allowed;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      transition:
+        background-color 280ms ease,
+        border-color 280ms ease,
+        color 280ms ease,
+        box-shadow 280ms ease;
+    }
+
+    .btn-primary.ready {
+      cursor: pointer;
+      background: rgba(255, 255, 255, 0.16);
+      border-color: rgba(255, 255, 255, 0.28);
+      color: rgba(255, 255, 255, 0.96);
+    }
+
+    .btn-primary.ready:hover {
+      background: rgba(255, 255, 255, 0.22);
+    }
+
+    .btn-primary.verifying {
+      cursor: wait;
+      background: rgba(255, 255, 255, 0.88);
+      border-color: rgba(255, 255, 255, 0.96);
+      color: #181c20;
+      box-shadow: 0 8px 24px -6px rgba(255, 255, 255, 0.24);
+    }
+
+    .btn-primary.verified {
+      cursor: default;
+      background: var(--emerald-soft);
+      border-color: var(--emerald-border);
+      color: #ecfdf5;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24);
+    }
+
+    .btn-primary.invalid {
+      cursor: default;
+      background: rgba(220, 68, 68, 0.26);
+      border-color: rgba(248, 113, 113, 0.48);
+      color: #fee2e2;
+    }
+
+    .spinner {
+      width: 15px;
+      height: 15px;
+      border-radius: 50%;
+      border: 2px solid rgba(24, 28, 32, 0.22);
+      border-top-color: #181c20;
+      animation: spin 720ms linear infinite;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    .resend-row {
+      margin-top: 18px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      font-size: 12.5px;
+      color: var(--text-muted);
+    }
+
+    .resend-btn {
+      background: none;
+      border: none;
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 500;
+      color: rgba(255, 255, 255, 0.56);
+      cursor: not-allowed;
+      transition: color 200ms ease;
+    }
+
+    .resend-btn.enabled {
+      color: rgba(255, 255, 255, 0.92);
+      cursor: pointer;
+    }
+
+    .resend-btn.enabled:hover {
+      color: #ffffff;
+    }
+
+    /* ============================================================
+       9. VERIFIED SUMMARY VIEW
+       ============================================================ */
+    .summary-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-bottom: 22px;
+    }
+
+    .summary-item {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 13px 14px;
+      border-radius: 16px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10);
+    }
+
+    .summary-icon {
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(255, 255, 255, 0.09);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      color: rgba(255, 255, 255, 0.92);
+    }
+
+    .summary-icon.emerald {
+      background: rgba(52, 211, 153, 0.20);
+      border-color: rgba(110, 231, 183, 0.36);
+      color: #a7f3d0;
+    }
+
+    .summary-text {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+
+    .summary-title {
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    .summary-desc {
+      font-size: 12px;
+      color: var(--text-secondary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .btn-continue {
+      width: 100%;
+      height: 48px;
+      border-radius: 14px;
+      border: 1px solid var(--emerald-border);
+      background: linear-gradient(180deg, rgba(52, 211, 153, 0.32) 0%, rgba(16, 185, 129, 0.22) 100%);
+      color: #ecfdf5;
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 500;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28);
+      transition: background-color 220ms ease, border-color 220ms ease;
+    }
+
+    .btn-continue:hover {
+      background: linear-gradient(180deg, rgba(52, 211, 153, 0.42) 0%, rgba(16, 185, 129, 0.30) 100%);
+    }
+
+    .btn-continue .arrow {
+      display: inline-block;
+      transition: transform 240ms var(--spring-smooth);
+    }
+
+    .btn-continue:hover .arrow {
+      transform: translateX(4px);
+    }
+
+    .btn-lock-link {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      margin: 14px auto 0;
+      background: none;
+      border: none;
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 500;
+      color: rgba(255, 255, 255, 0.52);
+      cursor: pointer;
+      transition: color 200ms ease;
+    }
+
+    .btn-lock-link:hover {
+      color: rgba(255, 255, 255, 0.92);
+    }
+
+    /* ============================================================
+       10. FLOATING TOOLBAR (ONLY "Coba salah" & "Ulangi")
+       ============================================================ */
+    .demo-toolbar {
+      margin-top: 18px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      padding: 5px;
+      border-radius: 999px;
+      background: rgba(24, 24, 26, 0.54);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.14),
+        0 12px 28px -10px rgba(0, 0, 0, 0.55);
+    }
+
+    .toolbar-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 14px;
+      border-radius: 999px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: rgba(255, 255, 255, 0.80);
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background-color 200ms ease, color 200ms ease;
+    }
+
+    .toolbar-btn:hover {
+      background: rgba(255, 255, 255, 0.12);
+      color: #ffffff;
+    }
+
+    .toolbar-divider {
+      width: 1px;
+      height: 16px;
+      background: rgba(255, 255, 255, 0.14);
+    }
+
+    /* ============================================================
+       11. TOAST NOTIFICATION
+       ============================================================ */
+    .toast {
+      position: fixed;
+      bottom: 24px;
+      left: 50%;
+      transform: translate3d(-50%, 18px, 0);
+      padding: 10px 18px;
+      border-radius: 999px;
+      background: rgba(24, 28, 26, 0.88);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid rgba(110, 231, 183, 0.36);
+      color: rgba(255, 255, 255, 0.94);
+      font-size: 12.5px;
+      font-weight: 500;
+      white-space: nowrap;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+      opacity: 0;
+      pointer-events: none;
+      z-index: 50;
+      transition: opacity 260ms ease, transform 340ms var(--spring-smooth);
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translate3d(-50%, 0, 0);
+    }
+
+    @media (max-width: 400px) {
+      .glass-card {
+        padding: 30px 20px 24px;
+      }
+      .toast {
+        white-space: normal;
+        text-align: center;
+        max-width: 90vw;
+      }
+    }
+  </style>
+</head>
+<body>
+  <!-- Atmospheric CSS interior backdrop -->
+  <div class="scene-bg" aria-hidden="true">
+    <div class="arch-panel arch-wall-left"></div>
+    <div class="arch-panel arch-tv-silhouette"></div>
+    <div class="arch-panel arch-cabinet"></div>
+    <div class="bokeh-orb bokeh-warm"></div>
+    <div class="bokeh-orb bokeh-cool"></div>
+  </div>
+  <div class="film-grain" aria-hidden="true"></div>
+
+  <main class="stage">
+    <header class="brand-header">
+      <h1>Admin Access</h1>
+      <p>Frosted Security &middot; V15</p>
+    </header>
+
+    <!-- Main frosted glass card -->
+    <section class="glass-card" id="glassCard" aria-live="polite">
+      <div class="card-emerald-glow" aria-hidden="true"></div>
+
+      <div class="card-inner">
+        <!-- Shared top badge slot -->
+        <div class="badge-slot">
+          <div class="shield-badge" id="shieldBadge" aria-hidden="true">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 2.5 5 5.5v5.5c0 4.8 3.1 9.1 7 10.5 3.9-1.4 7-5.7 7-10.5V5.5l-7-3z" />
+              <rect x="9.5" y="11" width="5" height="4" rx="1" />
+              <path d="M10.5 11V9.5a1.5 1.5 0 0 1 3 0V11" />
+            </svg>
+          </div>
+
+          <div class="verified-top-badge" id="verifiedTopBadge" aria-hidden="true">
+            <svg width="26" height="26" viewBox="0 0 28 28">
+              <path class="check-path" d="M6.5 14.8l5 5L21.5 8.8" />
+            </svg>
+          </div>
+        </div>
+
+        <div class="card-views">
+          <!-- PHASE: idle / verifying / morph / collapse / error -->
+          <div class="phase-view phase-input" id="phaseInput">
+            <h2 class="card-title">Login Admin</h2>
+            <p class="card-subtitle">
+              Masukkan 4 digit PIN untuk masuk
+            </p>
+
+            <div class="otp-stage" id="otpStage">
+              <div class="otp-tiles-wrap" id="otpTilesWrap">
+                <!-- Diagonal SVG X-connector behind the 4 tiles in 2x2 mode -->
+                <svg class="x-connector" id="xConnector" aria-hidden="true">
+                  <line class="x-line" id="xLineA" x1="0" y1="0" x2="0" y2="0" />
+                  <line class="x-line" id="xLineB" x1="0" y1="0" x2="0" y2="0" />
+                  <circle class="x-node" id="xNode0" r="3.5" cx="0" cy="0" />
+                  <circle class="x-node" id="xNode1" r="3.5" cx="0" cy="0" />
+                  <circle class="x-node" id="xNode2" r="3.5" cx="0" cy="0" />
+                  <circle class="x-node" id="xNode3" r="3.5" cx="0" cy="0" />
+                </svg>
+
+                <!-- 4 independent numeric inputs inside glass tiles -->
+                <div class="otp-tile" data-index="0">
+                  <input class="otp-input" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="one-time-code" spellcheck="false" maxlength="2" aria-label="Digit PIN ke-1" />
+                </div>
+                <div class="otp-tile" data-index="1">
+                  <input class="otp-input" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" spellcheck="false" maxlength="2" aria-label="Digit PIN ke-2" />
+                </div>
+                <div class="otp-tile" data-index="2">
+                  <input class="otp-input" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" spellcheck="false" maxlength="2" aria-label="Digit PIN ke-3" />
+                </div>
+                <div class="otp-tile" data-index="3">
+                  <input class="otp-input" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" spellcheck="false" maxlength="2" aria-label="Digit PIN ke-4" />
+                </div>
+
+                <!-- Glowing sliding focus ring -->
+                <div class="focus-ring" id="focusRing" aria-hidden="true">
+                  <div class="focus-caret" id="focusCaret"></div>
+                </div>
+
+                <!-- Emerald glass squircle checkmark -->
+                <div class="squircle-wrap" id="squircleWrap" aria-hidden="true">
+                  <div class="squircle-halo"></div>
+                  <div class="squircle-badge">
+                    <svg width="36" height="36" viewBox="0 0 28 28">
+                      <path class="check-path" d="M6.5 14.8l5 5L21.5 8.8" />
+                    </svg>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="error-msg" id="errorMsg" role="alert">PIN admin salah. Silakan coba lagi.</div>
+
+            <button type="button" class="btn-primary" id="verifyBtn" disabled>
+              Verifikasi PIN
+            </button>
+
+            <div class="resend-row">
+              <span>Lupa PIN? &bull;</span>
+              <button type="button" class="resend-btn" id="resendBtn" disabled>
+                Kirim ulang dalam 0:25
+              </button>
+            </div>
+          </div>
+
+          <!-- PHASE: verified -->
+          <div class="phase-view phase-verified" id="phaseVerified">
+            <h2 class="card-title">Akses Admin Terverifikasi</h2>
+            <p class="card-subtitle">
+              PIN admin valid dan sesi ini sekarang dipercaya. Selamat datang kembali.
+            </p>
+
+            <div class="summary-stack">
+              <div class="summary-item">
+                <div class="summary-icon" aria-hidden="true">
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 2.5 5 5.5v5.5c0 4.8 3.1 9.1 7 10.5 3.9-1.4 7-5.7 7-10.5V5.5l-7-3z" />
+                    <circle cx="12" cy="10" r="2.2" />
+                    <path d="M8.8 15.6c.7-1.4 1.9-2.1 3.2-2.1s2.5.7 3.2 2.1" />
+                  </svg>
+                </div>
+                <div class="summary-text">
+                  <span class="summary-title">Akses terkonfirmasi</span>
+                  <span class="summary-desc">Sesi administrator aktif</span>
+                </div>
+              </div>
+
+              <div class="summary-item">
+                <div class="summary-icon emerald" aria-hidden="true">
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                    <path d="M9 12l2 2 4-4" />
+                  </svg>
+                </div>
+                <div class="summary-text">
+                  <span class="summary-title">Perangkat dipercaya</span>
+                  <span class="summary-desc" id="trustedTimeText">Terverifikasi pukul --:-- &bull; Berlaku 30 hari</span>
+                </div>
+              </div>
+            </div>
+
+            <button type="button" class="btn-continue" id="continueBtn">
+              <span>Lanjutkan ke Dashboard</span>
+              <span class="arrow" aria-hidden="true">&rarr;</span>
+            </button>
+
+            <button type="button" class="btn-lock-link" id="lockBtn">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+                <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+              </svg>
+              <span>Kunci / Keluar</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Floating Demo Toolbar (Only 2 buttons: Coba salah & Ulangi) -->
+    <nav class="demo-toolbar" aria-label="Kontrol pengujian">
+      <button type="button" class="toolbar-btn" id="tryWrongBtn">Coba salah</button>
+      <div class="toolbar-divider" aria-hidden="true"></div>
+      <button type="button" class="toolbar-btn" id="replayBtn">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+          <polyline points="21 3 21 9 15 9" />
+        </svg>
+        <span>Ulangi</span>
+      </button>
+    </nav>
+  </main>
+
+  <div class="toast" id="toast" role="status"></div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      /* ============================================================
+         1. DETERMINISTIC STATE & CONSTANTS
+         ============================================================ */
+      const ADMIN_PIN = '6666';
+      const WRONG_SAMPLE = ['1', '2', '3', '4'];
+
+      let digits = ['', '', '', ''];
+      let activeIndex = 0;
+      let phase = 'idle'; // 'idle' | 'verifying' | 'morph' | 'collapse' | 'verified' | 'error'
+      let verifyTriggered = false;
+      let lastHandledByKeydown = 0;
+
+      // Centralized timer registry
+      let timers = [];
+      let countdownSec = 25;
+      let countdownInterval = null;
+      let toastTimer = null;
+
+      function schedule(fn, ms) {
+        const id = window.setTimeout(fn, ms);
+        timers.push(id);
+        return id;
+      }
+
+      function clearAllTimers() {
+        while (timers.length > 0) {
+          window.clearTimeout(timers.pop());
+        }
+      }
+
+      /* ============================================================
+         2. DOM REFERENCES
+         ============================================================ */
+      const glassCard = document.getElementById('glassCard');
+      const shieldBadge = document.getElementById('shieldBadge');
+      const verifiedTopBadge = document.getElementById('verifiedTopBadge');
+      const phaseInput = document.getElementById('phaseInput');
+      const phaseVerified = document.getElementById('phaseVerified');
+      const otpStage = document.getElementById('otpStage');
+      const otpTilesWrap = document.getElementById('otpTilesWrap');
+      const tiles = Array.from(document.querySelectorAll('.otp-tile'));
+      const inputs = tiles.map((t) => t.querySelector('.otp-input'));
+      const focusRing = document.getElementById('focusRing');
+      const focusCaret = document.getElementById('focusCaret');
+      const xConnector = document.getElementById('xConnector');
+      const xLineA = document.getElementById('xLineA');
+      const xLineB = document.getElementById('xLineB');
+      const xNodes = [
+        document.getElementById('xNode0'),
+        document.getElementById('xNode1'),
+        document.getElementById('xNode2'),
+        document.getElementById('xNode3')
+      ];
+      const squircleWrap = document.getElementById('squircleWrap');
+      const errorMsg = document.getElementById('errorMsg');
+      const verifyBtn = document.getElementById('verifyBtn');
+      const resendBtn = document.getElementById('resendBtn');
+      const trustedTimeText = document.getElementById('trustedTimeText');
+      const continueBtn = document.getElementById('continueBtn');
+      const lockBtn = document.getElementById('lockBtn');
+      const tryWrongBtn = document.getElementById('tryWrongBtn');
+      const replayBtn = document.getElementById('replayBtn');
+      const toast = document.getElementById('toast');
+
+      /* ============================================================
+         3. DYNAMIC COORDINATE LAYOUT ENGINE (ResizeObserver)
+         ============================================================ */
+      let rowCoords = [];
+      let gridCoords = [];
+      let centerCoord = { x: 0, y: 0 };
+
+      function layoutStage() {
+        const w = otpStage.clientWidth || 320;
+        const h = otpStage.clientHeight || 158;
+
+        const gapRow = Math.min(14, Math.max(8, Math.floor((w - 220) / 3)));
+        const tileW = Math.min(62, Math.max(48, Math.floor((w - gapRow * 3) / 4)));
+        const tileH = Math.round(tileW * 1.07);
+
+        otpStage.style.setProperty('--tile-w', `${tileW}px`);
+        otpStage.style.setProperty('--tile-h', `${tileH}px`);
+
+        const totalRowW = tileW * 4 + gapRow * 3;
+        const startX = (w - totalRowW) / 2;
+        const rowY = (h - tileH) / 2;
+
+        rowCoords = [0, 1, 2, 3].map((i) => ({
+          x: startX + i * (tileW + gapRow),
+          y: rowY
+        }));
+
+        const gapGridX = Math.max(18, Math.round(tileW * 0.42));
+        const gapGridY = Math.max(14, Math.round(tileH * 0.24));
+        const totalGridW = tileW * 2 + gapGridX;
+        const totalGridH = tileH * 2 + gapGridY;
+        const gStartX = (w - totalGridW) / 2;
+        const gStartY = (h - totalGridH) / 2;
+
+        gridCoords = [
+          { x: gStartX, y: gStartY },
+          { x: gStartX + tileW + gapGridX, y: gStartY },
+          { x: gStartX, y: gStartY + tileH + gapGridY },
+          { x: gStartX + tileW + gapGridX, y: gStartY + tileH + gapGridY }
+        ];
+
+        centerCoord = {
+          x: (w - tileW) / 2,
+          y: (h - tileH) / 2
+        };
+
+        // Update SVG X-connector diagonal lines & corner nodes
+        xConnector.setAttribute('viewBox', `0 0 ${w} ${h}`);
+        const cx = (idx) => gridCoords[idx].x + tileW / 2;
+        const cy = (idx) => gridCoords[idx].y + tileH / 2;
+
+        xLineA.setAttribute('x1', cx(0));
+        xLineA.setAttribute('y1', cy(0));
+        xLineA.setAttribute('x2', cx(3));
+        xLineA.setAttribute('y2', cy(3));
+
+        xLineB.setAttribute('x1', cx(1));
+        xLineB.setAttribute('y1', cy(1));
+        xLineB.setAttribute('x2', cx(2));
+        xLineB.setAttribute('y2', cy(2));
+
+        const diagLen = Math.hypot(cx(3) - cx(0), cy(3) - cy(0)) + 2;
+        [xLineA, xLineB].forEach((line) => {
+          line.style.strokeDasharray = `${diagLen}`;
+          if (!xConnector.classList.contains('draw')) {
+            line.style.strokeDashoffset = `${diagLen}`;
+          }
+        });
+
+        xNodes.forEach((node, idx) => {
+          node.setAttribute('cx', cx(idx));
+          node.setAttribute('cy', cy(idx));
+        });
+
+        applyTileTransforms();
+        updateFocusRing();
+      }
+
+      function applyTileTransforms() {
+        tiles.forEach((tile, i) => {
+          if (phase === 'collapse' || phase === 'verified') {
+            tile.style.transform = `translate3d(${centerCoord.x}px, ${centerCoord.y}px, 0) scale(0.32)`;
+          } else if (phase === 'verifying' || phase === 'morph') {
+            const p = gridCoords[i];
+            tile.style.transform = `translate3d(${p.x}px, ${p.y}px, 0) scale(1)`;
+          } else {
+            const p = rowCoords[i];
+            tile.style.transform = `translate3d(${p.x}px, ${p.y}px, 0) scale(1)`;
+          }
+        });
+      }
+
+      function updateFocusRing() {
+        const clamped = Math.max(0, Math.min(3, activeIndex));
+        const p = rowCoords[clamped];
+        if (!p) return;
+        focusRing.style.transform = `translate3d(${p.x}px, ${p.y}px, 0)`;
+        focusCaret.classList.toggle('hidden', digits[clamped] !== '');
+      }
+
+      if (window.ResizeObserver) {
+        const ro = new ResizeObserver(() => layoutStage());
+        ro.observe(otpStage);
+      } else {
+        window.addEventListener('resize', layoutStage);
+      }
+
+      /* ============================================================
+         4. UI HELPERS
+         ============================================================ */
+      function showToast(msg) {
+        toast.textContent = msg;
+        toast.classList.add('show');
+        window.clearTimeout(toastTimer);
+        toastTimer = window.setTimeout(() => {
+          toast.classList.remove('show');
+        }, 2800);
+      }
+
+      function formatNowHHMM() {
+        const now = new Date();
+        const hh = String(now.getHours()).padStart(2, '0');
+        const mm = String(now.getMinutes()).padStart(2, '0');
+        return `${hh}:${mm}`;
+      }
+
+      function startCountdown() {
+        window.clearInterval(countdownInterval);
+        countdownSec = 25;
+        resendBtn.disabled = true;
+        resendBtn.classList.remove('enabled');
+        resendBtn.textContent = 'Kirim ulang dalam 0:25';
+
+        countdownInterval = window.setInterval(() => {
+          countdownSec -= 1;
+          if (countdownSec <= 0) {
+            window.clearInterval(countdownInterval);
+            countdownSec = 0;
+            resendBtn.disabled = false;
+            resendBtn.classList.add('enabled');
+            resendBtn.textContent = 'Kirim ulang';
+          } else {
+            const secStr = String(countdownSec).padStart(2, '0');
+            resendBtn.textContent = `Kirim ulang dalam 0:${secStr}`;
+          }
+        }, 1000);
+      }
+
+      function setButtonMode(mode) {
+        verifyBtn.className = 'btn-primary';
+        if (mode === 'disabled') {
+          verifyBtn.disabled = true;
+          verifyBtn.innerHTML = 'Verifikasi PIN';
+        } else if (mode === 'ready') {
+          verifyBtn.disabled = false;
+          verifyBtn.classList.add('ready');
+          verifyBtn.innerHTML = 'Verifikasi PIN';
+        } else if (mode === 'verifying') {
+          verifyBtn.disabled = true;
+          verifyBtn.classList.add('verifying');
+          verifyBtn.innerHTML = '<span class="spinner" aria-hidden="true"></span><span>Memverifikasi...</span>';
+        } else if (mode === 'verified') {
+          verifyBtn.disabled = true;
+          verifyBtn.classList.add('verified');
+          verifyBtn.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 13l4 4L19 7"/></svg><span>Terverifikasi</span>';
+        } else if (mode === 'error') {
+          verifyBtn.disabled = true;
+          verifyBtn.classList.add('invalid');
+          verifyBtn.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg><span>PIN salah</span>';
+        }
+      }
+
+      function syncInputsFromState() {
+        for (let i = 0; i < 4; i++) {
+          inputs[i].value = digits[i];
+          tiles[i].classList.toggle('filled', digits[i] !== '');
+        }
+        updateFocusRing();
+
+        if (phase === 'idle') {
+          const isComplete = digits.every((d) => /^[0-9]$/.test(d));
+          setButtonMode(isComplete ? 'ready' : 'disabled');
+        }
+      }
+
+      function setInputsLocked(locked) {
+        inputs.forEach((inp) => {
+          inp.readOnly = locked;
+        });
+        if (locked && document.activeElement && inputs.includes(document.activeElement)) {
+          document.activeElement.blur();
+        }
+      }
+
+      function focusTile(index) {
+        const clamped = Math.max(0, Math.min(3, index));
+        activeIndex = clamped;
+        updateFocusRing();
+        if (phase === 'idle') {
+          inputs[clamped].focus({ preventScroll: true });
+        }
+      }
+
+      /* ============================================================
+         5. RESET & VERIFICATION STATE MACHINE
+         ============================================================ */
+      function resetAll(focusFirst = true) {
+        clearAllTimers();
+        digits = ['', '', '', ''];
+        activeIndex = 0;
+        phase = 'idle';
+        verifyTriggered = false;
+
+        glassCard.classList.remove('glow-bottom', 'glow-top');
+        shieldBadge.classList.remove('hidden');
+        verifiedTopBadge.classList.remove('arrived');
+
+        phaseInput.classList.remove('exiting');
+        phaseVerified.classList.remove('active');
+
+        otpStage.classList.remove('grid-2x2', 'collapse', 'error');
+        otpTilesWrap.classList.remove('shake');
+        xConnector.classList.remove('visible', 'draw');
+        [xLineA, xLineB].forEach((line) => {
+          const len = parseFloat(line.style.strokeDasharray) || 200;
+          line.style.strokeDashoffset = `${len}`;
+        });
+
+        squircleWrap.classList.remove('show', 'draw-check', 'fly-up');
+        focusRing.classList.remove('hidden');
+        errorMsg.classList.remove('visible');
+
+        setInputsLocked(false);
+        syncInputsFromState();
+        applyTileTransforms();
+        startCountdown();
+
+        if (focusFirst) {
+          focusTile(0);
+        }
+      }
+
+      function checkAndSubmit() {
+        if (verifyTriggered || phase !== 'idle') return;
+        const allValid = digits.every((d) => /^[0-9]$/.test(d));
+        if (!allValid) return;
+        const pinSnapshot = digits.join('');
+        verifyPin(pinSnapshot);
+      }
+
+      function verifyPin(pinSnapshot) {
+        if (verifyTriggered) return;
+        verifyTriggered = true;
+        setInputsLocked(true);
+        focusRing.classList.add('hidden');
+        errorMsg.classList.remove('visible');
+
+        if (pinSnapshot === ADMIN_PIN) {
+          runSuccessChoreography();
+        } else {
+          runErrorChoreography();
+        }
+      }
+
+      function runSuccessChoreography() {
+        // Tahap 1: verifying (0 ms) -> morph 1x4 ke 2x2 + Memverifikasi...
+        phase = 'verifying';
+        otpStage.classList.add('grid-2x2');
+        glassCard.classList.add('glow-bottom');
+        setButtonMode('verifying');
+        applyTileTransforms();
+
+        // Tahap 2: morph (~850 ms) -> Terverifikasi + SVG X-connector
+        schedule(() => {
+          phase = 'morph';
+          setButtonMode('verified');
+          xConnector.classList.add('visible');
+          void xConnector.getBoundingClientRect();
+          xConnector.classList.add('draw');
+          xLineA.style.strokeDashoffset = '0';
+          xLineB.style.strokeDashoffset = '0';
+        }, 850);
+
+        // Tahap 3: collapse (~1650 ms) -> fade X, collapse tiles, emerald squircle
+        schedule(() => {
+          phase = 'collapse';
+          xConnector.classList.remove('visible');
+          otpStage.classList.add('collapse');
+          applyTileTransforms();
+          squircleWrap.classList.add('show');
+        }, 1650);
+
+        // Tahap 4: checkmark draw (~2050 ms)
+        schedule(() => {
+          squircleWrap.classList.add('draw-check');
+        }, 2050);
+
+        // Tahap 5: verified (~2850 ms) -> crossfade to Akses Admin Terverifikasi
+        schedule(() => {
+          phase = 'verified';
+          trustedTimeText.textContent = `Terverifikasi pukul ${formatNowHHMM()} • Berlaku 30 hari`;
+          glassCard.classList.remove('glow-bottom');
+          glassCard.classList.add('glow-top');
+
+          squircleWrap.classList.add('fly-up');
+          shieldBadge.classList.add('hidden');
+          verifiedTopBadge.classList.add('arrived');
+
+          phaseInput.classList.add('exiting');
+          phaseVerified.classList.add('active');
+        }, 2850);
+      }
+
+      function runErrorChoreography() {
+        phase = 'verifying';
+        setButtonMode('verifying');
+
+        schedule(() => {
+          phase = 'error';
+          otpStage.classList.add('error');
+          otpTilesWrap.classList.remove('shake');
+          void otpTilesWrap.offsetWidth;
+          otpTilesWrap.classList.add('shake');
+          errorMsg.classList.add('visible');
+          setButtonMode('error');
+        }, 450);
+
+        // Auto-reset setelah error agar pengguna bisa langsung mengetik ulang
+        schedule(() => {
+          if (phase !== 'error') return;
+          clearAllTimers();
+          digits = ['', '', '', ''];
+          activeIndex = 0;
+          phase = 'idle';
+          verifyTriggered = false;
+
+          otpStage.classList.remove('error');
+          otpTilesWrap.classList.remove('shake');
+          errorMsg.classList.remove('visible');
+          focusRing.classList.remove('hidden');
+
+          setInputsLocked(false);
+          syncInputsFromState();
+          applyTileTransforms();
+          focusTile(0);
+        }, 1550);
+      }
+
+      /* ============================================================
+         6. INPUT, KEYBOARD & PASTE HANDLERS (NO DUPLICATE-DIGIT BUG)
+         ============================================================ */
+      function recoverFromErrorIfNeeded() {
+        if (phase === 'error') {
+          clearAllTimers();
+          digits = ['', '', '', ''];
+          activeIndex = 0;
+          phase = 'idle';
+          verifyTriggered = false;
+          otpStage.classList.remove('error');
+          otpTilesWrap.classList.remove('shake');
+          errorMsg.classList.remove('visible');
+          focusRing.classList.remove('hidden');
+          setInputsLocked(false);
+          syncInputsFromState();
+        }
+      }
+
+      function applyDigitAt(index, char) {
+        if (!/^[0-9]$/.test(char)) return;
+        digits[index] = char;
+        inputs[index].value = char;
+        tiles[index].classList.add('filled');
+
+        if (index < 3) {
+          focusTile(index + 1);
+        } else {
+          activeIndex = 3;
+          updateFocusRing();
+        }
+
+        const isComplete = digits.every((d) => /^[0-9]$/.test(d));
+        if (phase === 'idle') {
+          setButtonMode(isComplete ? 'ready' : 'disabled');
+        }
+        if (isComplete) {
+          checkAndSubmit();
+        }
+      }
+
+      function handlePasteText(rawText) {
+        const cleaned = String(rawText || '').replace(/\D/g, '').slice(0, 4);
+        if (!cleaned) return;
+        recoverFromErrorIfNeeded();
+        if (phase !== 'idle' || verifyTriggered) return;
+
+        digits = ['', '', '', ''];
+        for (let i = 0; i < cleaned.length; i++) {
+          digits[i] = cleaned[i];
+        }
+        activeIndex = Math.min(3, cleaned.length);
+        syncInputsFromState();
+
+        if (cleaned.length === 4) {
+          checkAndSubmit();
+        } else {
+          focusTile(activeIndex);
+        }
+      }
+
+      inputs.forEach((inp, i) => {
+        inp.addEventListener('focus', () => {
+          if (phase === 'idle') {
+            activeIndex = i;
+            updateFocusRing();
+          }
+        });
+
+        inp.addEventListener('click', () => {
+          if (phase === 'error') {
+            recoverFromErrorIfNeeded();
+            focusTile(0);
+          } else if (phase === 'idle') {
+            focusTile(i);
+          }
+        });
+
+        inp.addEventListener('keydown', (e) => {
+          if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+          if (phase === 'error') {
+            if (/^[0-9]$/.test(e.key)) {
+              e.preventDefault();
+              lastHandledByKeydown = Date.now();
+              recoverFromErrorIfNeeded();
+              applyDigitAt(0, e.key);
+              return;
+            }
+          }
+
+          if (phase !== 'idle' || verifyTriggered) return;
+
+          if (/^[0-9]$/.test(e.key)) {
+            e.preventDefault();
+            lastHandledByKeydown = Date.now();
+            // Selalu timpa nilai meski digit sama (mis. '6' di atas '6')
+            applyDigitAt(i, e.key);
+          } else if (e.key === 'Backspace') {
+            e.preventDefault();
+            lastHandledByKeydown = Date.now();
+            if (digits[i] !== '') {
+              digits[i] = '';
+              syncInputsFromState();
+              focusTile(i);
+            } else if (i > 0) {
+              digits[i - 1] = '';
+              syncInputsFromState();
+              focusTile(i - 1);
+            }
+          } else if (e.key === 'Delete') {
+            e.preventDefault();
+            lastHandledByKeydown = Date.now();
+            digits[i] = '';
+            syncInputsFromState();
+            focusTile(i);
+          } else if (e.key === 'ArrowLeft') {
+            e.preventDefault();
+            focusTile(Math.max(0, i - 1));
+          } else if (e.key === 'ArrowRight') {
+            e.preventDefault();
+            focusTile(Math.min(3, i + 1));
+          } else if (e.key === 'Enter') {
+            e.preventDefault();
+            checkAndSubmit();
+          }
+        });
+
+        // Fallback untuk keyboard virtual mobile / autofill
+        inp.addEventListener('input', () => {
+          if (Date.now() - lastHandledByKeydown < 80) {
+            inp.value = digits[i];
+            return;
+          }
+          if (phase === 'error') {
+            recoverFromErrorIfNeeded();
+          }
+          if (phase !== 'idle' || verifyTriggered) {
+            inp.value = digits[i];
+            return;
+          }
+
+          const raw = inp.value.replace(/\D/g, '');
+          if (raw.length === 0) {
+            digits[i] = '';
+            syncInputsFromState();
+            return;
+          }
+          if (raw.length > 1) {
+            // Ambil digit terakhir jika pengguna menimpa di kotak yang sudah terisi
+            applyDigitAt(i, raw.charAt(raw.length - 1));
+          } else {
+            applyDigitAt(i, raw);
+          }
+        });
+
+        inp.addEventListener('paste', (e) => {
+          e.preventDefault();
+          const text = (e.clipboardData || window.clipboardData).getData('text');
+          handlePasteText(text);
+        });
+      });
+
+      // Global keydown agar pengguna bisa langsung mengetik tanpa wajib klik kotak dulu
+      document.addEventListener('keydown', (e) => {
+        if (e.ctrlKey || e.metaKey || e.altKey) return;
+        if (inputs.includes(document.activeElement)) return;
+        if (document.activeElement && ['BUTTON', 'A'].includes(document.activeElement.tagName) && e.key === 'Enter') {
+          return;
+        }
+
+        if (phase === 'error' && /^[0-9]$/.test(e.key)) {
+          e.preventDefault();
+          lastHandledByKeydown = Date.now();
+          recoverFromErrorIfNeeded();
+          applyDigitAt(0, e.key);
+          return;
+        }
+
+        if (phase !== 'idle' || verifyTriggered) return;
+
+        if (/^[0-9]$/.test(e.key)) {
+          e.preventDefault();
+          lastHandledByKeydown = Date.now();
+          applyDigitAt(activeIndex, e.key);
+        } else if (e.key === 'Backspace') {
+          e.preventDefault();
+          lastHandledByKeydown = Date.now();
+          if (digits[activeIndex] !== '') {
+            digits[activeIndex] = '';
+            syncInputsFromState();
+            focusTile(activeIndex);
+          } else if (activeIndex > 0) {
+            digits[activeIndex - 1] = '';
+            syncInputsFromState();
+            focusTile(activeIndex - 1);
+          }
+        }
+      });
+
+      /* ============================================================
+         7. BUTTON & TOOLBAR EVENTS
+         ============================================================ */
+      verifyBtn.addEventListener('click', checkAndSubmit);
+
+      resendBtn.addEventListener('click', () => {
+        if (resendBtn.disabled) return;
+        startCountdown();
+        showToast('Permintaan reset PIN telah dikirim');
+      });
+
+      continueBtn.addEventListener('click', () => {
+        showToast('Membuka Dashboard Admin...');
+      });
+
+      lockBtn.addEventListener('click', () => {
+        resetAll(true);
+      });
+
+      tryWrongBtn.addEventListener('click', () => {
+        resetAll(false);
+        setInputsLocked(true);
+        WRONG_SAMPLE.forEach((char, idx) => {
+          schedule(() => {
+            digits[idx] = char;
+            activeIndex = idx;
+            syncInputsFromState();
+            if (idx === 3) {
+              schedule(() => {
+                verifyPin(digits.join(''));
+              }, 220);
+            }
+          }, 160 + idx * 190);
+        });
+      });
+
+      replayBtn.addEventListener('click', () => {
+        resetAll(true);
+      });
+
+      /* ============================================================
+         8. INITIALIZATION (READY & IDLE, NO AUTO-DEMO)
+         ============================================================ */
+      layoutStage();
+      resetAll(true);
+    })();
+  </script>
+</body>
+</html>

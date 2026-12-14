@@ -15,10 +15,17 @@ export const DEFAULT_GAS_URL =
     ? ENV_GAS_URL
     : VERIFIED_DEFAULT_GAS_URL;
 
-export const VALID_ADMIN_PINS = ['666666', '888888'] as const;
+export const VALID_ADMIN_PINS = ['6666', '8888', '666666', '888888'] as const;
 export const GAS_URL_STORAGE_KEY = 'hse_mhk_gas_web_app_url_v4';
 export const GAS_AUTOSYNC_STORAGE_KEY = 'hse_mhk_gas_autosync_v4';
 export const GAS_SYNC_LOGS_STORAGE_KEY = 'hse_mhk_gas_sync_logs_v1';
+
+export function normalizePinForAppsScript(pin: string): string {
+  const clean = pin.trim();
+  if (clean === '6666') return '666666';
+  if (clean === '8888') return '888888';
+  return clean;
+}
 
 export type SyncActionType =
   | 'AUTO_PULL'
@@ -204,7 +211,7 @@ export async function pushWorkbookToSheets(
       redirect: 'follow',
       body: JSON.stringify({
         action: 'push',
-        pin: pin.trim(),
+        pin: normalizePinForAppsScript(pin),
         tahun: state.metadata.tahun,
         metadata: state.metadata,
         risks: state.risks,
@@ -396,42 +403,76 @@ export function buildConnectHtmlFile(appUrl: string, gasUrl: string): string {
     '<head>',
     '  <meta charset="UTF-8" />',
     '  <meta name="viewport" content="width=device-width, initial-scale=1.0" />',
-    '  <title>Koneksi Risk Register FMSGA — Mayapada Hospital Kuningan</title>',
+    '  <title>Risk Register FMSGA — Mayapada Hospital Kuningan</title>',
     '  <style>',
     "    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }",
-    '    body { background: #eef6fc; color: #0f172a; min-height: 100vh; display: flex; flex-direction: column; }',
-    '    header { background: linear-gradient(90deg, #003B63 0%, #005A9C 65%, #009E49 100%); color: #fff; padding: 12px 20px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }',
-    '    header h1 { font-size: 15px; font-weight: 700; }',
-    '    header p { font-size: 11.5px; opacity: 0.9; }',
-    '    .actions { display: flex; gap: 8px; flex-wrap: wrap; }',
-    '    .btn { display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border-radius: 10px; font-size: 12px; font-weight: 600; text-decoration: none; border: none; cursor: pointer; }',
+    '    html, body { height: 100%; width: 100%; background: #eef6fc; color: #0f172a; display: flex; flex-direction: column; overflow: hidden; }',
+    '    header { background: linear-gradient(90deg, #003B63 0%, #005A9C 62%, #009E49 100%); color: #fff; padding: 10px 18px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; flex-shrink: 0; }',
+    '    header h1 { font-size: 14px; font-weight: 700; letter-spacing: 0.01em; }',
+    '    header p { font-size: 11px; opacity: 0.9; margin-top: 1px; }',
+    '    .actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }',
+    '    .status-pill { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 999px; font-size: 11.5px; font-weight: 600; background: rgba(255,255,255,0.16); color: #ffffff; border: 1px solid rgba(255,255,255,0.28); }',
+    '    .dot { width: 8px; height: 8px; border-radius: 50%; background: #fde047; display: inline-block; }',
+    '    .dot.ok { background: #4ade80; }',
+    '    .dot.err { background: #f87171; }',
+    '    .btn { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 10px; font-size: 11.5px; font-weight: 600; text-decoration: none; border: none; cursor: pointer; }',
     '    .btn-primary { background: #ffffff; color: #003B63; }',
-    '    .btn-green { background: #009E49; color: #ffffff; }',
-    '    .bar { background: #ffffff; border-bottom: 1px solid #cbd5e1; padding: 8px 20px; font-size: 12px; color: #334155; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }',
-    '    .bar code { background: #f1f5f9; padding: 2px 6px; border-radius: 6px; color: #003B63; font-size: 11px; }',
-    '    iframe { flex: 1; width: 100%; min-height: calc(100vh - 96px); border: 0; background: #ffffff; }',
+    '    .btn-green { background: #009E49; color: #ffffff; border: 1px solid rgba(255,255,255,0.25); }',
+    '    iframe { flex: 1; width: 100%; height: 100%; border: 0; background: #ffffff; }',
     '  </style>',
     '</head>',
     '<body>',
     '  <header>',
     '    <div>',
     '      <h1>RISK REGISTER FMSGA — MAYAPADA HOSPITAL KUNINGAN</h1>',
-    '      <p>Portal Integrasi Spreadsheet Google Sheets &amp; Aplikasi Web</p>',
+    '      <p>Portal Koneksi Google Sheets &amp; Aplikasi Web (Real-Time Sync)</p>',
     '    </div>',
     '    <div class="actions">',
-    `      <a class="btn btn-primary" href="${safeAppUrl}" target="_blank" rel="noopener">Buka Tab Penuh</a>`,
-    `      <a class="btn btn-green" href="${safeGasUrl}?action=pull" target="_blank" rel="noopener">Cek Endpoint JSON</a>`,
+    '      <span class="status-pill"><span id="syncDot" class="dot"></span><span id="syncLabel">Memeriksa Google Sheets...</span></span>',
+    '      <button type="button" class="btn btn-green" id="refreshBtn">Cek Data Sheets</button>',
+    `      <a class="btn btn-primary" href="${safeAppUrl}" target="_blank" rel="noopener noreferrer">Buka Tab Penuh</a>`,
     '    </div>',
     '  </header>',
-    '  <div class="bar">',
-    `    <span><strong>Web App:</strong> <code>${safeAppUrl}</code></span>`,
-    `    <span><strong>URL Apps Script (/exec):</strong> <code>${safeGasUrl}</code></span>`,
-    '  </div>',
-    `  <iframe src="${safeAppUrl}" title="Risk Register FMSGA Mayapada Hospital Kuningan" allow="clipboard-read; clipboard-write"></iframe>`,
+    `  <iframe id="appFrame" src="${safeAppUrl}" title="Risk Register FMSGA Mayapada Hospital Kuningan" allow="clipboard-read; clipboard-write"></iframe>`,
+    '  <script>',
+    '    (function () {',
+    `      var GAS_URL = '${safeGasUrl}';`,
+    '      var dot = document.getElementById("syncDot");',
+    '      var label = document.getElementById("syncLabel");',
+    '      var btn = document.getElementById("refreshBtn");',
+    '      function checkSheets() {',
+    '        dot.className = "dot";',
+    '        label.textContent = "Memeriksa Google Sheets...";',
+    '        fetch(GAS_URL + "?action=pull&fallbackLatest=1&_t=" + Date.now(), { cache: "no-store", redirect: "follow" })',
+    '          .then(function (r) { return r.json(); })',
+    '          .then(function (d) {',
+    '            if (d && d.ok && Array.isArray(d.risks)) {',
+    '              dot.className = "dot ok";',
+    '              var yr = (d.metadata && d.metadata.tahun) ? (" · Th " + d.metadata.tahun) : "";',
+    '              label.textContent = "Terhubung · " + d.risks.length + " Risiko" + yr;',
+    '            } else {',
+    '              dot.className = "dot err";',
+    '              label.textContent = (d && d.error) ? d.error : "Gagal membaca data";',
+    '            }',
+    '          })',
+    '          .catch(function () {',
+    '            dot.className = "dot err";',
+    '            label.textContent = "Gagal terhubung ke Endpoint";',
+    '          });',
+    '      }',
+    '      btn.addEventListener("click", checkSheets);',
+    '      checkSheets();',
+    '    })();',
+    '  </script>',
     '</body>',
     '</html>',
   ].join('\n');
 }
+
+export const GOOGLE_APPS_SCRIPT_INDEX_HTML = buildConnectHtmlFile(
+  'https://riskregistermhkn.vercel.app/',
+  VERIFIED_DEFAULT_GAS_URL
+);
 
 const GOOGLE_APPS_SCRIPT_LINES: string[] = [
   '/**',
@@ -439,12 +480,12 @@ const GOOGLE_APPS_SCRIPT_LINES: string[] = [
   ' * GOOGLE APPS SCRIPT (Code.gs) — RISK REGISTER FMSGA (MULTI-TAHUN & ANTI-GAGAL)',
   ' * MAYAPADA HOSPITAL KUNINGAN | RISK ASSESSMENT FMSGA',
   ' * - doGet  : Terbuka publik (semua perangkat langsung memuat data terbaru)',
-  ' * - doPost : Terkunci PIN Admin (666666 / 888888) + SpreadsheetApp.flush()',
+  ' * - doPost : Terkunci PIN Admin (6666 / 8888 / 666666 / 888888) + flush()',
   ' * - Deploy : Execute as "Me" | Who has access "Anyone" | Version "New version"',
   ' * ============================================================================',
   ' */',
   '',
-  "var VALID_PINS = ['666666', '888888'];",
+  "var VALID_PINS = ['6666', '8888', '666666', '888888'];",
   '',
   'var DEFAULT_EXEC_URL =',
   `  '${VERIFIED_DEFAULT_GAS_URL}';`,
@@ -638,13 +679,12 @@ const GOOGLE_APPS_SCRIPT_LINES: string[] = [
   '  try {',
   '    var params = (e && e.parameter) ? e.parameter : {};',
   '',
-  '    if (!params.action && HtmlService) {',
+  '    if (!params.action && typeof HtmlService !== \'undefined\') {',
   '      try {',
-  "        var template = HtmlService.createTemplateFromFile('Index');",
-  '        template.scriptUrl = ScriptApp.getService().getUrl() || DEFAULT_EXEC_URL;',
-  '        return template.evaluate()',
-  "          .setTitle('Koneksi Risk Register FMSGA — Mayapada Hospital Kuningan')",
-  '          .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);',
+  "        return HtmlService.createHtmlOutputFromFile('Index')",
+  "          .setTitle('Risk Register FMSGA — Mayapada Hospital Kuningan')",
+  '          .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL)',
+  "          .addMetaTag('viewport', 'width=device-width, initial-scale=1.0');",
   '      } catch (htmlErr) {}',
   '    }',
   '',
