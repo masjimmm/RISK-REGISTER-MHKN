@@ -160,7 +160,7 @@ const GUIDE_STEPS: GuideStep[] = [
   },
   {
     step: '05',
-    title: 'Membaca Achievements of RPN Semester 1',
+    title: 'Membaca Achievements of RPN Semester 1 dan 2',
     tag: 'Efektivitas Penurunan Risiko',
     summary:
       'Setelah mitigasi berjalan pada Semester 1, dilakukan penilaian ulang Residual Severity dan Residual Likelihood untuk menghitung penurunan skor risiko.',
@@ -202,6 +202,7 @@ interface ReferensiViewProps {
   metadata: DocumentMetadata;
   regulations: ReferenceRegulation[];
   isAdmin: boolean;
+  canAddRegulation?: boolean;
   onAddRegulation: (reg: ReferenceRegulation) => void;
   onUpdateRegulation: (reg: ReferenceRegulation) => void;
   onDeleteRegulation: (id: string) => void;
@@ -212,11 +213,13 @@ export function ReferensiView({
   metadata,
   regulations,
   isAdmin,
+  canAddRegulation,
   onAddRegulation,
   onUpdateRegulation,
   onDeleteRegulation,
   onRequireAdmin,
 }: ReferensiViewProps) {
+  const allowAddRegulation = canAddRegulation ?? isAdmin;
   // Interactive 5x5 Matrix state
   const [selectedSeverity, setSelectedSeverity] = useState<RatingScale>(4);
   const [selectedLikelihood, setSelectedLikelihood] = useState<RatingScale>(3);
@@ -259,7 +262,7 @@ export function ReferensiView({
   }, [regulations, regSearch, regCategory]);
 
   const openAddModal = () => {
-    if (!isAdmin) {
+    if (!allowAddRegulation) {
       onRequireAdmin();
       return;
     }
@@ -583,7 +586,7 @@ export function ReferensiView({
                 3. Daftar Aturan, Standar &amp; Regulasi Acuan Rumah Sakit
               </h2>
               <p className="text-[11px] text-sky-100/85">
-                Referensi regulasi nasional bidang Manajemen Fasilitas, Keselamatan, dan HSE yang dapat ditambah oleh Admin
+                Referensi regulasi nasional bidang Manajemen Fasilitas, Keselamatan, dan HSE yang dapat ditambah oleh Admin &amp; PSQRM
               </p>
             </div>
           </div>
@@ -592,12 +595,12 @@ export function ReferensiView({
             type="button"
             onClick={openAddModal}
             className={`no-print inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer shadow-xs ${
-              isAdmin
+              allowAddRegulation
                 ? 'bg-[#009E49] hover:bg-[#007A3D] text-white'
                 : 'bg-white/15 hover:bg-white/25 text-white border border-white/30'
             }`}
           >
-            {isAdmin ? <Plus className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
+            {allowAddRegulation ? <Plus className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
             <span>Tambah Pedoman / Aturan</span>
           </button>
         </div>

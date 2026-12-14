@@ -482,19 +482,7 @@ export default function App() {
 
   const computedRisks = useMemo(() => computeHospitalRisks(state.risks), [state.risks]);
   const analytics = useMemo(() => computeDashboardAnalytics(computedRisks), [computedRisks]);
-  const visibleNavItems = useMemo(
-    () =>
-      isPsqrm
-        ? NAV_ITEMS.filter(
-            (n) =>
-              n.id === 'dashboard' ||
-              n.id === 'consolidated' ||
-              n.id === 'eval-semester' ||
-              n.id === 'pcra'
-          )
-        : NAV_ITEMS,
-    [isPsqrm]
-  );
+  const visibleNavItems = NAV_ITEMS;
 
   const normalizedNavTab: ActiveTab =
     activeTab === 'eval-all' || activeTab === 'eval-priority' ? 'eval-semester' : activeTab;
@@ -773,7 +761,8 @@ export default function App() {
 
   const handleSaveRisk = useCallback(
     (saved: HospitalRiskRow) => {
-      if (!isAdmin) {
+      const isUpdatingExisting = state.risks.some((r) => r.uid === saved.uid);
+      if (!isAdmin && !(isPsqrm && isUpdatingExisting)) {
         notifyReadOnlyLock();
         return;
       }
@@ -797,7 +786,7 @@ export default function App() {
       });
       showToast('Data risiko berhasil disimpan.');
     },
-    [isAdmin, state.risks, notifyReadOnlyLock, triggerAutoSync, showToast]
+    [isAdmin, isPsqrm, state.risks, notifyReadOnlyLock, triggerAutoSync, showToast]
   );
 
   const handleTogglePriority = useCallback(
@@ -977,75 +966,52 @@ export default function App() {
     [isAdmin, notifyReadOnlyLock, triggerAutoSync, showToast]
   );
 
-  const handleJumpToRisk = useCallback(
-    (target: ComputedHospitalRisk) => {
-      setSmartSearchOpen(false);
-      if (isPsqrm) {
-        setActiveTab('eval-semester');
-        setJumpPresetEvalScope(target.isPriority ? 'priority' : 'all');
-        setJumpPresetNonce((n) => n + 1);
-      } else {
-        setActiveTab(target.isPriority ? 'priority' : 'all-risk');
+  const handleJumpToRisk = useCallback((target: ComputedHospitalRisk) => {
+    setSmartSearchOpen(false);
+    setActiveTab(target.isPriority ? 'priority' : 'all-risk');
+    setHighlightedUid(target.uid);
+    if (highlightTimerRef.current) window.clearTimeout(highlightTimerRef.current);
+    highlightTimerRef.current = window.setTimeout(() => setHighlightedUid(null), 4500);
+  }, []);
+
+  const handleDashboardQuickJump = useCallback((intent: DashboardQuickJumpIntent) => {
+    const resolvedTab: ActiveTab =
+      intent.tab === 'eval-all' || intent.tab === 'eval-priority'
+        ? 'eval-semester'
+        : intent.tab;
+
+    setActiveTab(resolvedTab);
+    if (resolvedTab === 'all-risk') {
+      setJumpPresetLevel(intent.level ?? 'ALL');
+      setJumpPresetGroup(intent.group ?? 'ALL');
+      setJumpPresetNonce((n) => n + 1);
+    } else if (resolvedTab === 'eval-semester') {
+      const nextScope: 'all' | 'priority' =
+        intent.evalScope ??
+        (intent.tab === 'eval-priority' || intent.tab === 'priority' ? 'priority' : 'all');
+      setJumpPresetEvalScope(nextScope);
+      if (intent.evalStatus) {
+        setJumpPresetEvalStatus(intent.evalStatus);
       }
-      setHighlightedUid(target.uid);
+      setJumpPresetNonce((n) => n + 1);
+    }
+    if (intent.highlightUid) {
+      setHighlightedUid(intent.highlightUid);
       if (highlightTimerRef.current) window.clearTimeout(highlightTimerRef.current);
       highlightTimerRef.current = window.setTimeout(() => setHighlightedUid(null), 4500);
-    },
-    [isPsqrm]
-  );
-
-  const handleDashboardQuickJump = useCallback(
-    (intent: DashboardQuickJumpIntent) => {
-      let resolvedTab: ActiveTab =
-        intent.tab === 'eval-all' || intent.tab === 'eval-priority'
-          ? 'eval-semester'
-          : intent.tab;
-
-      if (isPsqrm) {
-        if (
-          resolvedTab !== 'dashboard' &&
-          resolvedTab !== 'consolidated' &&
-          resolvedTab !== 'eval-semester' &&
-          resolvedTab !== 'pcra'
-        ) {
-          resolvedTab = 'eval-semester';
-        }
-      }
-
-      setActiveTab(resolvedTab);
-      if (resolvedTab === 'all-risk') {
-        setJumpPresetLevel(intent.level ?? 'ALL');
-        setJumpPresetGroup(intent.group ?? 'ALL');
-        setJumpPresetNonce((n) => n + 1);
-      } else if (resolvedTab === 'eval-semester') {
-        const nextScope: 'all' | 'priority' =
-          intent.evalScope ??
-          (intent.tab === 'eval-priority' || intent.tab === 'priority' ? 'priority' : 'all');
-        setJumpPresetEvalScope(nextScope);
-        if (intent.evalStatus) {
-          setJumpPresetEvalStatus(intent.evalStatus);
-        }
-        setJumpPresetNonce((n) => n + 1);
-      }
-      if (intent.highlightUid) {
-        setHighlightedUid(intent.highlightUid);
-        if (highlightTimerRef.current) window.clearTimeout(highlightTimerRef.current);
-        highlightTimerRef.current = window.setTimeout(() => setHighlightedUid(null), 4500);
-      }
-    },
-    [isPsqrm]
-  );
+    }
+  }, []);
 
   const handleAddRegulation = useCallback(
     (reg: ReferenceRegulation) => {
-      if (!isAdmin) {
+      if (!isAdmin && !isPsqrm) {
         notifyReadOnlyLock();
         return;
       }
       setRegulations((prev) => [reg, ...prev]);
       showToast('Pedoman / aturan baru berhasil ditambahkan.');
     },
-    [isAdmin, notifyReadOnlyLock, showToast]
+    [isAdmin, isPsqrm, notifyReadOnlyLock, showToast]
   );
 
   const handleUpdateRegulation = useCallback(
@@ -1075,8 +1041,12 @@ export default function App() {
   const handleSaveQualityIndicator = useCallback(
     (item: QualityIndicatorRow) => {
       if (!isAdmin) {
-        notifyReadOnlyLock();
-        return;
+        const isExistingOrLinked =
+          Boolean(item.linkedRiskUid) || qualityIndicators.some((x) => x.id === item.id);
+        if (!isPsqrm || !isExistingOrLinked) {
+          notifyReadOnlyLock();
+          return;
+        }
       }
       setQualityIndicators((prev) => {
         const matchIdx = prev.findIndex(
@@ -1091,7 +1061,7 @@ export default function App() {
       });
       showToast('Indikator mutu prioritas berhasil disimpan.');
     },
-    [isAdmin, notifyReadOnlyLock, showToast]
+    [isAdmin, isPsqrm, qualityIndicators, notifyReadOnlyLock, showToast]
   );
 
   const handleDeleteQualityIndicator = useCallback(
@@ -1815,19 +1785,7 @@ export default function App() {
               onRequireAdmin={notifyReadOnlyLock}
               onInstantDownloadFullPdf={handleInstantDownloadFullPdf}
               onOpenFullPdfPreview={() => handleOpenPdfPreview('full')}
-              onNavigateTab={(tab) => {
-                if (
-                  isPsqrm &&
-                  tab !== 'dashboard' &&
-                  tab !== 'consolidated' &&
-                  tab !== 'eval-semester' &&
-                  tab !== 'pcra'
-                ) {
-                  setActiveTab('eval-semester');
-                  return;
-                }
-                setActiveTab(tab);
-              }}
+              onNavigateTab={setActiveTab}
               onQuickJump={handleDashboardQuickJump}
             />
           )}
@@ -1841,6 +1799,7 @@ export default function App() {
               metadata={state.metadata}
               risks={computedRisks}
               isAdmin={isAdmin}
+              canEditRisk={isAdmin || isPsqrm}
               highlightedUid={highlightedUid}
               presetLevel={jumpPresetLevel}
               presetGroup={jumpPresetGroup}
@@ -1868,6 +1827,7 @@ export default function App() {
               metadata={state.metadata}
               risks={computedRisks}
               isAdmin={isAdmin}
+              canEditRisk={isAdmin || isPsqrm}
               highlightedUid={highlightedUid}
               onAddPriorityRisk={() => {
                 setEditingRisk(null);
@@ -1895,6 +1855,15 @@ export default function App() {
               presetStatus={jumpPresetEvalStatus}
               presetNonce={jumpPresetNonce}
               onUpdateEvalSemester={handleUpdateSemesterEvaluation}
+              onEditRisk={
+                isPsqrm
+                  ? (row) => {
+                      setEditingRisk(row);
+                      setEditorDefaultPriority(row.isPriority);
+                      setEditorOpen(true);
+                    }
+                  : undefined
+              }
               readOnlyLabel={isAdmin ? 'Khusus Departemen PSQRM' : 'Mode Lihat Saja'}
               onRequireAdmin={() =>
                 showToast(
@@ -1912,6 +1881,7 @@ export default function App() {
               risks={computedRisks}
               indicators={qualityIndicators}
               isAdmin={isAdmin}
+              canEditIndicator={isAdmin || isPsqrm}
               highlightedIndicatorId={highlightedIndicatorId}
               onSaveIndicator={handleSaveQualityIndicator}
               onDeleteIndicator={handleDeleteQualityIndicator}
@@ -1940,6 +1910,7 @@ export default function App() {
               metadata={state.metadata}
               regulations={regulations}
               isAdmin={isAdmin}
+              canAddRegulation={isAdmin || isPsqrm}
               onAddRegulation={handleAddRegulation}
               onUpdateRegulation={handleUpdateRegulation}
               onDeleteRegulation={handleDeleteRegulation}
@@ -2025,7 +1996,7 @@ export default function App() {
         existingRisks={state.risks}
         defaultPriority={editorDefaultPriority}
         defaultYear={state.metadata.tahun}
-        allowEvaluationEdit={false}
+        allowEvaluationEdit={isPsqrm}
         onClose={() => setEditorOpen(false)}
         onSave={handleSaveRisk}
       />

@@ -210,6 +210,7 @@ interface IndikatorMutuPrioritasViewProps {
   risks: ComputedHospitalRisk[];
   indicators: QualityIndicatorRow[];
   isAdmin: boolean;
+  canEditIndicator?: boolean;
   highlightedIndicatorId?: string | null;
   onSaveIndicator: (row: QualityIndicatorRow) => void;
   onDeleteIndicator: (id: string) => void;
@@ -230,6 +231,7 @@ export function IndikatorMutuPrioritasView({
   risks,
   indicators,
   isAdmin,
+  canEditIndicator,
   highlightedIndicatorId = null,
   onSaveIndicator,
   onDeleteIndicator,
@@ -238,6 +240,7 @@ export function IndikatorMutuPrioritasView({
   onOpenLinkedRisk,
   onRequireAdmin,
 }: IndikatorMutuPrioritasViewProps) {
+  const allowEditIndicator = canEditIndicator ?? isAdmin;
   const [search, setSearch] = useState('');
   const [dimensionFilter, setDimensionFilter] = useState<QualityDimension | 'ALL'>('ALL');
   const [modalOpen, setModalOpen] = useState(false);
@@ -394,7 +397,7 @@ export function IndikatorMutuPrioritasView({
   };
 
   const openEditModal = (row: QualityIndicatorRow) => {
-    if (!isAdmin) {
+    if (!allowEditIndicator) {
       onRequireAdmin();
       return;
     }

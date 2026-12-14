@@ -80,6 +80,11 @@ export function GlassyPinLoginCard({ onUnlockSuccess, onClose }: GlassyPinLoginC
   const lastHandledByKeydownRef = useRef<number>(0);
   const timersRef = useRef<number[]>([]);
   const toastTimerRef = useRef<number | null>(null);
+  const onUnlockSuccessRef = useRef(onUnlockSuccess);
+
+  useEffect(() => {
+    onUnlockSuccessRef.current = onUnlockSuccess;
+  }, [onUnlockSuccess]);
 
   const schedule = useCallback((fn: () => void, ms: number) => {
     const id = window.setTimeout(fn, ms);
@@ -273,7 +278,7 @@ export function GlassyPinLoginCard({ onUnlockSuccess, onClose }: GlassyPinLoginC
         setSquircleCheck(true);
       }, 2050);
 
-      // Tahap 5: verified (~2850 ms) -> crossfade to Akses Admin Terverifikasi
+      // Tahap 5: verified (~2850 ms) -> crossfade to Akses Terverifikasi
       schedule(() => {
         phaseRef.current = 'verified';
         setPhase('verified');
@@ -281,6 +286,12 @@ export function GlassyPinLoginCard({ onUnlockSuccess, onClose }: GlassyPinLoginC
         setGlowMode('top');
         setSquircleFlyUp(true);
       }, 2850);
+
+      // Tahap 6: otomatis masuk ke Dashboard 1 detik setelah layar terverifikasi muncul
+      schedule(() => {
+        if (phaseRef.current !== 'verified') return;
+        onUnlockSuccessRef.current(normalizedPin, role);
+      }, 3850);
     },
     [schedule]
   );
@@ -890,7 +901,10 @@ export function GlassyPinLoginCard({ onUnlockSuccess, onClose }: GlassyPinLoginC
 
                 <button
                   type="button"
-                  onClick={() => onUnlockSuccess(verifiedPin, verifiedRole)}
+                  onClick={() => {
+                    clearAllTimers();
+                    onUnlockSuccess(verifiedPin, verifiedRole);
+                  }}
                   className="gp15-btn-continue"
                 >
                   <span>Lanjutkan ke Dashboard</span>

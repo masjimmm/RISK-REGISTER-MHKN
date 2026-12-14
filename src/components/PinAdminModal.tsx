@@ -20,9 +20,7 @@ import {
   Loader2,
   LogOut,
   RefreshCw,
-  RotateCcw,
   ShieldCheck,
-  Trash2,
   Upload,
   X,
 } from 'lucide-react';
@@ -76,8 +74,8 @@ interface PinAdminModalProps {
   onExportJson: () => void;
   onImportJson: (e: React.ChangeEvent<HTMLInputElement>) => void;
   onDownloadMasterExcel: () => Promise<void>;
-  onLoadSampleData: () => void;
-  onClearWorkbook: () => void;
+  onLoadSampleData?: () => void;
+  onClearWorkbook?: () => void;
 }
 
 const ACTION_LABELS: Record<SyncActionType, string> = {
@@ -113,8 +111,6 @@ export function PinAdminModal({
   onExportJson,
   onImportJson,
   onDownloadMasterExcel,
-  onLoadSampleData,
-  onClearWorkbook,
 }: PinAdminModalProps) {
   const [urlDraft, setUrlDraft] = useState(gasUrl || DEFAULT_GAS_URL);
   const [urlSavedFeedback, setUrlSavedFeedback] = useState(false);
@@ -122,13 +118,11 @@ export function PinAdminModal({
   const [testResult, setTestResult] = useState<GasSyncResult | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
   const [downloadingMaster, setDownloadingMaster] = useState(false);
-  const [confirmClear, setConfirmClear] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (!open) {
-      setConfirmClear(false);
       setUrlSavedFeedback(false);
       setTestResult(null);
       return;
@@ -254,7 +248,7 @@ export function PinAdminModal({
                   Portal Departemen PSQRM &mdash; Review &amp; Evaluasi Risiko
                 </h2>
                 <div className="text-[11px] text-slate-500 font-mono">
-                  Akses Evaluasi Aktif · PIN PSQRM Terverifikasi {activePin ? '••••' + activePin.slice(-2) : 'OK'}
+                  Akses Evaluasi
                 </div>
               </div>
             </div>
@@ -326,6 +320,28 @@ export function PinAdminModal({
                   <button
                     type="button"
                     onClick={() => {
+                      onNavigateTab('all-risk');
+                      onClose();
+                    }}
+                    className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-white hover:bg-[#F2F8FC] border border-[#C6DCEB] text-[#003B63] font-semibold cursor-pointer"
+                  >
+                    <span>Risk Assessment All</span>
+                    <ArrowRight className="w-3.5 h-3.5 text-[#005A9C] shrink-0" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onNavigateTab('priority');
+                      onClose();
+                    }}
+                    className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-white hover:bg-[#F2F8FC] border border-[#C6DCEB] text-[#003B63] font-semibold cursor-pointer"
+                  >
+                    <span>Risk Assessment Priority</span>
+                    <ArrowRight className="w-3.5 h-3.5 text-[#005A9C] shrink-0" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
                       onNavigateTab('eval-semester');
                       onClose();
                     }}
@@ -345,58 +361,59 @@ export function PinAdminModal({
                     <span>Risk Assessment PCRA (Residual)</span>
                     <ArrowRight className="w-3.5 h-3.5 shrink-0" />
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onNavigateTab('indikator-mutu');
+                      onClose();
+                    }}
+                    className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-white hover:bg-[#F2F8FC] border border-[#C6DCEB] text-[#003B63] font-semibold cursor-pointer"
+                  >
+                    <span>Indikator Mutu Prioritas</span>
+                    <ArrowRight className="w-3.5 h-3.5 text-[#005A9C] shrink-0" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onNavigateTab('referensi');
+                      onClose();
+                    }}
+                    className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-white hover:bg-[#F2F8FC] border border-[#C6DCEB] text-[#003B63] font-semibold cursor-pointer"
+                  >
+                    <span>Panduan &amp; Referensi</span>
+                    <ArrowRight className="w-3.5 h-3.5 text-[#005A9C] shrink-0" />
+                  </button>
                 </div>
               </section>
             )}
 
-            {/* Sinkronisasi Data Evaluasi */}
-            <section className="space-y-2.5 pt-3 border-t border-slate-200/75">
-              <div className="flex items-center justify-between gap-2">
-                <div className="font-bold text-[#003B63]">Sinkronisasi Data Google Sheets</div>
-                {syncStatus.lastSync && (
-                  <span className="text-[11px] font-mono text-slate-500">
-                    Terakhir: {syncStatus.lastSync}
-                  </span>
-                )}
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  disabled={!hasValidUrl || isBusy}
-                  onClick={() => void onForcePullFromSheets()}
-                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-white hover:bg-[#F2F8FC] border border-[#005A9C]/35 text-[#003B63] font-semibold transition-colors cursor-pointer disabled:opacity-45"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 text-[#005A9C] shrink-0 ${isBusy ? 'animate-spin' : ''}`} />
-                  <span>Tarik Data Terbaru Sheets</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={!hasValidUrl || isBusy}
-                  onClick={() => void onPushToSheets()}
-                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-[#009E49] hover:bg-[#007A3D] text-white font-semibold transition-colors cursor-pointer disabled:opacity-45"
-                >
-                  <CloudUpload className="w-4 h-4 shrink-0" />
-                  <span>{isBusy ? 'Menyimpan...' : 'Simpan Evaluasi ke Sheets'}</span>
-                </button>
-              </div>
-              {syncStatus.message && (
-                <div
-                  className={`px-3 py-2 rounded-xl text-[11px] font-medium ${
-                    syncStatus.state === 'error'
-                      ? 'bg-red-50 text-[#B91C1C] border border-red-200'
-                      : syncStatus.state === 'ok'
-                        ? 'bg-emerald-50 text-[#15803D] border border-emerald-200'
-                        : 'bg-sky-50 text-[#005A9C] border border-sky-200'
-                  }`}
-                >
-                  {syncStatus.message}
-                </div>
-              )}
-            </section>
-
             {/* Info Hak Akses */}
-            <div className="liquid-glass-inner p-3.5 text-[11px] text-slate-600 leading-relaxed border-[#B8D9EE]">
-              <strong className="text-[#003B63]">Hak Akses Departemen PSQRM:</strong> Anda dapat memeriksa seluruh data Risk Register, mengekspor laporan PDF/Excel, mengisi &amp; memperbarui <strong>Evaluasi Semester 1 &amp; 2</strong>, serta mengisi <strong>Penilaian Setelah Perbaikan (Residual) · D × P = R</strong> pada menu <strong>Risk Assessment PCRA</strong>. Pengubahan master data risiko, penghapusan baris, dan konfigurasi Apps Script tetap dikunci khusus Admin FMSGA.
+            <div className="liquid-glass-inner p-4 border-[#B8D9EE] space-y-2.5">
+              <div className="text-xs font-bold text-[#003B63]">
+                Hak Akses Departemen PSQRM
+              </div>
+              <ul className="space-y-1.5 text-[11.5px] text-slate-600 leading-relaxed list-disc pl-4 marker:text-[#005A9C]">
+                <li>
+                  Memeriksa data <strong className="text-slate-800">Risk Register</strong> serta
+                  mengekspor laporan <strong className="text-slate-800">PDF / Excel</strong>.
+                </li>
+                <li>
+                  Mengisi dan memperbarui{' '}
+                  <strong className="text-slate-800">Evaluasi Semester 1 &amp; 2</strong>.
+                </li>
+                <li>
+                  Mengisi{' '}
+                  <strong className="text-slate-800">
+                    Penilaian Setelah Perbaikan (Residual · D × P = R)
+                  </strong>{' '}
+                  pada menu <strong className="text-slate-800">Risk Assessment PCRA</strong>.
+                </li>
+              </ul>
+              <p className="pt-2 border-t border-slate-200/75 text-[11px] text-slate-500 leading-relaxed">
+                <strong className="text-slate-600">Catatan:</strong> Pengubahan master data risiko,
+                penghapusan baris, dan konfigurasi Apps Script dikunci khusus untuk{' '}
+                <strong className="text-[#003B63]">Admin FMSGA</strong>.
+              </p>
             </div>
           </div>
 
@@ -887,7 +904,7 @@ export function PinAdminModal({
             {/* 4. Utilitas Backup & Reset Data */}
             <section className="space-y-2.5 pt-4 border-t border-slate-200/75">
               <div className="font-bold text-[#003B63]">4. Utilitas Backup &amp; Data Lokal</div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <button
                   type="button"
                   onClick={onExportJson}
@@ -912,55 +929,7 @@ export function PinAdminModal({
                   onChange={onImportJson}
                   className="hidden"
                 />
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    onLoadSampleData();
-                    setConfirmClear(false);
-                  }}
-                  className="flex items-center justify-center gap-1.5 px-3 py-2 bg-white hover:bg-[#F2F8FC] border border-slate-200 text-[#003B63] font-semibold rounded-xl transition-colors cursor-pointer"
-                >
-                  <RotateCcw className="w-3.5 h-3.5 text-[#009E49]" />
-                  <span>Muat Data Contoh FMS-GA</span>
-                </button>
               </div>
-
-              {confirmClear ? (
-                <div className="bg-red-50 border border-red-200 p-3 rounded-xl flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[#B91C1C] font-medium">
-                    Yakin ingin mengosongkan seluruh baris Risk Register?
-                  </span>
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onClearWorkbook();
-                        setConfirmClear(false);
-                      }}
-                      className="px-3 py-1.5 rounded-lg bg-[#DC2626] text-white font-semibold cursor-pointer"
-                    >
-                      Ya, Kosongkan
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setConfirmClear(false)}
-                      className="px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-slate-700 cursor-pointer"
-                    >
-                      Batal
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setConfirmClear(true)}
-                  className="w-full flex items-center justify-center gap-1.5 px-3 py-2 text-slate-500 hover:text-[#B91C1C] hover:bg-red-50/80 border border-dashed border-slate-200 hover:border-red-200 rounded-xl font-medium transition-colors cursor-pointer"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>Kosongkan Data</span>
-                </button>
-              )}
             </section>
           </div>
 

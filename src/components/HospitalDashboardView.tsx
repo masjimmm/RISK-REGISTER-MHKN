@@ -392,22 +392,120 @@ export function HospitalDashboardView({
     [analytics.categoryConsolidation.rows, analytics.priorityCategoryConsolidation.rows]
   );
 
-  // Chart 4: Top RPN Reduction Bar Chart
-  const topRpnData = useMemo(() => {
-    return [...risks]
-      .filter((r) => r.isEvaluatedSem1 && r.achievementRpnSem1 !== null)
-      .sort((a, b) => (b.achievementRpnSem1 ?? 0) - (a.achievementRpnSem1 ?? 0))
-      .slice(0, 7)
-      .map((r, i) => ({
+  // Chart 4: Top RPN Reduction Bar Chart — Semester 1 & Semester 2
+  const [rpnSemesterView, setRpnSemesterView] = useState<'both' | 'sem1' | 'sem2'>('both');
+
+  const rpnSemesterStats = useMemo(() => {
+    const items = risks.map((r) => {
+      const entries = Array.isArray(r.semesterEvaluations) ? r.semesterEvaluations : [];
+      const sem1Entry = entries[0];
+      const sem2Entry = entries[1];
+
+      const sem1Sev = sem1Entry
+        ? clampEvalScale(sem1Entry.residualSeverity)
+        : clampEvalScale(r.evalSeveritySem1);
+      const sem1Lik = sem1Entry
+        ? clampEvalScale(sem1Entry.residualLikelihood)
+        : clampEvalScale(r.evalLikelihoodSem1);
+      const sem1Score = sem1Sev >= 1 && sem1Lik >= 1 ? sem1Sev * sem1Lik : null;
+      const sem1Ratio =
+        sem1Score !== null && r.inherentRisk > 0
+          ? (r.inherentRisk - sem1Score) / r.inherentRisk
+          : null;
+
+      const sem2Sev = sem2Entry ? clampEvalScale(sem2Entry.residualSeverity) : 0;
+      const sem2Lik = sem2Entry ? clampEvalScale(sem2Entry.residualLikelihood) : 0;
+      const sem2Score = sem2Sev >= 1 && sem2Lik >= 1 ? sem2Sev * sem2Lik : null;
+      const sem2Ratio =
+        sem2Score !== null && r.inherentRisk > 0
+          ? (r.inherentRisk - sem2Score) / r.inherentRisk
+          : null;
+
+      return {
         uid: r.uid,
-        code: `#${i + 1} ${SHORT_GROUP_LABELS[r.riskGroup]?.split(' ')[0] ?? 'Risiko'}`,
         riskTitle: r.risk,
         group: r.riskGroup,
-        rpnPct: Math.round((r.achievementRpnSem1 ?? 0) * 100),
         inherent: r.inherentRisk,
-        residual: r.residualRiskScore ?? 0,
-      }));
+        sem1Score,
+        sem2Score,
+        sem1Ratio,
+        sem2Ratio,
+        sem1Pct: sem1Ratio !== null ? Math.round(sem1Ratio * 100) : null,
+        sem2Pct: sem2Ratio !== null ? Math.round(sem2Ratio * 100) : null,
+      };
+    });
+
+    const sem1Evaluated = items.filter((it) => it.sem1Ratio !== null);
+    const sem2Evaluated = items.filter((it) => it.sem2Ratio !== null);
+
+    const sem1ReducedCount = sem1Evaluated.filter((it) => (it.sem1Score ?? 0) < it.inherent).length;
+    const sem2ReducedCount = sem2Evaluated.filter((it) => (it.sem2Score ?? 0) < it.inherent).length;
+
+    const sem1AvgRatio =
+      sem1Evaluated.length > 0
+        ? sem1Evaluated.reduce((acc, it) => acc + (it.sem1Ratio ?? 0), 0) / sem1Evaluated.length
+        : null;
+    const sem2AvgRatio =
+      sem2Evaluated.length > 0
+        ? sem2Evaluated.reduce((acc, it) => acc + (it.sem2Ratio ?? 0), 0) / sem2Evaluated.length
+        : null;
+
+    const mapRow = (
+      it: (typeof items)[number],
+      i: number,
+      activePct: number
+    ) => ({
+      uid: it.uid,
+      code: `#${i + 1} ${SHORT_GROUP_LABELS[it.group]?.split(' ')[0] ?? 'Risiko'}`,
+      riskTitle: it.riskTitle,
+      group: it.group,
+      inherent: it.inherent,
+      sem1Score: it.sem1Score,
+      sem2Score: it.sem2Score,
+      sem1Pct: it.sem1Pct ?? 0,
+      sem2Pct: it.sem2Pct ?? 0,
+      hasSem1: it.sem1Pct !== null,
+      hasSem2: it.sem2Pct !== null,
+      rpnPct: activePct,
+    });
+
+    const topSem1 = [...sem1Evaluated]
+      .sort((a, b) => (b.sem1Ratio ?? -Infinity) - (a.sem1Ratio ?? -Infinity))
+      .slice(0, 7)
+      .map((it, i) => mapRow(it, i, it.sem1Pct ?? 0));
+
+    const topSem2 = [...sem2Evaluated]
+      .sort((a, b) => (b.sem2Ratio ?? -Infinity) - (a.sem2Ratio ?? -Infinity))
+      .slice(0, 7)
+      .map((it, i) => mapRow(it, i, it.sem2Pct ?? 0));
+
+    const topBoth = items
+      .filter((it) => it.sem1Ratio !== null || it.sem2Ratio !== null)
+      .sort((a, b) => {
+        const bestA = Math.max(a.sem1Ratio ?? -Infinity, a.sem2Ratio ?? -Infinity);
+        const bestB = Math.max(b.sem1Ratio ?? -Infinity, b.sem2Ratio ?? -Infinity);
+        return bestB - bestA;
+      })
+      .slice(0, 7)
+      .map((it, i) => mapRow(it, i, Math.max(it.sem1Pct ?? 0, it.sem2Pct ?? 0)));
+
+    return {
+      topBoth,
+      topSem1,
+      topSem2,
+      sem1ReducedCount,
+      sem2ReducedCount,
+      sem1AvgRatio,
+      sem2AvgRatio,
+    };
   }, [risks]);
+
+  const activeTopRpnData =
+    rpnSemesterView === 'sem1'
+      ? rpnSemesterStats.topSem1
+      : rpnSemesterView === 'sem2'
+        ? rpnSemesterStats.topSem2
+        : rpnSemesterStats.topBoth;
 
   // Panel 5: Top 5 Highest-Score / Priority Risks
   const topPriorityRisks = useMemo(() => {
@@ -1347,32 +1445,68 @@ export function HospitalDashboardView({
           </div>
         </div>
 
-        {/* Panel 4: Vertical Bar Chart — Top Penurunan Skor Risiko (RPN Semester 1) */}
+        {/* Panel 4: Vertical Bar Chart — Top Penurunan Skor Risiko (RPN Semester 1 & 2) */}
         <div className="xl:col-span-7 liquid-glass liquid-glass-card overflow-hidden flex flex-col">
-          <div className="bg-gradient-to-r from-[#003B63] to-[#005A9C] text-white px-4 py-2.5 flex items-center justify-between gap-2">
-            <div>
+          <div className="bg-gradient-to-r from-[#003B63] to-[#005A9C] text-white px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+            <div className="min-w-0">
               <h2 className="text-xs font-bold tracking-wide uppercase">
-                Top Penurunan Skor Risiko · Achievements of RPN Semester 1
+                Top Penurunan Skor Risiko · Achievements of RPN Semester 1 &amp; 2
               </h2>
               <p className="text-[10.5px] text-sky-100/80">
-                Peringkat efektivitas penurunan skor risiko terbesar hasil mitigasi Semester 1
+                Peringkat efektivitas penurunan skor risiko terbesar hasil mitigasi Semester 1 &amp; Semester 2
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => jump({ tab: 'eval-semester', evalScope: 'priority' })}
-              className="no-print text-[11px] font-semibold text-sky-200 hover:text-white inline-flex items-center gap-1 cursor-pointer shrink-0"
-            >
-              <span>Evaluasi Priority</span>
-              <ArrowRight className="w-3 h-3" />
-            </button>
+            <div className="no-print flex items-center gap-2 shrink-0">
+              <div
+                role="tablist"
+                aria-label="Pilih periode perbandingan RPN"
+                className="inline-flex items-center rounded-lg bg-white/15 p-0.5 border border-white/20 text-[10.5px] font-semibold"
+              >
+                {(
+                  [
+                    { id: 'both', label: 'Sem 1 & 2' },
+                    { id: 'sem1', label: 'Sem 1' },
+                    { id: 'sem2', label: 'Sem 2' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={rpnSemesterView === opt.id}
+                    onClick={() => setRpnSemesterView(opt.id)}
+                    className={`px-2 py-0.5 rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                      rpnSemesterView === opt.id
+                        ? 'bg-white text-[#003B63] shadow-xs font-bold'
+                        : 'text-sky-100 hover:text-white'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={() => jump({ tab: 'eval-semester', evalScope: 'priority' })}
+                className="text-[11px] font-semibold text-sky-200 hover:text-white inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+              >
+                <span>Evaluasi Priority</span>
+                <ArrowRight className="w-3 h-3" />
+              </button>
+            </div>
           </div>
 
           <div className="p-4 flex-1 flex flex-col justify-between gap-2">
-            {topRpnData.length === 0 ? (
+            {activeTopRpnData.length === 0 ? (
               <div className="flex-1 min-h-[240px] flex flex-col items-center justify-center text-center text-xs text-slate-500 gap-2">
                 <Clock className="w-7 h-7 text-amber-500" />
-                <p>Belum ada data evaluasi Semester untuk dihitung capaian penurunan RPN.</p>
+                <p>
+                  {rpnSemesterView === 'sem2'
+                    ? 'Belum ada data evaluasi Semester 2 untuk dihitung capaian penurunan RPN.'
+                    : rpnSemesterView === 'sem1'
+                      ? 'Belum ada data evaluasi Semester 1 untuk dihitung capaian penurunan RPN.'
+                      : 'Belum ada data evaluasi Semester 1 maupun Semester 2 untuk dihitung capaian penurunan RPN.'}
+                </p>
                 <button
                   type="button"
                   onClick={() =>
@@ -1388,9 +1522,10 @@ export function HospitalDashboardView({
                 <div className="w-full h-[255px]">
                   <ResponsiveContainer width="100%" height={255}>
                     <BarChart
-                      data={topRpnData}
+                      data={activeTopRpnData}
                       margin={{ top: 10, right: 16, left: 0, bottom: 8 }}
-                      barSize={30}
+                      barSize={rpnSemesterView === 'both' ? 16 : 30}
+                      barGap={4}
                     >
                       <CartesianGrid strokeDasharray="3 3" stroke="#DCEAF4" vertical={false} />
                       <XAxis
@@ -1407,11 +1542,32 @@ export function HospitalDashboardView({
                       />
                       <Tooltip
                         cursor={{ fill: 'rgba(0, 158, 73, 0.08)' }}
-                        formatter={(value: unknown) => [`${String(value ?? 0)}%`, 'Penurunan RPN']}
-                        labelFormatter={(_label: unknown, payload: readonly { payload?: { riskTitle?: string; inherent?: number; residual?: number } }[]) => {
+                        formatter={(value: unknown, name: unknown, entry: { payload?: { hasSem1?: boolean; hasSem2?: boolean } }) => {
+                          const label = String(name ?? 'Penurunan RPN');
+                          if (label === 'Semester 1' && entry?.payload && !entry.payload.hasSem1) {
+                            return ['Belum dievaluasi', label];
+                          }
+                          if (label === 'Semester 2' && entry?.payload && !entry.payload.hasSem2) {
+                            return ['Belum dievaluasi', label];
+                          }
+                          return [`${String(value ?? 0)}%`, label];
+                        }}
+                        labelFormatter={(
+                          _label: unknown,
+                          payload: readonly {
+                            payload?: {
+                              riskTitle?: string;
+                              inherent?: number;
+                              sem1Score?: number | null;
+                              sem2Score?: number | null;
+                            };
+                          }[]
+                        ) => {
                           const item = payload?.[0]?.payload;
                           if (!item) return '';
-                          return `${shortenLabel(item.riskTitle ?? '', 52)} (Skor ${item.inherent} → ${item.residual})`;
+                          const s1 = item.sem1Score !== null && item.sem1Score !== undefined ? item.sem1Score : '—';
+                          const s2 = item.sem2Score !== null && item.sem2Score !== undefined ? item.sem2Score : '—';
+                          return `${shortenLabel(item.riskTitle ?? '', 46)} (Awal ${item.inherent} · S1: ${s1} · S2: ${s2})`;
                         }}
                         contentStyle={{
                           borderRadius: '12px',
@@ -1420,37 +1576,118 @@ export function HospitalDashboardView({
                           fontSize: '12px',
                         }}
                       />
-                      <Bar dataKey="rpnPct" radius={[8, 8, 0, 0]}>
-                        {topRpnData.map((entry) => (
-                          <Cell
-                            key={entry.uid}
-                            fill={
-                              entry.rpnPct > 0
-                                ? '#009E49'
-                                : entry.rpnPct < 0
-                                  ? '#DC2626'
-                                  : '#64748B'
-                            }
+                      {rpnSemesterView === 'both' ? (
+                        <>
+                          <Bar
+                            dataKey="sem1Pct"
+                            name="Semester 1"
+                            fill="#005A9C"
+                            radius={[6, 6, 0, 0]}
                           />
-                        ))}
-                      </Bar>
+                          <Bar
+                            dataKey="sem2Pct"
+                            name="Semester 2"
+                            fill="#009E49"
+                            radius={[6, 6, 0, 0]}
+                          />
+                        </>
+                      ) : (
+                        <Bar
+                          dataKey="rpnPct"
+                          name={rpnSemesterView === 'sem1' ? 'Semester 1' : 'Semester 2'}
+                          radius={[8, 8, 0, 0]}
+                        >
+                          {activeTopRpnData.map((entry) => (
+                            <Cell
+                              key={entry.uid}
+                              fill={
+                                entry.rpnPct > 0
+                                  ? rpnSemesterView === 'sem1'
+                                    ? '#005A9C'
+                                    : '#009E49'
+                                  : entry.rpnPct < 0
+                                    ? '#DC2626'
+                                    : '#64748B'
+                              }
+                            />
+                          ))}
+                        </Bar>
+                      )}
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/70 text-[11px] text-slate-600">
-                  <span className="inline-flex items-center gap-1.5">
-                    <ArrowDownRight className="w-3.5 h-3.5 text-[#009E49]" />
-                    <span>
-                      <strong className="text-[#003B63] font-mono tabular-nums">
-                        {analytics.reducedRiskCount}
-                      </strong>{' '}
-                      risiko mengalami penurunan skor pada Semester 1
+                {rpnSemesterView === 'both' && (
+                  <div className="flex items-center justify-center gap-5 text-[11px] font-semibold text-slate-600">
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="w-2.5 h-2.5 rounded-full bg-[#005A9C]" />
+                      Semester 1
                     </span>
-                  </span>
-                  <span className="font-mono font-bold text-[#007A3D] tabular-nums">
-                    Rata-rata RPN: {formatPercent(analytics.avgRpnAchievement, 0)}
-                  </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="w-2.5 h-2.5 rounded-full bg-[#009E49]" />
+                      Semester 2
+                    </span>
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/70 text-[11px] text-slate-600">
+                  {rpnSemesterView === 'both' ? (
+                    <>
+                      <span className="inline-flex items-center gap-1.5">
+                        <ArrowDownRight className="w-3.5 h-3.5 text-[#009E49]" />
+                        <span>
+                          Turun skor: Sem 1{' '}
+                          <strong className="text-[#005A9C] font-mono tabular-nums">
+                            {rpnSemesterStats.sem1ReducedCount}
+                          </strong>{' '}
+                          · Sem 2{' '}
+                          <strong className="text-[#007A3D] font-mono tabular-nums">
+                            {rpnSemesterStats.sem2ReducedCount}
+                          </strong>
+                        </span>
+                      </span>
+                      <span className="font-mono font-bold text-[#003B63] tabular-nums">
+                        Rata-rata RPN: S1{' '}
+                        <span className="text-[#005A9C]">
+                          {formatPercent(rpnSemesterStats.sem1AvgRatio, 0)}
+                        </span>{' '}
+                        · S2{' '}
+                        <span className="text-[#007A3D]">
+                          {formatPercent(rpnSemesterStats.sem2AvgRatio, 0)}
+                        </span>
+                      </span>
+                    </>
+                  ) : rpnSemesterView === 'sem1' ? (
+                    <>
+                      <span className="inline-flex items-center gap-1.5">
+                        <ArrowDownRight className="w-3.5 h-3.5 text-[#005A9C]" />
+                        <span>
+                          <strong className="text-[#003B63] font-mono tabular-nums">
+                            {rpnSemesterStats.sem1ReducedCount}
+                          </strong>{' '}
+                          risiko mengalami penurunan skor pada Semester 1
+                        </span>
+                      </span>
+                      <span className="font-mono font-bold text-[#005A9C] tabular-nums">
+                        Rata-rata RPN Sem 1: {formatPercent(rpnSemesterStats.sem1AvgRatio, 0)}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <span className="inline-flex items-center gap-1.5">
+                        <ArrowDownRight className="w-3.5 h-3.5 text-[#009E49]" />
+                        <span>
+                          <strong className="text-[#003B63] font-mono tabular-nums">
+                            {rpnSemesterStats.sem2ReducedCount}
+                          </strong>{' '}
+                          risiko mengalami penurunan skor pada Semester 2
+                        </span>
+                      </span>
+                      <span className="font-mono font-bold text-[#007A3D] tabular-nums">
+                        Rata-rata RPN Sem 2: {formatPercent(rpnSemesterStats.sem2AvgRatio, 0)}
+                      </span>
+                    </>
+                  )}
                 </div>
               </>
             )}

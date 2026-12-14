@@ -17,6 +17,7 @@ interface RiskAssessmentPriorityViewProps {
   metadata: DocumentMetadata;
   risks: ComputedHospitalRisk[];
   isAdmin: boolean;
+  canEditRisk?: boolean;
   highlightedUid?: string | null;
   onAddPriorityRisk: () => void;
   onEditRisk: (risk: HospitalRiskRow) => void;
@@ -65,6 +66,7 @@ export function RiskAssessmentPriorityView({
   metadata,
   risks,
   isAdmin,
+  canEditRisk,
   highlightedUid = null,
   onAddPriorityRisk,
   onEditRisk,
@@ -72,6 +74,7 @@ export function RiskAssessmentPriorityView({
   onRequireAdmin,
   printOnlyMode = false,
 }: RiskAssessmentPriorityViewProps) {
+  const allowEditRisk = canEditRisk ?? isAdmin;
   const [searchText, setSearchText] = useState('');
   const [filterCategory, setFilterCategory] = useState<RiskCategory | 'ALL'>('ALL');
   const [filterGroup, setFilterGroup] = useState<RiskGroup | 'ALL'>('ALL');
@@ -584,15 +587,15 @@ export function RiskAssessmentPriorityView({
                                 )}
                                 <button
                                   type="button"
-                                  onClick={() => (isAdmin ? onEditRisk(item) : onRequireAdmin())}
+                                  onClick={() => (allowEditRisk ? onEditRisk(item) : onRequireAdmin())}
                                   title={
-                                    isAdmin
+                                    allowEditRisk
                                       ? 'Edit indikator Measurement dan detail prioritas'
-                                      : 'Mode Lihat Saja · Masukkan PIN Admin untuk mengedit'
+                                      : 'Mode Lihat Saja · Masukkan PIN untuk mengedit'
                                   }
                                   className="p-1.5 rounded-lg text-[#005A9C] hover:bg-sky-50 transition-colors cursor-pointer"
                                 >
-                                  {isAdmin ? (
+                                  {allowEditRisk ? (
                                     <Edit3 className="w-3.5 h-3.5" />
                                   ) : (
                                     <Lock className="w-3.5 h-3.5 text-slate-400" />

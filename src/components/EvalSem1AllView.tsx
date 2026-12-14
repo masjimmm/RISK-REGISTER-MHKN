@@ -3,6 +3,7 @@ import {
   ArrowDownRight,
   ArrowUpRight,
   Columns3,
+  Edit3,
   Lock,
   Minus,
   Paperclip,
@@ -131,6 +132,7 @@ export function EvalSem1AllView({
   const [filterStatus, setFilterStatus] = useState<'ALL' | 'EVALUATED' | 'PENDING'>('ALL');
   const [colFilters, setColFilters] = useState<EvalAllColFilters>(EMPTY_EVAL_ALL_FILTERS);
   const [showAllColsMobile, setShowAllColsMobile] = useState(false);
+  const showEditAction = Boolean(isAdmin && onEditRisk && !printOnlyMode);
 
   useEffect(() => {
     if (!presetNonce) return;
@@ -457,6 +459,14 @@ export function EvalSem1AllView({
                 >
                   ACHIEVEMENTS OF RPN SEMESTER {semester}
                 </th>
+                {showEditAction && (
+                  <th
+                    rowSpan={2}
+                    className="no-print px-2 py-2.5 text-center align-middle font-bold border border-[#002D4C] bg-[#003B63] w-[60px] min-w-[60px]"
+                  >
+                    Aksi
+                  </th>
+                )}
               </tr>
               <tr className="bg-[#009E49] text-white text-[10.5px] tracking-wide">
                 <th className="px-2 py-2 text-center align-middle font-bold border border-[#007A3D] w-[90px] min-w-[90px] max-w-[90px] whitespace-nowrap">
@@ -559,6 +569,11 @@ export function EvalSem1AllView({
                       align="center"
                     />
                   </th>
+                  {showEditAction && (
+                    <th className="no-print p-1.5 border border-[#C6DCEB] text-center">
+                      <span className="text-[10px] text-slate-400">—</span>
+                    </th>
+                  )}
                 </tr>
               )}
             </thead>
@@ -566,7 +581,7 @@ export function EvalSem1AllView({
               {grouped.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={10}
+                    colSpan={showEditAction ? 11 : 10}
                     className="px-6 py-10 text-center text-xs text-slate-500 bg-white/70"
                   >
                     Tidak ada data evaluasi risiko yang sesuai.
@@ -577,7 +592,7 @@ export function EvalSem1AllView({
                   <React.Fragment key={grp.group}>
                     <tr className="bg-[#2E7D32] text-white font-bold">
                       <td
-                        colSpan={10}
+                        colSpan={showEditAction ? 11 : 10}
                         className="px-3.5 py-2 text-left text-[11.5px] tracking-wide uppercase border border-[#246628]"
                       >
                         <span className="sticky left-3.5 inline-block sticky-col-print-reset">
@@ -768,6 +783,19 @@ export function EvalSem1AllView({
                               </span>
                             )}
                           </td>
+                          {showEditAction && (
+                            <td className="no-print px-2 py-2.5 text-center align-middle border border-slate-200/90 w-[60px]">
+                              <button
+                                type="button"
+                                onClick={() => onEditRisk?.(item)}
+                                title="Edit data risiko"
+                                aria-label={`Edit data risiko ${item.risk}`}
+                                className="p-1.5 rounded-lg bg-sky-50 hover:bg-[#005A9C] text-[#005A9C] hover:text-white transition-colors cursor-pointer"
+                              >
+                                <Edit3 className="w-3.5 h-3.5" />
+                              </button>
+                            </td>
+                          )}
                         </tr>
                       );
                     })}
