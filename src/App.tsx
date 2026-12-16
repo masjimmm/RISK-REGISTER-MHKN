@@ -296,12 +296,13 @@ export default function App() {
     }
   });
 
-  // Bersihkan URL lama v1/v2/v3 & selalu default ke DEFAULT_GAS_URL terverifikasi
+  // Bersihkan URL lama v1/v2/v3/v4 & selalu default ke DEFAULT_GAS_URL terverifikasi
   const [gasUrl, setGasUrl] = useState<string>(() => {
     try {
       localStorage.removeItem('hse_mhk_gas_web_app_url_v1');
       localStorage.removeItem('hse_mhk_gas_web_app_url_v2');
       localStorage.removeItem('hse_mhk_gas_web_app_url_v3');
+      localStorage.removeItem('hse_mhk_gas_web_app_url_v4');
       const saved = localStorage.getItem(GAS_URL_STORAGE_KEY);
       if (saved && saved.trim() && isValidGasUrl(saved.trim())) return saved.trim();
       return DEFAULT_GAS_URL;
@@ -538,8 +539,17 @@ export default function App() {
           lastSync: prev.lastSync,
         }));
         const result = await pushWorkbookToSheets(gasUrl, activePin, nextState);
-        appendSyncLog('AUTO_SYNC', gasUrl, result, nextState.metadata.tahun);
+        const usedUrl = result.resolvedUrl || gasUrl;
+        appendSyncLog('AUTO_SYNC', usedUrl, result, nextState.metadata.tahun);
         if (result.ok) {
+          if (result.resolvedUrl && result.resolvedUrl !== gasUrl) {
+            setGasUrl(result.resolvedUrl);
+            try {
+              localStorage.setItem(GAS_URL_STORAGE_KEY, result.resolvedUrl);
+            } catch {
+              // ignore
+            }
+          }
           setSyncStatus({
             state: 'ok',
             message: result.message,
@@ -600,8 +610,17 @@ export default function App() {
       lastSync: prev.lastSync,
     }));
     const result = await pushWorkbookToSheets(gasUrl, activePin, state);
-    appendSyncLog('PUSH', gasUrl, result, state.metadata.tahun);
+    const usedUrl = result.resolvedUrl || gasUrl;
+    appendSyncLog('PUSH', usedUrl, result, state.metadata.tahun);
     if (result.ok) {
+      if (result.resolvedUrl && result.resolvedUrl !== gasUrl) {
+        setGasUrl(result.resolvedUrl);
+        try {
+          localStorage.setItem(GAS_URL_STORAGE_KEY, result.resolvedUrl);
+        } catch {
+          // ignore
+        }
+      }
       setSyncStatus({
         state: 'ok',
         message: result.message,
@@ -619,12 +638,13 @@ export default function App() {
       silent?: boolean;
       targetYear?: string;
       force?: boolean;
+      fallbackLatest?: boolean;
       actionType?: SyncActionType;
     }) => {
       const targetUrl = (gasUrl || DEFAULT_GAS_URL).trim();
-      if (!isValidGasUrl(targetUrl)) return;
       const yearToPull = options?.targetYear || state.metadata.tahun;
       const isForce = Boolean(options?.force);
+      const shouldFallbackLatest = options?.fallbackLatest ?? (isForce || Boolean(options?.silent));
       const actionType: SyncActionType =
         options?.actionType ||
         (isForce ? 'FORCE_PULL' : options?.silent ? 'AUTO_PULL' : 'MANUAL_PULL');
@@ -638,19 +658,64 @@ export default function App() {
       }));
 
       const result = await pullWorkbookFromSheets(targetUrl, activePin, yearToPull, {
-        fallbackLatest: isForce || Boolean(options?.silent),
+        fallbackLatest: shouldFallbackLatest,
       });
-      appendSyncLog(actionType, targetUrl, result, yearToPull);
+      const usedUrl = result.resolvedUrl || targetUrl;
+      appendSyncLog(actionType, usedUrl, result, result.detectedYear || yearToPull);
 
       if (result.ok && result.data) {
+        if (result.resolvedUrl && result.resolvedUrl !== gasUrl) {
+          setGasUrl(result.resolvedUrl);
+          try {
+            localStorage.setItem(GAS_URL_STORAGE_KEY, result.resolvedUrl);
+          } catch {
+            // ignore
+          }
+        }
         const pulledRisks = Array.isArray(result.data.risks) ? result.data.risks : [];
         if (pulledRisks.length > 0) {
-          setState((prev) =>
-            normalizeWorkbookState({
+          setState((prev) => {
+            const localExtraSemByKey = new Map<string, HospitalRiskRow['semesterEvaluations']>();
+            prev.risks.forEach((existing) => {
+              if (
+                Array.isArray(existing.semesterEvaluations) &&
+                existing.semesterEvaluations.length > 1
+              ) {
+                localExtraSemByKey.set(
+                  existing.risk.trim().toLowerCase(),
+                  existing.semesterEvaluations.slice(1)
+                );
+              }
+            });
+
+            const mergedRisks = pulledRisks.map((pulled) => {
+              const hasPulledMulti =
+                Array.isArray(pulled.semesterEvaluations) &&
+                pulled.semesterEvaluations.length > 1;
+              if (hasPulledMulti) return pulled;
+              const extraSem = localExtraSemByKey.get(pulled.risk.trim().toLowerCase());
+              if (!extraSem || extraSem.length === 0) return pulled;
+              return {
+                ...pulled,
+                semesterEvaluations: [
+                  {
+                    id: 'sem-1',
+                    periodLabel: 'Semester 1 (6 Bulan)',
+                    implementation: pulled.implementationSem1 || '',
+                    residualSeverity: pulled.evalSeveritySem1 || 0,
+                    residualLikelihood: pulled.evalLikelihoodSem1 || 0,
+                    evidences: [],
+                  },
+                  ...extraSem,
+                ],
+              };
+            });
+
+            return normalizeWorkbookState({
               metadata: result.data?.metadata || { ...prev.metadata, tahun: yearToPull },
-              risks: pulledRisks,
-            })
-          );
+              risks: mergedRisks,
+            });
+          });
         }
         setSyncStatus({
           state: 'ok',
@@ -682,7 +747,11 @@ export default function App() {
   );
 
   const handlePullFromSheets = useCallback(async () => {
-    await pullFromGoogleSheets({ silent: false, actionType: 'MANUAL_PULL' });
+    await pullFromGoogleSheets({
+      silent: false,
+      fallbackLatest: true,
+      actionType: 'MANUAL_PULL',
+    });
   }, [pullFromGoogleSheets]);
 
   const handleForcePullFromSheets = useCallback(async () => {
@@ -753,7 +822,11 @@ export default function App() {
           },
         };
       });
-      void pullFromGoogleSheets({ silent: true, targetYear: cleaned });
+      void pullFromGoogleSheets({
+        silent: true,
+        targetYear: cleaned,
+        fallbackLatest: false,
+      });
       showToast(`Tahun aktif diubah ke ${cleaned}.`);
     },
     [pullFromGoogleSheets, showToast]
@@ -2055,6 +2128,7 @@ export default function App() {
           }
           setActivePin(pin);
           setAdminModalOpen(false);
+          void pullFromGoogleSheets({ silent: true, force: true, actionType: 'AUTO_PULL' });
           if (role === 'psqrm') {
             setActiveTab('dashboard');
             showToast(

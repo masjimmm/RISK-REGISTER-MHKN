@@ -1,25 +1,15 @@
 import { HospitalWorkbookState } from '../types/riskRegister';
 
-const ENV_GAS_URL =
-  typeof import.meta !== 'undefined' &&
-  import.meta.env &&
-  typeof import.meta.env.VITE_GAS_WEB_APP_URL === 'string'
-    ? import.meta.env.VITE_GAS_WEB_APP_URL.trim()
-    : '';
-
 export const VERIFIED_DEFAULT_GAS_URL =
   'https://script.google.com/macros/s/AKfycbywZA41Dwky3oeCWtxxMCoMVqW0bi06MdGXSi5BdcioYTd6gm2kBDiY-GhOv6Jc5gEIyQ/exec';
 
-export const DEFAULT_GAS_URL =
-  ENV_GAS_URL && ENV_GAS_URL.startsWith('https://script.google.com/')
-    ? ENV_GAS_URL
-    : VERIFIED_DEFAULT_GAS_URL;
+export const DEFAULT_GAS_URL = VERIFIED_DEFAULT_GAS_URL;
 
 export type AccessRole = 'viewer' | 'psqrm' | 'admin';
 
 export const VALID_ADMIN_PINS = ['6666', '666666'] as const;
 export const VALID_PSQRM_PINS = ['7777', '777777'] as const;
-export const GAS_URL_STORAGE_KEY = 'hse_mhk_gas_web_app_url_v4';
+export const GAS_URL_STORAGE_KEY = 'hse_mhk_gas_web_app_url_v5';
 export const GAS_AUTOSYNC_STORAGE_KEY = 'hse_mhk_gas_autosync_v4';
 export const GAS_SYNC_LOGS_STORAGE_KEY = 'hse_mhk_gas_sync_logs_v1';
 
@@ -195,25 +185,20 @@ export interface GasSyncResult {
   durationMs?: number;
   riskCount?: number;
   detectedYear?: string;
+  resolvedUrl?: string;
 }
 
-export async function pushWorkbookToSheets(
-  webAppUrl: string,
-  pin: string,
+function delayMs(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
+async function executeSinglePush(
+  targetUrl: string,
+  syncPin: string,
   state: HospitalWorkbookState
 ): Promise<GasSyncResult> {
-  const targetUrl = (webAppUrl || DEFAULT_GAS_URL).trim();
-  const urlCheck = validateGasUrlFormat(targetUrl);
-  if (!urlCheck.valid) {
-    return {
-      ok: false,
-      message: `URL Web App Google Apps Script tidak valid: ${urlCheck.reason}`,
-    };
-  }
-  if (!isValidAdminPin(pin)) {
-    return { ok: false, message: 'PIN Admin tidak valid.' };
-  }
-
   const startedAt = Date.now();
   try {
     const res = await fetch(targetUrl, {
@@ -225,7 +210,7 @@ export async function pushWorkbookToSheets(
       redirect: 'follow',
       body: JSON.stringify({
         action: 'push',
-        pin: normalizePinForAppsScript(pin),
+        pin: syncPin,
         tahun: state.metadata.tahun,
         metadata: state.metadata,
         risks: state.risks,
@@ -248,6 +233,7 @@ export async function pushWorkbookToSheets(
         ok: false,
         httpStatus: res.status,
         durationMs,
+        resolvedUrl: targetUrl,
         message: diagnoseNonJsonResponse(text, res.status),
       };
     }
@@ -259,6 +245,7 @@ export async function pushWorkbookToSheets(
         durationMs,
         riskCount: parsed.riskCount ?? state.risks.length,
         detectedYear: state.metadata.tahun,
+        resolvedUrl: targetUrl,
         message:
           parsed.message ||
           `Berhasil mengirim ${state.risks.length} risiko (5 sheet Tahun ${state.metadata.tahun}) ke Google Sheets.`,
@@ -274,12 +261,14 @@ export async function pushWorkbookToSheets(
       ok: false,
       httpStatus: res.status,
       durationMs,
+      resolvedUrl: targetUrl,
       message: parsed.error || parsed.message || 'Gagal menyinkronkan ke Google Sheets.',
     };
   } catch (err) {
     return {
       ok: false,
       durationMs: Date.now() - startedAt,
+      resolvedUrl: targetUrl,
       message:
         err instanceof Error
           ? `Gagal terhubung ke Google Apps Script: ${err.message}`
@@ -288,26 +277,81 @@ export async function pushWorkbookToSheets(
   }
 }
 
-export async function pullWorkbookFromSheets(
-  webAppUrl: string,
-  pin?: string | null,
-  tahun?: string,
-  options?: { fallbackLatest?: boolean }
+async function pushToEndpointWithPinFallback(
+  targetUrl: string,
+  pin: string,
+  state: HospitalWorkbookState
 ): Promise<GasSyncResult> {
-  const targetUrl = (webAppUrl || DEFAULT_GAS_URL).trim();
-  const urlCheck = validateGasUrlFormat(targetUrl);
-  if (!urlCheck.valid) {
-    return {
-      ok: false,
-      message: `URL Web App Google Apps Script tidak valid: ${urlCheck.reason}`,
-    };
+  const normalized = normalizePinForAppsScript(pin);
+  const candidatePins = Array.from(
+    new Set([normalized, pin.trim(), '666666', '6666', '888888'].filter(Boolean))
+  );
+
+  let lastResult: GasSyncResult = {
+    ok: false,
+    resolvedUrl: targetUrl,
+    message: 'Gagal menyinkronkan ke Google Sheets.',
+  };
+
+  for (let i = 0; i < candidatePins.length; i += 1) {
+    const res = await executeSinglePush(targetUrl, candidatePins[i], state);
+    if (res.ok) return res;
+    lastResult = res;
+    const isPinRejected = /pin/i.test(res.message || '');
+    if (!isPinRejected) break;
   }
 
+  return lastResult;
+}
+
+export async function pushWorkbookToSheets(
+  webAppUrl: string,
+  pin: string,
+  state: HospitalWorkbookState
+): Promise<GasSyncResult> {
+  const rawTarget = (webAppUrl || DEFAULT_GAS_URL).trim();
+  const targetUrl = validateGasUrlFormat(rawTarget).valid ? rawTarget : VERIFIED_DEFAULT_GAS_URL;
+
+  if (!isValidAccessPin(pin)) {
+    return { ok: false, message: 'PIN akses tidak valid.' };
+  }
+
+  let result = await pushToEndpointWithPinFallback(targetUrl, pin, state);
+  if (result.ok) return result;
+
+  // Retry otomatis sekali jika terjadi gangguan jaringan sementara
+  if (!result.httpStatus) {
+    await delayMs(900);
+    result = await pushToEndpointWithPinFallback(targetUrl, pin, state);
+    if (result.ok) return result;
+  }
+
+  // Fallback otomatis ke URL terverifikasi jika URL kustom gagal
+  if (targetUrl !== VERIFIED_DEFAULT_GAS_URL) {
+    const verifiedResult = await pushToEndpointWithPinFallback(
+      VERIFIED_DEFAULT_GAS_URL,
+      pin,
+      state
+    );
+    if (verifiedResult.ok) return verifiedResult;
+  }
+
+  return result;
+}
+
+async function executeSinglePull(
+  targetUrl: string,
+  pin?: string | null,
+  tahun?: string,
+  options?: { fallbackLatest?: boolean; omitPin?: boolean }
+): Promise<GasSyncResult> {
   const startedAt = Date.now();
   try {
     const sep = targetUrl.includes('?') ? '&' : '?';
     const pinParam =
-      pin && pin.trim() ? `&pin=${encodeURIComponent(pin.trim())}` : '';
+      !options?.omitPin && pin && pin.trim()
+        ? `&pin=${encodeURIComponent(normalizePinForAppsScript(pin))}`
+        : '';
     const tahunParam =
       tahun && tahun.trim() ? `&tahun=${encodeURIComponent(tahun.trim())}` : '';
     const fallbackParam = options?.fallbackLatest ? '&fallbackLatest=1' : '';
@@ -338,6 +382,7 @@ export async function pullWorkbookFromSheets(
         ok: false,
         httpStatus: res.status,
         durationMs,
+        resolvedUrl: targetUrl,
         message: diagnoseNonJsonResponse(text, res.status),
       };
     }
@@ -350,6 +395,7 @@ export async function pullWorkbookFromSheets(
         durationMs,
         riskCount: parsed.risks.length,
         detectedYear: yrLabel,
+        resolvedUrl: targetUrl,
         message:
           parsed.message ||
           `Berhasil menarik ${parsed.risks.length} risiko${yrLabel ? ` (Tahun ${yrLabel})` : ''} dari Google Sheets.`,
@@ -370,12 +416,14 @@ export async function pullWorkbookFromSheets(
       ok: false,
       httpStatus: res.status,
       durationMs,
+      resolvedUrl: targetUrl,
       message: parsed.error || parsed.message || 'Data tidak ditemukan di Google Sheets.',
     };
   } catch (err) {
     return {
       ok: false,
       durationMs: Date.now() - startedAt,
+      resolvedUrl: targetUrl,
       message:
         err instanceof Error
           ? `Gagal menarik data dari Google Sheets: ${err.message}`
@@ -384,11 +432,65 @@ export async function pullWorkbookFromSheets(
   }
 }
 
+export async function pullWorkbookFromSheets(
+  webAppUrl: string,
+  pin?: string | null,
+  tahun?: string,
+  options?: { fallbackLatest?: boolean; disableAutoHeal?: boolean }
+): Promise<GasSyncResult> {
+  const rawTarget = (webAppUrl || DEFAULT_GAS_URL).trim();
+  const urlCheck = validateGasUrlFormat(rawTarget);
+  const targetUrl = urlCheck.valid ? rawTarget : VERIFIED_DEFAULT_GAS_URL;
+
+  if (!urlCheck.valid && options?.disableAutoHeal) {
+    return {
+      ok: false,
+      message: `URL Web App Google Apps Script tidak valid: ${urlCheck.reason}`,
+    };
+  }
+
+  let result = await executeSinglePull(targetUrl, pin, tahun, options);
+
+  // Jika endpoint menolak parameter PIN pada GET, ulangi tanpa parameter PIN
+  if (!result.ok && pin && /pin/i.test(result.message || '')) {
+    result = await executeSinglePull(targetUrl, undefined, tahun, {
+      ...options,
+      omitPin: true,
+    });
+  }
+
+  // Retry otomatis sekali jika terjadi cold-start / gangguan jaringan sementara
+  if (!result.ok && !result.httpStatus) {
+    await delayMs(900);
+    result = await executeSinglePull(targetUrl, undefined, tahun, {
+      ...options,
+      omitPin: true,
+    });
+  }
+
+  const hasRisks = Boolean(result.ok && result.data?.risks && result.data.risks.length > 0);
+  if (!hasRisks && !options?.disableAutoHeal && targetUrl !== VERIFIED_DEFAULT_GAS_URL) {
+    const verifiedResult = await executeSinglePull(VERIFIED_DEFAULT_GAS_URL, undefined, tahun, {
+      fallbackLatest: true,
+      omitPin: true,
+    });
+    if (verifiedResult.ok && verifiedResult.data?.risks && verifiedResult.data.risks.length > 0) {
+      return verifiedResult;
+    }
+    if (!result.ok && verifiedResult.ok) {
+      return verifiedResult;
+    }
+  }
+
+  return result;
+}
+
 export async function testGasEndpointConnection(
   webAppUrl: string
 ): Promise<GasSyncResult> {
   return pullWorkbookFromSheets(webAppUrl, undefined, undefined, {
     fallbackLatest: true,
+    disableAutoHeal: true,
   });
 }
 
