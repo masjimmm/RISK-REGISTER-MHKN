@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Award,
   Columns3,
@@ -33,6 +33,7 @@ interface RiskAssessmentAllViewProps {
   metadata: DocumentMetadata;
   risks: ComputedHospitalRisk[];
   isAdmin: boolean;
+  isPsqrm?: boolean;
   canEditRisk?: boolean;
   highlightedUid?: string | null;
   presetLevel?: RiskLevel | 'ALL';
@@ -40,6 +41,7 @@ interface RiskAssessmentAllViewProps {
   presetNonce?: number;
   onAddRisk: () => void;
   onEditRisk: (risk: HospitalRiskRow) => void;
+  onSaveRiskId?: (risk: HospitalRiskRow, riskId: string) => void;
   onAuditRisk?: (risk: ComputedHospitalRisk) => void;
   onTogglePriority: (uid: string) => void;
   onLinkOrOpenQualityIndicator?: (risk: ComputedHospitalRisk) => void;
@@ -86,10 +88,90 @@ function matchesText(source: string | number, query: string): boolean {
   return String(source).toLowerCase().includes(q);
 }
 
+function RiskIdInlineCell({
+  value,
+  editable,
+  onSave,
+}: {
+  value: string;
+  editable: boolean;
+  onSave?: (riskId: string) => void;
+}) {
+  const [draft, setDraft] = useState(value);
+  const [focused, setFocused] = useState(false);
+  const [justSaved, setJustSaved] = useState(false);
+  const cancelledRef = useRef(false);
+
+  useEffect(() => {
+    if (!focused) setDraft(value);
+  }, [value, focused]);
+
+  if (!editable) {
+    return <>{value.trim() || '—'}</>;
+  }
+
+  const commit = () => {
+    if (cancelledRef.current) {
+      cancelledRef.current = false;
+      setDraft(value);
+      return;
+    }
+    const next = draft.trim();
+    if (next === value.trim()) {
+      setDraft(value);
+      return;
+    }
+    onSave?.(next);
+    setJustSaved(true);
+    window.setTimeout(() => setJustSaved(false), 2500);
+  };
+
+  return (
+    <span className="block">
+      <input
+        type="text"
+        value={draft}
+        placeholder="Ketik Risk ID"
+        title="Ketik Risk ID manual, lalu Enter atau klik di luar sel untuk menyimpan. Esc untuk batal."
+        aria-label="Risk ID (diketik manual oleh PSQRM)"
+        onChange={(e) => setDraft(e.target.value)}
+        onFocus={() => setFocused(true)}
+        onBlur={() => {
+          setFocused(false);
+          commit();
+        }}
+        onKeyDown={(e) => {
+          e.stopPropagation();
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            (e.target as HTMLInputElement).blur();
+          } else if (e.key === 'Escape') {
+            e.preventDefault();
+            cancelledRef.current = true;
+            setDraft(value);
+            setFocused(false);
+            (e.target as HTMLInputElement).blur();
+          }
+        }}
+        onClick={(e) => e.stopPropagation()}
+        className={`w-full min-w-0 rounded border bg-white/80 px-1.5 py-1 text-center font-mono text-xs font-semibold text-[#003B63] outline-none transition-colors placeholder:font-sans placeholder:text-[10.5px] placeholder:font-normal placeholder:text-slate-400 focus:border-[#005A9C] focus:bg-white focus:ring-2 focus:ring-[#005A9C]/20 ${
+          justSaved ? 'border-emerald-400' : 'border-slate-300/80 hover:border-[#005A9C]/50'
+        }`}
+      />
+      {justSaved && (
+        <span className="mt-0.5 block font-sans text-[9.5px] font-semibold text-emerald-600">
+          Tersimpan ✓
+        </span>
+      )}
+    </span>
+  );
+}
+
 export function RiskAssessmentAllView({
   metadata,
   risks,
   isAdmin,
+  isPsqrm = false,
   canEditRisk,
   highlightedUid = null,
   presetLevel,
@@ -97,6 +179,7 @@ export function RiskAssessmentAllView({
   presetNonce = 0,
   onAddRisk,
   onEditRisk,
+  onSaveRiskId,
   onAuditRisk,
   onTogglePriority,
   onLinkOrOpenQualityIndicator,
@@ -619,7 +702,11 @@ export function RiskAssessmentAllView({
                           <td
                             className={`${mdCol} px-3 py-2.5 text-center align-middle font-mono text-xs font-semibold text-[#003B63] border border-slate-200/90 min-w-[110px] max-w-[140px] whitespace-nowrap`}
                           >
-                            {(item.riskId || '').trim() || '—'}
+                            <RiskIdInlineCell
+                              value={item.riskId || ''}
+                              editable={isPsqrm && !printOnlyMode}
+                              onSave={(riskId) => onSaveRiskId?.(item, riskId)}
+                            />
                           </td>
                           <td className="px-3 py-2.5 text-left align-middle text-[13px] leading-snug text-slate-900 font-medium border border-slate-200/90 min-w-[200px] max-w-[240px] whitespace-pre-line">
                             {item.risk}

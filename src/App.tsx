@@ -884,6 +884,35 @@ export default function App() {
     [isAdmin, isPsqrm, state.risks, notifyReadOnlyLock, triggerAutoSync, showToast]
   );
 
+  // Edit Risk ID langsung di sel tabel: khusus PSQRM, diketik manual.
+  const handleSaveRiskId = useCallback(
+    (row: HospitalRiskRow, riskId: string) => {
+      if (!isPsqrm) {
+        notifyReadOnlyLock();
+        return;
+      }
+      const nextRiskId = riskId.trim();
+      setState((prev) => {
+        const existing = prev.risks.find((r) => r.uid === row.uid);
+        if (!existing || (existing.riskId || '').trim() === nextRiskId) return prev;
+        const nextState: HospitalWorkbookState = {
+          ...prev,
+          risks: prev.risks.map((r) =>
+            r.uid === row.uid ? { ...r, riskId: nextRiskId } : r
+          ),
+        };
+        triggerAutoSync(nextState);
+        return nextState;
+      });
+      showToast(
+        nextRiskId
+          ? `Risk ID "${nextRiskId}" tersimpan dan disinkronkan.`
+          : 'Risk ID dikosongkan dan disinkronkan.'
+      );
+    },
+    [isPsqrm, notifyReadOnlyLock, triggerAutoSync, showToast]
+  );
+
   const handleTogglePriority = useCallback(
     (uid: string) => {
       if (!isAdmin) {
@@ -1894,6 +1923,7 @@ export default function App() {
               metadata={state.metadata}
               risks={computedRisks}
               isAdmin={isAdmin}
+              isPsqrm={isPsqrm}
               canEditRisk={isAdmin || isPsqrm}
               highlightedUid={highlightedUid}
               presetLevel={jumpPresetLevel}
@@ -1909,6 +1939,7 @@ export default function App() {
                 setEditorDefaultPriority(row.isPriority);
                 setEditorOpen(true);
               }}
+              onSaveRiskId={handleSaveRiskId}
               onAuditRisk={(row) => setAuditRisk(row)}
               onTogglePriority={handleTogglePriority}
               onLinkOrOpenQualityIndicator={handleLinkOrOpenQualityIndicator}
