@@ -42,6 +42,7 @@ import {
 } from './types/riskRegister';
 import {
   DEFAULT_METADATA,
+  DEFAULT_REGISTER_YEAR,
   createEmptyWorkbookState,
   createInitialSampleState,
   getCurrentYearString,
@@ -234,9 +235,10 @@ function normalizeWorkbookState(raw: unknown): HospitalWorkbookState {
 }
 
 function loadInitialLocalState(): HospitalWorkbookState {
-  // Risk register bersifat per tahun: aplikasi selalu dibuka pada tahun berjalan.
-  // Data lokal tahun lain tidak ditampilkan; isi tahun berjalan ditarik dari Sheets.
-  const currentYear = getCurrentYearString();
+  // Risk register bersifat per tahun: aplikasi dibuka pada tahun register aktif
+  // (2027, tahun yang terisi). Data lokal tahun lain tidak ditampilkan;
+  // isi tahun aktif ditarik dari Sheets.
+  const currentYear = DEFAULT_REGISTER_YEAR;
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return createEmptyWorkbookState(currentYear);
@@ -383,7 +385,7 @@ export default function App() {
             )
           : [];
       if (Array.isArray(parsed)) {
-        return { [getCurrentYearString()]: clean(parsed) };
+        return { [DEFAULT_REGISTER_YEAR]: clean(parsed) };
       }
       if (parsed && typeof parsed === 'object') {
         const byYear: Record<string, QualityIndicatorRow[]> = {};
@@ -411,7 +413,7 @@ export default function App() {
   const [pcraProjectsByYear, setPcraProjectsByYear] = useState<
     Record<string, PcraProjectRow[]>
   >(() => {
-    const currentYear = getCurrentYearString();
+    const currentYear = DEFAULT_REGISTER_YEAR;
     try {
       const raw = localStorage.getItem(PCRA_PROJECTS_STORAGE_KEY);
       if (!raw) return { [currentYear]: createDefaultPcraProjects(currentYear) };

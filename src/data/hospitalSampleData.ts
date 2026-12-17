@@ -11,11 +11,14 @@ export function getCurrentYearString(): string {
   return String(new Date().getFullYear());
 }
 
+// Tahun register aktif yang terisi data; aplikasi dibuka pada tahun ini.
+export const DEFAULT_REGISTER_YEAR = '2027';
+
 export const DEFAULT_METADATA: DocumentMetadata = {
   namaInstansi: 'MAYAPADA HOSPITAL KUNINGAN',
   unit: 'FMSGA',
   unitFullName: 'Facility Management Service dan General Affairs',
-  tahun: getCurrentYearString(),
+  tahun: DEFAULT_REGISTER_YEAR,
 };
 
 interface RawRiskSeed {
@@ -1428,7 +1431,7 @@ export const SAMPLE_HOSPITAL_RISKS: HospitalRiskRow[] = RAW_84_RISK_SEEDS.map((s
 });
 
 export function createInitialSampleState(tahun?: string): HospitalWorkbookState {
-  const year = tahun || getCurrentYearString();
+  const year = tahun || DEFAULT_REGISTER_YEAR;
   return {
     metadata: {
       ...DEFAULT_METADATA,
@@ -1439,7 +1442,7 @@ export function createInitialSampleState(tahun?: string): HospitalWorkbookState 
 }
 
 export function createEmptyWorkbookState(tahun?: string): HospitalWorkbookState {
-  const year = tahun || getCurrentYearString();
+  const year = tahun || DEFAULT_REGISTER_YEAR;
   return {
     metadata: {
       ...DEFAULT_METADATA,
