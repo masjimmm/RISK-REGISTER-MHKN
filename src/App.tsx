@@ -60,6 +60,7 @@ import {
 } from './lib/hospitalExcelExport';
 import {
   AccessRole,
+  AdminUser,
   DEFAULT_GAS_URL,
   GAS_AUTOSYNC_STORAGE_KEY,
   GAS_URL_STORAGE_KEY,
@@ -67,12 +68,17 @@ import {
   SyncActionType,
   SyncLogEntry,
   createSyncLogEntry,
+  fetchAdminUsers,
+  findAdminByEmployeeId,
   formatGasUrlShort,
   isValidGasUrl,
+  loadCachedAdminUsers,
   loadSyncLogs,
   pullWorkbookFromSheets,
   pushWorkbookToSheets,
-  resolveAccessRoleByPin,
+  resolveAccessRole,
+  saveAdminUsersToSheets,
+  saveCachedAdminUsers,
   saveSyncLogs,
   testGasEndpointConnection,
 } from './lib/gasSync';
@@ -277,10 +283,11 @@ export default function App() {
     });
   }, []);
 
+  const [admins, setAdmins] = useState<AdminUser[]>(loadCachedAdminUsers);
   const [activePin, setActivePin] = useState<string | null>(() => {
     try {
       const saved = sessionStorage.getItem(SESSION_PIN_STORAGE_KEY);
-      if (saved && resolveAccessRoleByPin(saved) !== 'viewer') {
+      if (saved && resolveAccessRole(saved, loadCachedAdminUsers()) !== 'viewer') {
         return saved;
       }
       sessionStorage.removeItem(SESSION_PIN_STORAGE_KEY);
@@ -290,8 +297,12 @@ export default function App() {
     }
   });
   const accessRole: AccessRole = useMemo(
-    () => (activePin ? resolveAccessRoleByPin(activePin) : 'viewer'),
-    [activePin]
+    () => resolveAccessRole(activePin, admins),
+    [activePin, admins]
+  );
+  const currentAdmin = useMemo(
+    () => (accessRole === 'admin' ? findAdminByEmployeeId(activePin, admins) : null),
+    [accessRole, activePin, admins]
   );
   const isAdmin = accessRole === 'admin';
   const isPsqrm = accessRole === 'psqrm';
@@ -300,7 +311,7 @@ export default function App() {
   const [adminModalOpen, setAdminModalOpen] = useState<boolean>(() => {
     try {
       const saved = sessionStorage.getItem(SESSION_PIN_STORAGE_KEY);
-      return !(saved && resolveAccessRoleByPin(saved) !== 'viewer');
+      return !(saved && resolveAccessRole(saved, loadCachedAdminUsers()) !== 'viewer');
     } catch {
       return true;
     }
@@ -479,8 +490,46 @@ export default function App() {
       );
       return;
     }
-    showToast('Mode Lihat Saja · Masukkan PIN Admin atau PSQRM untuk melanjutkan.');
+    showToast('Mode Lihat Saja · Login Admin pakai nomor ID atau masukkan PIN PSQRM untuk melanjutkan.');
   }, [isPsqrm, showToast]);
+
+  // Daftar admin dari Google Sheets (sheet "Admin Users"); sebelum Code.gs
+  // terbaru ter-deploy, aplikasi memakai dua admin awal + cache lokal.
+  useEffect(() => {
+    let cancelled = false;
+    void fetchAdminUsers(gasUrl).then((remote) => {
+      if (cancelled || !remote || remote.length === 0) return;
+      setAdmins(remote);
+      saveCachedAdminUsers(remote);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [gasUrl]);
+
+  const handleSaveAdminUsers = useCallback(
+    async (next: AdminUser[]): Promise<{ ok: boolean; message: string }> => {
+      setAdmins(next);
+      saveCachedAdminUsers(next);
+      if (!activePin) {
+        return { ok: false, message: 'Sesi Admin tidak ditemukan. Login ulang lalu coba lagi.' };
+      }
+      const result = await saveAdminUsersToSheets(gasUrl, activePin, next);
+      if (result.ok && result.admins && result.admins.length > 0) {
+        setAdmins(result.admins);
+        saveCachedAdminUsers(result.admins);
+        return { ok: true, message: 'Daftar admin tersimpan permanen di Google Sheets.' };
+      }
+      return {
+        ok: false,
+        message:
+          'Daftar admin tersimpan di perangkat ini, tetapi belum permanen lintas perangkat. ' +
+          'Salin Code.gs terbaru dari menu Admin & Sheets ke Apps Script lalu Deploy versi baru. ' +
+          `(${result.message})`,
+      };
+    },
+    [activePin, gasUrl]
+  );
 
   useEffect(() => {
     try {
@@ -1713,7 +1762,9 @@ export default function App() {
               title={
                 sidebarCollapsed
                   ? isAdmin
-                    ? 'Admin · Mode Edit Aktif'
+                    ? currentAdmin
+                      ? `${currentAdmin.name} · Admin · Mode Edit Aktif`
+                      : 'Admin · Mode Edit Aktif'
                     : isPsqrm
                       ? 'PSQRM · Mode Review & Evaluasi'
                       : 'Login · Admin / PSQRM'
@@ -1759,11 +1810,11 @@ export default function App() {
                 <Lock className="w-3.5 h-3.5 text-slate-500 shrink-0" />
               )}
               <span
-                className={`overflow-hidden whitespace-nowrap ${
+                className={`overflow-hidden whitespace-nowrap text-ellipsis max-w-[150px] ${
                   sidebarCollapsed ? 'lg:hidden' : 'inline'
                 }`}
               >
-                {isAdmin ? 'Admin' : isPsqrm ? 'PSQRM' : 'Login'}
+                {isAdmin ? currentAdmin?.name || 'Admin' : isPsqrm ? 'PSQRM' : 'Login'}
               </span>
             </button>
 
@@ -1773,10 +1824,12 @@ export default function App() {
                 className="hidden lg:block pointer-events-none opacity-0 group-hover/admin:opacity-100 translate-x-1 group-hover/admin:translate-x-0 transition-all duration-200 absolute left-[58px] top-1/2 -translate-y-1/2 z-50 px-3 py-1.5 rounded-xl liquid-glass-strong text-[11.5px] font-semibold text-[#003B63] whitespace-nowrap shadow-lg"
               >
                 {isAdmin
-                  ? 'Admin · Mode Edit Aktif'
+                  ? currentAdmin
+                    ? `${currentAdmin.name} · Admin · Mode Edit Aktif`
+                    : 'Admin · Mode Edit Aktif'
                   : isPsqrm
                     ? 'PSQRM · Mode Evaluasi Aktif'
-                    : 'Masuk PIN Admin / PSQRM'}
+                    : 'Login Admin / PSQRM'}
               </span>
             )}
           </div>
@@ -2219,6 +2272,9 @@ export default function App() {
         isAdmin={isAdmin}
         accessRole={accessRole}
         activePin={activePin}
+        admins={admins}
+        currentAdmin={currentAdmin}
+        onSaveAdminUsers={handleSaveAdminUsers}
         gasUrl={gasUrl}
         autoSync={autoSync}
         syncStatus={syncStatus}
@@ -2254,7 +2310,12 @@ export default function App() {
               'Mode Departemen PSQRM aktif. Akses Dashboard, Consolidated Risk, Evaluasi Semester, dan PCRA terbuka.'
             );
           } else {
-            showToast('Mode Admin FMSGA aktif. Pengisian evaluasi tetap dikhususkan untuk PSQRM.');
+            const loggedAdmin = findAdminByEmployeeId(pin, admins);
+            showToast(
+              loggedAdmin
+                ? `Selamat datang, ${loggedAdmin.name}. Mode Admin FMSGA aktif.`
+                : 'Mode Admin FMSGA aktif. Pengisian evaluasi tetap dikhususkan untuk PSQRM.'
+            );
           }
         }}
         onLogout={() => {

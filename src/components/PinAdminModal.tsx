@@ -21,11 +21,15 @@ import {
   LogOut,
   RefreshCw,
   ShieldCheck,
+  Trash2,
   Upload,
+  UserPlus,
+  Users,
   X,
 } from 'lucide-react';
 import {
   AccessRole,
+  AdminUser,
   DEFAULT_GAS_URL,
   GOOGLE_APPS_SCRIPT_CODE,
   GasSyncResult,
@@ -38,7 +42,7 @@ import {
   validateGasUrlFormat,
 } from '../lib/gasSync';
 import { ActiveTab } from '../types/riskRegister';
-import { GlassyPinLoginCard } from './GlassyPinLoginCard';
+import { AdminLoginCard } from './AdminLoginCard';
 
 interface PinAdminModalProps {
   open: boolean;
@@ -46,6 +50,11 @@ interface PinAdminModalProps {
   isAdmin: boolean;
   accessRole: AccessRole;
   activePin: string | null;
+  admins: AdminUser[];
+  currentAdmin: AdminUser | null;
+  onSaveAdminUsers: (
+    admins: AdminUser[]
+  ) => Promise<{ ok: boolean; message: string }>;
   gasUrl: string;
   autoSync: boolean;
   syncStatus: {
@@ -93,6 +102,9 @@ export function PinAdminModal({
   isAdmin,
   accessRole,
   activePin,
+  admins,
+  currentAdmin,
+  onSaveAdminUsers,
   gasUrl,
   autoSync,
   syncStatus,
@@ -118,6 +130,10 @@ export function PinAdminModal({
   const [testResult, setTestResult] = useState<GasSyncResult | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
   const [downloadingMaster, setDownloadingMaster] = useState(false);
+  const [newAdminName, setNewAdminName] = useState('');
+  const [newAdminId, setNewAdminId] = useState('');
+  const [adminSaving, setAdminSaving] = useState(false);
+  const [adminFeedback, setAdminFeedback] = useState<{ ok: boolean; message: string } | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -208,12 +224,62 @@ export function PinAdminModal({
     );
   };
 
+  const handleAddAdmin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const name = newAdminName.trim().toUpperCase();
+    const employeeId = newAdminId.replace(/\D/g, '');
+    if (!name) {
+      setAdminFeedback({ ok: false, message: 'Nama admin wajib diisi.' });
+      return;
+    }
+    if (!/^\d{4,12}$/.test(employeeId)) {
+      setAdminFeedback({ ok: false, message: 'Nomor ID harus berupa angka (contoh 7 digit pada ID card).' });
+      return;
+    }
+    if (admins.some((a) => a.employeeId === employeeId)) {
+      setAdminFeedback({ ok: false, message: `Nomor ID ${employeeId} sudah terdaftar sebagai admin.` });
+      return;
+    }
+    setAdminSaving(true);
+    try {
+      const result = await onSaveAdminUsers([...admins, { name, employeeId }]);
+      setAdminFeedback(result);
+      if (result.ok) {
+        setNewAdminName('');
+        setNewAdminId('');
+      }
+    } finally {
+      setAdminSaving(false);
+    }
+  };
+
+  const handleRemoveAdmin = async (target: AdminUser) => {
+    if (admins.length <= 1) {
+      setAdminFeedback({ ok: false, message: 'Admin terakhir tidak dapat dihapus.' });
+      return;
+    }
+    if (currentAdmin && target.employeeId === currentAdmin.employeeId) {
+      setAdminFeedback({ ok: false, message: 'Anda tidak dapat menghapus diri sendiri.' });
+      return;
+    }
+    if (!window.confirm(`Hapus admin ${target.name} (${target.employeeId})?`)) return;
+    setAdminSaving(true);
+    try {
+      const result = await onSaveAdminUsers(
+        admins.filter((a) => a.employeeId !== target.employeeId)
+      );
+      setAdminFeedback(result);
+    } finally {
+      setAdminSaving(false);
+    }
+  };
+
   const hasValidUrl = isValidGasUrl(gasUrl);
   const isBusy = syncStatus.state === 'syncing';
 
   if (accessRole === 'viewer') {
     return createPortal(
-      <GlassyPinLoginCard onUnlockSuccess={onUnlockSuccess} onClose={onClose} />,
+      <AdminLoginCard admins={admins} onUnlockSuccess={onUnlockSuccess} onClose={onClose} />,
       document.body
     );
   }
@@ -463,7 +529,9 @@ export function PinAdminModal({
                   Pengaturan Admin &amp; Database Google Sheets
                 </h2>
                 <div className="text-[11px] text-slate-500 font-mono">
-                  Mode Edit Aktif · PIN Terverifikasi {activePin ? '••••' + activePin.slice(-2) : 'OK'}
+                  {currentAdmin
+                    ? `${currentAdmin.name} · ID ${currentAdmin.employeeId} · Mode Edit Aktif`
+                    : `Mode Edit Aktif · PIN Terverifikasi ${activePin ? '••••' + activePin.slice(-2) : 'OK'}`}
                 </div>
               </div>
             </div>
@@ -478,6 +546,115 @@ export function PinAdminModal({
           </div>
 
           <div className="p-6 space-y-6 overflow-y-auto ehs-scroll text-xs">
+            {/* Kelola Admin: login memakai nomor ID card */}
+            <section className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="font-bold text-[#003B63] flex items-center gap-1.5">
+                  <Users className="w-4 h-4 text-[#009E49]" />
+                  <span>Kelola Admin</span>
+                </div>
+                <span className="text-[11px] font-semibold text-slate-500">
+                  {admins.length} admin terdaftar
+                </span>
+              </div>
+
+              <div className="liquid-glass-inner p-3.5 space-y-3">
+                <p className="text-[11.5px] text-slate-600 leading-relaxed">
+                  Admin login memakai <strong>nomor ID pada ID card</strong>. Tambahkan admin
+                  baru di bawah ini; daftar tersimpan di Google Sheets dan berlaku di semua
+                  perangkat setelah Code.gs terbaru ter-deploy.
+                </p>
+
+                <ul className="space-y-1.5">
+                  {admins.map((admin) => {
+                    const isSelf =
+                      currentAdmin !== null && admin.employeeId === currentAdmin.employeeId;
+                    return (
+                      <li
+                        key={admin.employeeId}
+                        className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white/85 border border-slate-200/80"
+                      >
+                        <span className="min-w-0">
+                          <span className="block font-bold text-[#003B63] truncate">
+                            {admin.name}
+                            {isSelf && (
+                              <span className="ml-2 px-1.5 py-0.5 rounded-md bg-emerald-100 text-[#15803D] text-[10px] font-bold">
+                                Anda
+                              </span>
+                            )}
+                          </span>
+                          <span className="block font-mono text-[11px] text-slate-500">
+                            ID {admin.employeeId}
+                          </span>
+                        </span>
+                        <button
+                          type="button"
+                          disabled={adminSaving || isSelf || admins.length <= 1}
+                          onClick={() => void handleRemoveAdmin(admin)}
+                          title={
+                            isSelf
+                              ? 'Tidak dapat menghapus diri sendiri'
+                              : admins.length <= 1
+                                ? 'Admin terakhir tidak dapat dihapus'
+                                : 'Hapus admin'
+                          }
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white hover:bg-red-50 border border-slate-200 hover:border-red-200 text-slate-600 hover:text-[#B91C1C] text-[11px] font-semibold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Hapus</span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+
+                <form onSubmit={handleAddAdmin} className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="text"
+                    value={newAdminName}
+                    onChange={(e) => setNewAdminName(e.target.value)}
+                    placeholder="Nama admin baru"
+                    className="flex-1 px-3 py-2 rounded-xl border border-[#C6DCEB] bg-white text-[11.5px] focus:outline-none focus:border-[#005A9C]"
+                  />
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    maxLength={12}
+                    value={newAdminId}
+                    onChange={(e) => setNewAdminId(e.target.value.replace(/\D/g, ''))}
+                    placeholder="Nomor ID"
+                    className="sm:w-36 px-3 py-2 rounded-xl border border-[#C6DCEB] bg-white font-mono text-[11.5px] focus:outline-none focus:border-[#005A9C]"
+                  />
+                  <button
+                    type="submit"
+                    disabled={adminSaving}
+                    className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[#009E49] hover:bg-[#007A3D] text-white font-semibold whitespace-nowrap cursor-pointer disabled:opacity-50"
+                  >
+                    {adminSaving ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <UserPlus className="w-3.5 h-3.5" />
+                    )}
+                    <span>Tambah Admin</span>
+                  </button>
+                </form>
+
+                {adminFeedback && (
+                  <div
+                    role="status"
+                    className={`px-3 py-2 rounded-xl text-[11px] font-medium border ${
+                      adminFeedback.ok
+                        ? 'bg-emerald-50 text-[#15803D] border-emerald-200'
+                        : 'bg-amber-50 text-amber-800 border-amber-200'
+                    }`}
+                  >
+                    {adminFeedback.message}
+                  </div>
+                )}
+              </div>
+            </section>
+
             {/* 1. Download Excel Master & Paket Connect Spreadsheet */}
             <section className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">

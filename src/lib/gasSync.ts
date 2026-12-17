@@ -105,6 +105,139 @@ export function isValidAdminPin(pin: string): boolean {
   return (VALID_ADMIN_PINS as readonly string[]).includes(clean);
 }
 
+// --- Admin FMSGA: login memakai nomor ID karyawan (ID card) ---
+export interface AdminUser {
+  name: string;
+  employeeId: string;
+}
+
+export const DEFAULT_ADMIN_USERS: AdminUser[] = [
+  { name: 'MUHAMMAD FABIAN A', employeeId: '2600025' },
+  { name: 'JIMMY JUAN RUBINO L', employeeId: '2600026' },
+];
+
+export const ADMIN_USERS_STORAGE_KEY = 'fmsga_mhk_admin_users_v1';
+
+export function normalizeAdminUsers(raw: unknown): AdminUser[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const list: AdminUser[] = [];
+  raw.forEach((item) => {
+    const name = String((item as AdminUser)?.name || '').trim();
+    const employeeId = String((item as AdminUser)?.employeeId || '').replace(/\D/g, '');
+    if (!name || !/^\d{4,12}$/.test(employeeId) || seen.has(employeeId)) return;
+    seen.add(employeeId);
+    list.push({ name, employeeId });
+  });
+  return list;
+}
+
+export function loadCachedAdminUsers(): AdminUser[] {
+  try {
+    const raw = localStorage.getItem(ADMIN_USERS_STORAGE_KEY);
+    const parsed = raw ? normalizeAdminUsers(JSON.parse(raw)) : [];
+    return parsed.length > 0 ? parsed : [...DEFAULT_ADMIN_USERS];
+  } catch {
+    return [...DEFAULT_ADMIN_USERS];
+  }
+}
+
+export function saveCachedAdminUsers(admins: AdminUser[]): void {
+  try {
+    localStorage.setItem(ADMIN_USERS_STORAGE_KEY, JSON.stringify(admins));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function findAdminByEmployeeId(
+  credential: string | null | undefined,
+  admins: AdminUser[]
+): AdminUser | null {
+  const clean = String(credential || '').replace(/\D/g, '');
+  if (!clean) return null;
+  return admins.find((a) => a.employeeId === clean) || null;
+}
+
+export function resolveAccessRole(
+  credential: string | null | undefined,
+  admins: AdminUser[]
+): AccessRole {
+  if (!credential) return 'viewer';
+  if (findAdminByEmployeeId(credential, admins)) return 'admin';
+  return resolveAccessRoleByPin(credential);
+}
+
+export async function fetchAdminUsers(webAppUrl: string): Promise<AdminUser[] | null> {
+  const rawTarget = (webAppUrl || DEFAULT_GAS_URL).trim();
+  const targetUrl = validateGasUrlFormat(rawTarget).valid ? rawTarget : VERIFIED_DEFAULT_GAS_URL;
+  try {
+    const sep = targetUrl.includes('?') ? '&' : '?';
+    const res = await fetch(`${targetUrl}${sep}action=admins&_t=${Date.now()}`, {
+      method: 'GET',
+      cache: 'no-store',
+      redirect: 'follow',
+    });
+    const parsed = JSON.parse(await res.text()) as { ok?: boolean; admins?: unknown };
+    if (!parsed.ok) return null;
+    const admins = normalizeAdminUsers(parsed.admins);
+    return admins.length > 0 ? admins : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function saveAdminUsersToSheets(
+  webAppUrl: string,
+  credential: string,
+  admins: AdminUser[]
+): Promise<{ ok: boolean; message: string; admins?: AdminUser[] }> {
+  const rawTarget = (webAppUrl || DEFAULT_GAS_URL).trim();
+  const targetUrl = validateGasUrlFormat(rawTarget).valid ? rawTarget : VERIFIED_DEFAULT_GAS_URL;
+  try {
+    const res = await fetch(targetUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      cache: 'no-store',
+      redirect: 'follow',
+      body: JSON.stringify({
+        action: 'saveAdmins',
+        pin: credential,
+        currentEmployeeId: credential,
+        admins,
+      }),
+    });
+    const parsed = JSON.parse(await res.text()) as {
+      ok?: boolean;
+      message?: string;
+      error?: string;
+      admins?: unknown;
+    };
+    if (parsed.ok && Array.isArray(parsed.admins)) {
+      return {
+        ok: true,
+        message: parsed.message || 'Daftar admin tersimpan di Google Sheets.',
+        admins: normalizeAdminUsers(parsed.admins),
+      };
+    }
+    return {
+      ok: false,
+      message:
+        parsed.error ||
+        parsed.message ||
+        'Backend Apps Script belum mendukung daftar admin. Redeploy Code.gs terbaru agar permanen lintas perangkat.',
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      message:
+        err instanceof Error
+          ? `Gagal terhubung ke Google Apps Script: ${err.message}`
+          : 'Gagal terhubung ke Google Apps Script.',
+    };
+  }
+}
+
 export function isValidGasUrl(url: string): boolean {
   const trimmed = url.trim();
   if (!trimmed) return false;
@@ -312,8 +445,8 @@ export async function pushWorkbookToSheets(
   const rawTarget = (webAppUrl || DEFAULT_GAS_URL).trim();
   const targetUrl = validateGasUrlFormat(rawTarget).valid ? rawTarget : VERIFIED_DEFAULT_GAS_URL;
 
-  if (!isValidAccessPin(pin)) {
-    return { ok: false, message: 'PIN akses tidak valid.' };
+  if (!isValidAccessPin(pin) && !/^\d{4,12}$/.test(pin.trim())) {
+    return { ok: false, message: 'Kredensial akses tidak valid.' };
   }
 
   let result = await pushToEndpointWithPinFallback(targetUrl, pin, state);
@@ -602,6 +735,11 @@ const GOOGLE_APPS_SCRIPT_LINES: string[] = [
   ' */',
   '',
   "var VALID_PINS = ['6666', '7777', '666666', '777777'];",
+  "var ADMIN_PINS = ['6666', '666666'];",
+  'var DEFAULT_ADMIN_USERS = [',
+  "  { name: 'MUHAMMAD FABIAN A', employeeId: '2600025' },",
+  "  { name: 'JIMMY JUAN RUBINO L', employeeId: '2600026' }",
+  '];',
   '',
   'var DEFAULT_EXEC_URL =',
   `  '${VERIFIED_DEFAULT_GAS_URL}';`,
@@ -641,8 +779,45 @@ const GOOGLE_APPS_SCRIPT_LINES: string[] = [
   "  'Lainnya': 'LAINNYA'",
   '};',
   '',
+  'function readAdminUsers_(ss) {',
+  "  var sheet = ss.getSheetByName('Admin Users');",
+  '  if (!sheet || sheet.getLastRow() < 2) return DEFAULT_ADMIN_USERS.slice();',
+  '  var vals = sheet.getRange(2, 1, sheet.getLastRow() - 1, 2).getValues();',
+  '  var list = [];',
+  '  var seen = {};',
+  '  vals.forEach(function(row) {',
+  "    var name = String(row[0] || '').trim();",
+  "    var employeeId = String(row[1] || '').replace(/\\D/g, '');",
+  '    if (!name || !/^\\d{4,12}$/.test(employeeId) || seen[employeeId]) return;',
+  '    seen[employeeId] = true;',
+  '    list.push({ name: name, employeeId: employeeId });',
+  '  });',
+  '  return list.length > 0 ? list : DEFAULT_ADMIN_USERS.slice();',
+  '}',
+  '',
+  'function writeAdminUsers_(ss, admins) {',
+  "  var sheet = getOrCreateSheet_(ss, 'Admin Users');",
+  '  sheet.clear();',
+  "  sheet.getRange(1, 1, 1, 2).setValues([['NAMA ADMIN', 'NOMOR ID']]).setBackground('#003B63').setFontColor('#FFFFFF').setFontWeight('bold');",
+  '  if (admins.length > 0) {',
+  '    var rows = admins.map(function(a) { return [a.name, a.employeeId]; });',
+  '    var rng = sheet.getRange(2, 1, rows.length, 2);',
+  "    rng.setNumberFormat('@');",
+  '    rng.setValues(rows);',
+  '  }',
+  '  SpreadsheetApp.flush();',
+  '}',
+  '',
+  'function isAdminAuthorized_(ss, pin) {',
+  "  var clean = String(pin || '').trim();",
+  '  if (ADMIN_PINS.indexOf(clean) !== -1) return true;',
+  '  return readAdminUsers_(ss).some(function(a) { return a.employeeId === clean; });',
+  '}',
+  '',
   'function isPinAuthorized_(pin) {',
-  "  return VALID_PINS.indexOf(String(pin || '').trim()) !== -1;",
+  "  var clean = String(pin || '').trim();",
+  '  if (VALID_PINS.indexOf(clean) !== -1) return true;',
+  '  try { return isAdminAuthorized_(SpreadsheetApp.getActiveSpreadsheet(), clean); } catch (e) { return false; }',
   '}',
   '',
   'function jsonOut_(obj) {',
@@ -805,7 +980,10 @@ const GOOGLE_APPS_SCRIPT_LINES: string[] = [
   '      } catch (htmlErr) {}',
   '    }',
   '',
-  '    var ss = SpreadsheetApp.getActiveSpreadsheet();',
+    '    var ss = SpreadsheetApp.getActiveSpreadsheet();',
+  "    if (String(params.action || '') === 'admins') {",
+  '      return jsonOut_({ ok: true, admins: readAdminUsers_(ss), timestamp: new Date().toISOString() });',
+  '    }',
   '    var sheets = ss.getSheets();',
   '    var availableYears = [];',
   '',
@@ -894,7 +1072,32 @@ const GOOGLE_APPS_SCRIPT_LINES: string[] = [
   "      return jsonOut_({ ok: false, error: 'Data POST kosong.' });",
   '    }',
   '',
-  '    var payload = JSON.parse(e.postData.contents);',
+    '    var payload = JSON.parse(e.postData.contents);',
+  "    if (String(payload.action || '') === 'saveAdmins') {",
+  '      var ssAdmin = SpreadsheetApp.getActiveSpreadsheet();',
+  '      if (!isAdminAuthorized_(ssAdmin, payload.pin)) {',
+  "        return jsonOut_({ ok: false, error: 'Hanya Admin yang dapat mengubah daftar admin.' });",
+  '      }',
+  '      var rawAdmins = Array.isArray(payload.admins) ? payload.admins : [];',
+  '      var cleanAdmins = [];',
+  '      var seenAdmin = {};',
+  '      rawAdmins.forEach(function(a) {',
+  "        var nm = String((a && a.name) || '').trim();",
+  "        var eid = String((a && a.employeeId) || '').replace(/\\D/g, '');",
+  '        if (!nm || !/^\\d{4,12}$/.test(eid) || seenAdmin[eid]) return;',
+  '        seenAdmin[eid] = true;',
+  '        cleanAdmins.push({ name: nm, employeeId: eid });',
+  '      });',
+  '      if (cleanAdmins.length === 0) {',
+  "        return jsonOut_({ ok: false, error: 'Daftar admin tidak boleh kosong.' });",
+  '      }',
+  "      var currentId = String(payload.currentEmployeeId || '').replace(/\\D/g, '');",
+  "      if (currentId && !seenAdmin[currentId] && ADMIN_PINS.indexOf(String(payload.pin || '').trim()) === -1) {",
+  "        return jsonOut_({ ok: false, error: 'Admin yang sedang login tidak dapat menghapus dirinya sendiri.' });",
+  '      }',
+  '      writeAdminUsers_(ssAdmin, cleanAdmins);',
+  "      return jsonOut_({ ok: true, admins: cleanAdmins, message: 'Daftar admin tersimpan di Google Sheets.', timestamp: new Date().toISOString() });",
+  '    }',
   '    if (!isPinAuthorized_(payload.pin)) {',
   "      return jsonOut_({ ok: false, error: 'PIN Admin tidak valid.' });",
   '    }',
