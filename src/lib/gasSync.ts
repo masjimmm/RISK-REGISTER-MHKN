@@ -941,7 +941,7 @@ const GOOGLE_APPS_SCRIPT_LINES: string[] = [
   '        ws1.getRange(r1, 1, 1, 13).setValues([[',
   '          idx + 1, item.riskCategory, normalizeGroup_(item.riskGroup), item.risk, item.penyebab, item.impactDescription,',
   "          Number(item.severity), Number(item.likelihood), '=G' + r1 + '*H' + r1,",
-  '          item.mitigationPlan, item.riskOwner, item.dueDate || yr, item.riskId || ''',
+  "          item.mitigationPlan, item.riskOwner, item.dueDate || yr, item.riskId || ''",
   "        ]]).setVerticalAlignment('middle').setWrap(true);",
   "        ws1.getRange(r1, 9).setBackground(getRiskFill_(score)).setFontColor(getRiskFontColor_(score)).setFontWeight('bold').setHorizontalAlignment('center');",
   "        ws1.getRange(r1, 1).setHorizontalAlignment('center');",
