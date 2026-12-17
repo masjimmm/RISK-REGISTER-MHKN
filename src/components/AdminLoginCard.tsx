@@ -1,27 +1,59 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { IdCard, ShieldCheck, X } from 'lucide-react';
-import { AdminUser, findAdminByEmployeeId } from '../lib/gasSync';
+import { IdCard, Loader2, ShieldCheck, X } from 'lucide-react';
+import {
+  AdminUser,
+  fetchAdminUsers,
+  fetchFaceDescriptor,
+  findAdminByEmployeeId,
+  saveFaceDescriptorToSheets,
+} from '../lib/gasSync';
+import {
+  clearLocalFaceDescriptor,
+  loadLocalFaceDescriptor,
+  saveLocalFaceDescriptor,
+} from '../lib/faceAuth';
 import { GlassyPinLoginCard } from './GlassyPinLoginCard';
+import { FaceAuthStep } from './FaceAuthStep';
 
 interface AdminLoginCardProps {
   admins: AdminUser[];
-  onUnlockSuccess: (pin: string, role: 'admin' | 'psqrm') => void;
+  gasUrl: string;
+  onUnlockSuccess: (pin: string, role: 'admin' | 'psqrm', faceVerified?: boolean) => void;
+  onFaceStatusChange: (employeeId: string, hasFace: boolean) => void;
   onClose: () => void;
 }
 
-export function AdminLoginCard({ admins, onUnlockSuccess, onClose }: AdminLoginCardProps) {
+interface FaceStepState {
+  admin: AdminUser;
+  mode: 'enroll' | 'verify';
+  storedDescriptor: number[] | null;
+  // Descriptor berasal dari perangkat ini (backend belum redeploy / belum
+  // terunggah ke Sheets).
+  localOnly: boolean;
+  faceSupported: boolean;
+}
+
+export function AdminLoginCard({
+  admins,
+  gasUrl,
+  onUnlockSuccess,
+  onFaceStatusChange,
+  onClose,
+}: AdminLoginCardProps) {
   const [tab, setTab] = useState<'admin' | 'psqrm'>('admin');
   const [employeeId, setEmployeeId] = useState('');
   const [error, setError] = useState('');
+  const [checking, setChecking] = useState(false);
+  const [faceStep, setFaceStep] = useState<FaceStepState | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
-    if (tab === 'admin') {
+    if (tab === 'admin' && !faceStep) {
       const id = window.setTimeout(() => inputRef.current?.focus({ preventScroll: true }), 60);
       return () => window.clearTimeout(id);
     }
     return undefined;
-  }, [tab]);
+  }, [tab, faceStep]);
 
   if (tab === 'psqrm') {
     return (
@@ -32,22 +64,119 @@ export function AdminLoginCard({ admins, onUnlockSuccess, onClose }: AdminLoginC
           onClick={() => setTab('admin')}
           className="fixed bottom-5 left-1/2 -translate-x-1/2 z-[60] px-4 py-2 rounded-full bg-white/90 border border-[#B8D9EE] text-[#003B63] text-xs font-semibold shadow-lg cursor-pointer"
         >
-          &larr; Login Admin pakai Nomor ID
+          &larr; Login Admin pakai Nomor ID + Wajah
         </button>
       </>
     );
   }
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const clean = employeeId.replace(/\D/g, '');
-    const admin = findAdminByEmployeeId(clean, admins);
-    if (!admin) {
+    const knownAdmin = findAdminByEmployeeId(clean, admins);
+    if (!knownAdmin) {
       setError('Nomor ID tidak terdaftar sebagai Admin. Periksa kembali nomor di ID card Anda.');
       return;
     }
     setError('');
-    onUnlockSuccess(admin.employeeId, 'admin');
+    setChecking(true);
+    try {
+      // Ambil keadaan terbaru dari Sheets: apakah backend sudah mendukung
+      // data wajah dan apakah wajah admin ini sudah terdaftar.
+      const remote = await fetchAdminUsers(gasUrl);
+      const faceSupported = Boolean(remote?.faceSupported);
+      const remoteAdmin = remote ? findAdminByEmployeeId(clean, remote.admins) : null;
+      const admin = remoteAdmin || knownAdmin;
+      const localDescriptor = loadLocalFaceDescriptor(clean);
+
+      if (faceSupported && admin.hasFace) {
+        const fetched = await fetchFaceDescriptor(gasUrl, clean);
+        if (!fetched.ok || !fetched.descriptor) {
+          setError(
+            'Wajah Anda sudah terdaftar tetapi data wajah gagal diambil dari Google Sheets. Periksa koneksi lalu coba lagi; pendaftaran ulang tidak dibuka agar wajah terdaftar tidak tertimpa.'
+          );
+          return;
+        }
+        setFaceStep({
+          admin,
+          mode: 'verify',
+          storedDescriptor: fetched.descriptor,
+          localOnly: false,
+          faceSupported,
+        });
+        return;
+      }
+
+      if (localDescriptor) {
+        // Wajah terdaftar di perangkat ini (backend belum redeploy atau
+        // belum terunggah). Verifikasi terhadap data lokal.
+        setFaceStep({
+          admin,
+          mode: 'verify',
+          storedDescriptor: localDescriptor,
+          localOnly: true,
+          faceSupported,
+        });
+        return;
+      }
+
+      setFaceStep({
+        admin,
+        mode: 'enroll',
+        storedDescriptor: null,
+        localOnly: !faceSupported,
+        faceSupported,
+      });
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  const handleFaceVerified = async (descriptor: number[]): Promise<string | null> => {
+    if (!faceStep) return null;
+    const { admin, mode, localOnly, faceSupported } = faceStep;
+
+    if (mode === 'verify') {
+      if (localOnly && faceSupported && faceStep.storedDescriptor) {
+        // Backend kini siap: unggah descriptor lokal agar permanen lintas
+        // perangkat. Bila gagal, login tetap lanjut dengan data lokal.
+        const uploaded = await saveFaceDescriptorToSheets(
+          gasUrl,
+          admin.employeeId,
+          admin.employeeId,
+          faceStep.storedDescriptor
+        );
+        if (uploaded.ok) {
+          clearLocalFaceDescriptor(admin.employeeId);
+          onFaceStatusChange(admin.employeeId, true);
+        }
+      }
+      onUnlockSuccess(admin.employeeId, 'admin', true);
+      return null;
+    }
+
+    // Pendaftaran wajah pertama kali.
+    if (faceSupported) {
+      const saved = await saveFaceDescriptorToSheets(
+        gasUrl,
+        admin.employeeId,
+        admin.employeeId,
+        descriptor
+      );
+      if (saved.ok) {
+        clearLocalFaceDescriptor(admin.employeeId);
+        onFaceStatusChange(admin.employeeId, true);
+        onUnlockSuccess(admin.employeeId, 'admin', true);
+        return null;
+      }
+      saveLocalFaceDescriptor(admin.employeeId, descriptor);
+      onFaceStatusChange(admin.employeeId, true);
+      return `Wajah terdaftar, tetapi gagal disimpan ke Google Sheets (${saved.message}). Sementara tersimpan di perangkat ini saja; login berikutnya di perangkat ini tetap memakai wajah tersebut.`;
+    }
+
+    saveLocalFaceDescriptor(admin.employeeId, descriptor);
+    onFaceStatusChange(admin.employeeId, true);
+    return 'Wajah terdaftar di perangkat ini. Backend Apps Script belum di-redeploy untuk data wajah, jadi pendaftaran belum permanen lintas perangkat. Setelah Code.gs terbaru ter-deploy, data wajah otomatis terunggah ke Google Sheets pada login berikutnya.';
   };
 
   return (
@@ -57,7 +186,7 @@ export function AdminLoginCard({ admins, onUnlockSuccess, onClose }: AdminLoginC
         role="dialog"
         aria-modal="true"
         aria-labelledby="admin-login-title"
-        className="relative z-10 w-full max-w-sm liquid-glass-strong overflow-hidden"
+        className="relative z-10 w-full max-w-sm liquid-glass-strong overflow-hidden max-h-[94vh] overflow-y-auto"
       >
         <div className="h-1.5 mayapada-accent-bar" />
         <div className="p-6 space-y-5">
@@ -71,7 +200,7 @@ export function AdminLoginCard({ admins, onUnlockSuccess, onClose }: AdminLoginC
                   Login Admin
                 </h2>
                 <p className="text-[11px] text-slate-500">
-                  Masukkan nomor ID pada ID card Anda
+                  Nomor ID karyawan, lalu verifikasi wajah
                 </p>
               </div>
             </div>
@@ -85,67 +214,88 @@ export function AdminLoginCard({ admins, onUnlockSuccess, onClose }: AdminLoginC
             </button>
           </div>
 
-          <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-100/80 border border-slate-200/70 text-xs font-semibold">
-            <button
-              type="button"
-              onClick={() => setTab('admin')}
-              className="px-3 py-2 rounded-lg bg-white text-[#003B63] shadow-sm cursor-pointer"
-            >
-              Admin
-            </button>
-            <button
-              type="button"
-              onClick={() => setTab('psqrm')}
-              className="px-3 py-2 rounded-lg text-slate-500 hover:text-[#003B63] cursor-pointer"
-            >
-              PSQRM
-            </button>
-          </div>
-
-          <form onSubmit={handleSubmit} className="space-y-3">
-            <label className="block space-y-1.5">
-              <span className="text-[11px] font-bold text-[#003B63]">NOMOR ID KARYAWAN</span>
-              <input
-                ref={inputRef}
-                type="text"
-                inputMode="numeric"
-                pattern="[0-9]*"
-                autoComplete="off"
-                spellCheck={false}
-                maxLength={12}
-                value={employeeId}
-                onChange={(e) => {
-                  setEmployeeId(e.target.value.replace(/\D/g, ''));
-                  if (error) setError('');
-                }}
-                placeholder="Contoh: 2600026"
-                className="w-full px-4 py-3 rounded-xl border border-[#C6DCEB] bg-white font-mono text-base tracking-[0.2em] text-center text-[#003B63] focus:outline-none focus:border-[#005A9C]"
-              />
-            </label>
-
-            {error && (
-              <div
-                role="alert"
-                className="px-3 py-2 rounded-xl bg-red-50 border border-red-200 text-[11px] font-medium text-[#B91C1C]"
-              >
-                {error}
+          {faceStep ? (
+            <FaceAuthStep
+              adminName={faceStep.admin.name}
+              mode={faceStep.mode}
+              storedDescriptor={faceStep.storedDescriptor}
+              localOnlyWarning={faceStep.localOnly}
+              onVerified={handleFaceVerified}
+              onNoticeDone={() =>
+                onUnlockSuccess(faceStep.admin.employeeId, 'admin', true)
+              }
+              onCancel={() => setFaceStep(null)}
+            />
+          ) : (
+            <>
+              <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-100/80 border border-slate-200/70 text-xs font-semibold">
+                <button
+                  type="button"
+                  onClick={() => setTab('admin')}
+                  className="px-3 py-2 rounded-lg bg-white text-[#003B63] shadow-sm cursor-pointer"
+                >
+                  Admin
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTab('psqrm')}
+                  className="px-3 py-2 rounded-lg text-slate-500 hover:text-[#003B63] cursor-pointer"
+                >
+                  PSQRM
+                </button>
               </div>
-            )}
 
-            <button
-              type="submit"
-              disabled={employeeId.length < 4}
-              className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-gradient-to-r from-[#007A3D] to-[#009E49] hover:opacity-95 text-white text-sm font-bold shadow-sm cursor-pointer disabled:opacity-45"
-            >
-              <ShieldCheck className="w-4 h-4" />
-              <span>Masuk sebagai Admin</span>
-            </button>
-          </form>
+              <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3">
+                <label className="block space-y-1.5">
+                  <span className="text-[11px] font-bold text-[#003B63]">NOMOR ID KARYAWAN</span>
+                  <input
+                    ref={inputRef}
+                    type="text"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    autoComplete="off"
+                    spellCheck={false}
+                    maxLength={12}
+                    value={employeeId}
+                    onChange={(e) => {
+                      setEmployeeId(e.target.value.replace(/\D/g, ''));
+                      if (error) setError('');
+                    }}
+                    placeholder="Contoh: 2600026"
+                    className="w-full px-4 py-3 rounded-xl border border-[#C6DCEB] bg-white font-mono text-base tracking-[0.2em] text-center text-[#003B63] focus:outline-none focus:border-[#005A9C]"
+                  />
+                </label>
 
-          <p className="text-[11px] leading-relaxed text-slate-500 text-center">
-            Admin baru dapat ditambahkan oleh Admin yang sudah terdaftar melalui menu
-            Kelola Admin.
-          </p>
+                {error && (
+                  <div
+                    role="alert"
+                    className="px-3 py-2 rounded-xl bg-red-50 border border-red-200 text-[11px] font-medium text-[#B91C1C] leading-relaxed"
+                  >
+                    {error}
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={employeeId.length < 4 || checking}
+                  className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-gradient-to-r from-[#007A3D] to-[#009E49] hover:opacity-95 text-white text-sm font-bold shadow-sm cursor-pointer disabled:opacity-45"
+                >
+                  {checking ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <ShieldCheck className="w-4 h-4" />
+                  )}
+                  <span>{checking ? 'Memeriksa nomor ID...' : 'Lanjut Verifikasi Wajah'}</span>
+                </button>
+              </form>
+
+              <p className="text-[11px] leading-relaxed text-slate-500 text-center">
+                Setelah nomor ID terverifikasi, kamera akan dibuka untuk pendaftaran
+                wajah pertama kali atau verifikasi wajah. Admin baru dapat ditambahkan
+                oleh Admin yang sudah terdaftar melalui menu Kelola Admin.
+              </p>
+            </>
+          )}
         </div>
       </div>
     </div>

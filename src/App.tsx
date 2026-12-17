@@ -120,7 +120,31 @@ const REGULATIONS_STORAGE_KEY = 'hse_mhk_regulations_v1';
 const QUALITY_INDICATORS_STORAGE_KEY = 'fmsga_mhk_indikator_mutu_v1';
 const PCRA_PROJECTS_STORAGE_KEY = 'fmsga_mhk_pcra_v1';
 const YEARLY_TREND_STORAGE_KEY = 'fmsga_mhk_yearly_trend_v1';
-const SESSION_PIN_STORAGE_KEY = 'fmsga_mhk_session_pin_v1';
+const SESSION_PIN_STORAGE_KEY = 'fmsga_mhk_session_pin_v2';
+const LEGACY_SESSION_PIN_STORAGE_KEY = 'fmsga_mhk_session_pin_v1';
+
+interface StoredSession {
+  pin: string;
+  faceVerified: boolean;
+}
+
+function loadStoredSession(): StoredSession | null {
+  try {
+    // Sesi lama (sebelum verifikasi wajah) tidak berlaku lagi.
+    sessionStorage.removeItem(LEGACY_SESSION_PIN_STORAGE_KEY);
+    const raw = sessionStorage.getItem(SESSION_PIN_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<StoredSession>;
+    if (!parsed.pin) return null;
+    const role = resolveAccessRole(parsed.pin, loadCachedAdminUsers());
+    if (role === 'viewer') return null;
+    // Mode Admin hanya untuk sesi yang sudah verifikasi wajah.
+    if (role === 'admin' && !parsed.faceVerified) return null;
+    return { pin: parsed.pin, faceVerified: Boolean(parsed.faceVerified) };
+  } catch {
+    return null;
+  }
+}
 
 interface NavItem {
   id: ActiveTab;
@@ -284,18 +308,9 @@ export default function App() {
   }, []);
 
   const [admins, setAdmins] = useState<AdminUser[]>(loadCachedAdminUsers);
-  const [activePin, setActivePin] = useState<string | null>(() => {
-    try {
-      const saved = sessionStorage.getItem(SESSION_PIN_STORAGE_KEY);
-      if (saved && resolveAccessRole(saved, loadCachedAdminUsers()) !== 'viewer') {
-        return saved;
-      }
-      sessionStorage.removeItem(SESSION_PIN_STORAGE_KEY);
-      return null;
-    } catch {
-      return null;
-    }
-  });
+  const [activePin, setActivePin] = useState<string | null>(
+    () => loadStoredSession()?.pin ?? null
+  );
   const accessRole: AccessRole = useMemo(
     () => resolveAccessRole(activePin, admins),
     [activePin, admins]
@@ -308,14 +323,9 @@ export default function App() {
   const isPsqrm = accessRole === 'psqrm';
   const canEvaluate = isAdmin || isPsqrm;
   // Munculkan pop-up login otomatis saat masuk / refresh web jika belum login
-  const [adminModalOpen, setAdminModalOpen] = useState<boolean>(() => {
-    try {
-      const saved = sessionStorage.getItem(SESSION_PIN_STORAGE_KEY);
-      return !(saved && resolveAccessRole(saved, loadCachedAdminUsers()) !== 'viewer');
-    } catch {
-      return true;
-    }
-  });
+  const [adminModalOpen, setAdminModalOpen] = useState<boolean>(
+    () => loadStoredSession() === null
+  );
 
   // Bersihkan URL lama v1/v2/v3/v4 & selalu default ke DEFAULT_GAS_URL terverifikasi
   const [gasUrl, setGasUrl] = useState<string>(() => {
@@ -498,9 +508,17 @@ export default function App() {
   useEffect(() => {
     let cancelled = false;
     void fetchAdminUsers(gasUrl).then((remote) => {
-      if (cancelled || !remote || remote.length === 0) return;
-      setAdmins(remote);
-      saveCachedAdminUsers(remote);
+      if (cancelled || !remote || remote.admins.length === 0) return;
+      setAdmins((prev) => {
+        const merged = remote.admins.map((admin) => ({
+          ...admin,
+          hasFace:
+            admin.hasFace ||
+            Boolean(prev.find((a) => a.employeeId === admin.employeeId)?.hasFace),
+        }));
+        saveCachedAdminUsers(merged);
+        return merged;
+      });
     });
     return () => {
       cancelled = true;
@@ -516,8 +534,14 @@ export default function App() {
       }
       const result = await saveAdminUsersToSheets(gasUrl, activePin, next);
       if (result.ok && result.admins && result.admins.length > 0) {
-        setAdmins(result.admins);
-        saveCachedAdminUsers(result.admins);
+        const merged = result.admins.map((admin) => ({
+          ...admin,
+          hasFace:
+            admin.hasFace ||
+            Boolean(next.find((a) => a.employeeId === admin.employeeId)?.hasFace),
+        }));
+        setAdmins(merged);
+        saveCachedAdminUsers(merged);
         return { ok: true, message: 'Daftar admin tersimpan permanen di Google Sheets.' };
       }
       return {
@@ -530,6 +554,16 @@ export default function App() {
     },
     [activePin, gasUrl]
   );
+
+  const handleFaceStatusChange = useCallback((employeeId: string, hasFace: boolean) => {
+    setAdmins((prev) => {
+      const next = prev.map((admin) =>
+        admin.employeeId === employeeId ? { ...admin, hasFace } : admin
+      );
+      saveCachedAdminUsers(next);
+      return next;
+    });
+  }, []);
 
   useEffect(() => {
     try {
@@ -2275,6 +2309,7 @@ export default function App() {
         admins={admins}
         currentAdmin={currentAdmin}
         onSaveAdminUsers={handleSaveAdminUsers}
+        onFaceStatusChange={handleFaceStatusChange}
         gasUrl={gasUrl}
         autoSync={autoSync}
         syncStatus={syncStatus}
@@ -2295,9 +2330,12 @@ export default function App() {
           }).length,
         }}
         onNavigateTab={setActiveTab}
-        onUnlockSuccess={(pin, role) => {
+        onUnlockSuccess={(pin, role, faceVerified) => {
           try {
-            sessionStorage.setItem(SESSION_PIN_STORAGE_KEY, pin);
+            sessionStorage.setItem(
+              SESSION_PIN_STORAGE_KEY,
+              JSON.stringify({ pin, faceVerified: Boolean(faceVerified) })
+            );
           } catch {
             // ignore storage errors
           }

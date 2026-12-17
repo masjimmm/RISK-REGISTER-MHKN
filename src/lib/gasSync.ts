@@ -109,6 +109,9 @@ export function isValidAdminPin(pin: string): boolean {
 export interface AdminUser {
   name: string;
   employeeId: string;
+  // true bila descriptor wajah admin ini sudah terdaftar (di Google Sheets
+  // atau, selama backend belum redeploy, di perangkat ini).
+  hasFace?: boolean;
 }
 
 export const DEFAULT_ADMIN_USERS: AdminUser[] = [
@@ -127,7 +130,11 @@ export function normalizeAdminUsers(raw: unknown): AdminUser[] {
     const employeeId = String((item as AdminUser)?.employeeId || '').replace(/\D/g, '');
     if (!name || !/^\d{4,12}$/.test(employeeId) || seen.has(employeeId)) return;
     seen.add(employeeId);
-    list.push({ name, employeeId });
+    list.push({
+      name,
+      employeeId,
+      hasFace: Boolean((item as AdminUser)?.hasFace),
+    });
   });
   return list;
 }
@@ -164,11 +171,22 @@ export function resolveAccessRole(
   admins: AdminUser[]
 ): AccessRole {
   if (!credential) return 'viewer';
+  // Mode Admin hanya lewat nomor ID karyawan yang sudah verifikasi wajah;
+  // PIN Admin lama tidak lagi membuka mode Admin.
   if (findAdminByEmployeeId(credential, admins)) return 'admin';
-  return resolveAccessRoleByPin(credential);
+  if ((VALID_PSQRM_PINS as readonly string[]).includes(credential.trim())) return 'psqrm';
+  return 'viewer';
 }
 
-export async function fetchAdminUsers(webAppUrl: string): Promise<AdminUser[] | null> {
+export interface AdminUsersResult {
+  admins: AdminUser[];
+  // true bila Code.gs backend sudah mendukung kolom FACE DESCRIPTOR.
+  faceSupported: boolean;
+}
+
+export async function fetchAdminUsers(
+  webAppUrl: string
+): Promise<AdminUsersResult | null> {
   const rawTarget = (webAppUrl || DEFAULT_GAS_URL).trim();
   const targetUrl = validateGasUrlFormat(rawTarget).valid ? rawTarget : VERIFIED_DEFAULT_GAS_URL;
   try {
@@ -178,10 +196,16 @@ export async function fetchAdminUsers(webAppUrl: string): Promise<AdminUser[] | 
       cache: 'no-store',
       redirect: 'follow',
     });
-    const parsed = JSON.parse(await res.text()) as { ok?: boolean; admins?: unknown };
+    const parsed = JSON.parse(await res.text()) as {
+      ok?: boolean;
+      admins?: unknown;
+      faceSupported?: boolean;
+    };
     if (!parsed.ok) return null;
     const admins = normalizeAdminUsers(parsed.admins);
-    return admins.length > 0 ? admins : null;
+    return admins.length > 0
+      ? { admins, faceSupported: Boolean(parsed.faceSupported) }
+      : null;
   } catch {
     return null;
   }
@@ -227,6 +251,98 @@ export async function saveAdminUsersToSheets(
         parsed.message ||
         'Backend Apps Script belum mendukung daftar admin. Redeploy Code.gs terbaru agar permanen lintas perangkat.',
     };
+  } catch (err) {
+    return {
+      ok: false,
+      message:
+        err instanceof Error
+          ? `Gagal terhubung ke Google Apps Script: ${err.message}`
+          : 'Gagal terhubung ke Google Apps Script.',
+    };
+  }
+}
+
+// --- Descriptor wajah Admin (Face Recognition) ---
+// Descriptor hanya diambil untuk satu nomor ID setelah ID itu dimasukkan,
+// tidak ikut daftar admin publik. Menyimpan descriptor baru hanya boleh bila
+// belum ada (pendaftaran pertama) atau oleh Admin lain yang sudah login;
+// reset hanya oleh Admin lain, agar pemilik ID yang bocor tidak bisa
+// mengganti wajah terdaftar dengan wajahnya sendiri.
+export async function fetchFaceDescriptor(
+  webAppUrl: string,
+  employeeId: string
+): Promise<{ ok: boolean; descriptor: number[] | null; message?: string }> {
+  const rawTarget = (webAppUrl || DEFAULT_GAS_URL).trim();
+  const targetUrl = validateGasUrlFormat(rawTarget).valid ? rawTarget : VERIFIED_DEFAULT_GAS_URL;
+  try {
+    const res = await fetch(targetUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      cache: 'no-store',
+      redirect: 'follow',
+      body: JSON.stringify({ action: 'faceDescriptor', pin: employeeId, employeeId }),
+    });
+    const parsed = JSON.parse(await res.text()) as {
+      ok?: boolean;
+      descriptor?: unknown;
+      error?: string;
+    };
+    if (!parsed.ok) {
+      return { ok: false, descriptor: null, message: parsed.error || 'Gagal mengambil data wajah.' };
+    }
+    const descriptor =
+      Array.isArray(parsed.descriptor) &&
+      parsed.descriptor.length === 128 &&
+      parsed.descriptor.every((n) => typeof n === 'number' && Number.isFinite(n))
+        ? (parsed.descriptor as number[])
+        : null;
+    return { ok: true, descriptor };
+  } catch (err) {
+    return {
+      ok: false,
+      descriptor: null,
+      message: err instanceof Error ? err.message : 'Gagal terhubung ke Google Apps Script.',
+    };
+  }
+}
+
+export async function saveFaceDescriptorToSheets(
+  webAppUrl: string,
+  credential: string,
+  employeeId: string,
+  descriptor: number[] | null
+): Promise<{ ok: boolean; message: string }> {
+  const rawTarget = (webAppUrl || DEFAULT_GAS_URL).trim();
+  const targetUrl = validateGasUrlFormat(rawTarget).valid ? rawTarget : VERIFIED_DEFAULT_GAS_URL;
+  try {
+    const res = await fetch(targetUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      cache: 'no-store',
+      redirect: 'follow',
+      body: JSON.stringify({
+        action: 'saveFace',
+        pin: credential,
+        employeeId,
+        descriptor,
+      }),
+    });
+    const parsed = JSON.parse(await res.text()) as {
+      ok?: boolean;
+      message?: string;
+      error?: string;
+    };
+    if (parsed.ok) {
+      return {
+        ok: true,
+        message:
+          parsed.message ||
+          (descriptor
+            ? 'Data wajah tersimpan permanen di Google Sheets.'
+            : 'Data wajah berhasil direset.'),
+      };
+    }
+    return { ok: false, message: parsed.error || parsed.message || 'Gagal menyimpan data wajah.' };
   } catch (err) {
     return {
       ok: false,
@@ -779,35 +895,71 @@ const GOOGLE_APPS_SCRIPT_LINES: string[] = [
   "  'Lainnya': 'LAINNYA'",
   '};',
   '',
-  'function readAdminUsers_(ss) {',
+  "function parseFaceDescriptor_(raw) {",
+  "  try {",
+  "    var arr = JSON.parse(String(raw || ''));",
+  "    if (!Array.isArray(arr) || arr.length !== 128) return null;",
+  "    for (var i = 0; i < arr.length; i++) {",
+  "      if (typeof arr[i] !== 'number' || !isFinite(arr[i])) return null;",
+  "    }",
+  "    return arr;",
+  "  } catch (e) { return null; }",
+  "}",
+  "",
+  "function readFaceDescriptor_(ss, employeeId) {",
   "  var sheet = ss.getSheetByName('Admin Users');",
-  '  if (!sheet || sheet.getLastRow() < 2) return DEFAULT_ADMIN_USERS.slice();',
-  '  var vals = sheet.getRange(2, 1, sheet.getLastRow() - 1, 2).getValues();',
-  '  var list = [];',
-  '  var seen = {};',
-  '  vals.forEach(function(row) {',
+  "  if (!sheet || sheet.getLastRow() < 2) return null;",
+  "  var vals = sheet.getRange(2, 1, sheet.getLastRow() - 1, 3).getValues();",
+  "  for (var i = 0; i < vals.length; i++) {",
+  "    var eid = String(vals[i][1] || '').replace(/\\D/g, '');",
+  "    if (eid === employeeId) return parseFaceDescriptor_(vals[i][2]);",
+  "  }",
+  "  return null;",
+  "}",
+  "",
+  "function readAdminUsers_(ss) {",
+  "  var sheet = ss.getSheetByName('Admin Users');",
+  "  if (!sheet || sheet.getLastRow() < 2) return DEFAULT_ADMIN_USERS.slice();",
+  "  var vals = sheet.getRange(2, 1, sheet.getLastRow() - 1, 3).getValues();",
+  "  var list = [];",
+  "  var seen = {};",
+  "  vals.forEach(function(row) {",
   "    var name = String(row[0] || '').trim();",
   "    var employeeId = String(row[1] || '').replace(/\\D/g, '');",
-  '    if (!name || !/^\\d{4,12}$/.test(employeeId) || seen[employeeId]) return;',
-  '    seen[employeeId] = true;',
-  '    list.push({ name: name, employeeId: employeeId });',
-  '  });',
-  '  return list.length > 0 ? list : DEFAULT_ADMIN_USERS.slice();',
-  '}',
-  '',
-  'function writeAdminUsers_(ss, admins) {',
+  "    if (!name || !/^\\d{4,12}$/.test(employeeId) || seen[employeeId]) return;",
+  "    seen[employeeId] = true;",
+  "    list.push({ name: name, employeeId: employeeId, hasFace: Boolean(parseFaceDescriptor_(row[2])) });",
+  "  });",
+  "  return list.length > 0 ? list : DEFAULT_ADMIN_USERS.slice();",
+  "}",
+  "",
+  "function writeAdminUsers_(ss, admins) {",
   "  var sheet = getOrCreateSheet_(ss, 'Admin Users');",
-  '  sheet.clear();',
-  "  sheet.getRange(1, 1, 1, 2).setValues([['NAMA ADMIN', 'NOMOR ID']]).setBackground('#003B63').setFontColor('#FFFFFF').setFontWeight('bold');",
-  '  if (admins.length > 0) {',
-  '    var rows = admins.map(function(a) { return [a.name, a.employeeId]; });',
-  '    var rng = sheet.getRange(2, 1, rows.length, 2);',
+  "  var existingFace = {};",
+  "  if (sheet.getLastRow() >= 2) {",
+  "    var oldVals = sheet.getRange(2, 1, sheet.getLastRow() - 1, 3).getValues();",
+  "    oldVals.forEach(function(row) {",
+  "      var eid = String(row[1] || '').replace(/\\D/g, '');",
+  "      var desc = parseFaceDescriptor_(row[2]);",
+  "      if (eid && desc) existingFace[eid] = desc;",
+  "    });",
+  "  }",
+  "  sheet.clear();",
+  "  sheet.getRange(1, 1, 1, 3).setValues([['NAMA ADMIN', 'NOMOR ID', 'FACE DESCRIPTOR']]).setBackground('#003B63').setFontColor('#FFFFFF').setFontWeight('bold');",
+  "  if (admins.length > 0) {",
+  "    var rows = admins.map(function(a) {",
+  "      var desc = null;",
+  "      if (Array.isArray(a.faceDescriptor)) desc = parseFaceDescriptor_(JSON.stringify(a.faceDescriptor));",
+  "      else if (a.faceDescriptor !== null && existingFace[a.employeeId]) desc = existingFace[a.employeeId];",
+  "      return [a.name, a.employeeId, desc ? JSON.stringify(desc) : ''];",
+  "    });",
+  "    var rng = sheet.getRange(2, 1, rows.length, 3);",
   "    rng.setNumberFormat('@');",
-  '    rng.setValues(rows);',
-  '  }',
-  '  SpreadsheetApp.flush();',
-  '}',
-  '',
+  "    rng.setValues(rows);",
+  "  }",
+  "  SpreadsheetApp.flush();",
+  "}",
+  "",
   'function isAdminAuthorized_(ss, pin) {',
   "  var clean = String(pin || '').trim();",
   '  if (ADMIN_PINS.indexOf(clean) !== -1) return true;',
@@ -982,7 +1134,7 @@ const GOOGLE_APPS_SCRIPT_LINES: string[] = [
   '',
     '    var ss = SpreadsheetApp.getActiveSpreadsheet();',
   "    if (String(params.action || '') === 'admins') {",
-  '      return jsonOut_({ ok: true, admins: readAdminUsers_(ss), timestamp: new Date().toISOString() });',
+  "      return jsonOut_({ ok: true, faceSupported: true, admins: readAdminUsers_(ss), timestamp: new Date().toISOString() });",
   '    }',
   '    var sheets = ss.getSheets();',
   '    var availableYears = [];',
@@ -1073,6 +1225,50 @@ const GOOGLE_APPS_SCRIPT_LINES: string[] = [
   '    }',
   '',
     '    var payload = JSON.parse(e.postData.contents);',
+  "    if (String(payload.action || '') === 'faceDescriptor' || String(payload.action || '') === 'saveFace') {",
+  "      var ssFace = SpreadsheetApp.getActiveSpreadsheet();",
+  "      var faceId = String(payload.employeeId || '').replace(/\\D/g, '');",
+  "      var facePin = String(payload.pin || '').trim();",
+  "      var faceAdmins = readAdminUsers_(ssFace);",
+  "      var isRegistered = faceAdmins.some(function(a) { return a.employeeId === faceId; });",
+  "      if (!faceId || !isRegistered) {",
+  "        return jsonOut_({ ok: false, error: 'Nomor ID tidak terdaftar sebagai Admin.' });",
+  "      }",
+  "      var isSelf = facePin === faceId;",
+  "      var isOtherAdmin = ADMIN_PINS.indexOf(facePin) !== -1 ||",
+  "        faceAdmins.some(function(a) { return a.employeeId === facePin && a.employeeId !== faceId; });",
+  "      if (String(payload.action || '') === 'faceDescriptor') {",
+  "        if (!isSelf && !isOtherAdmin) {",
+  "          return jsonOut_({ ok: false, error: 'Tidak berhak mengambil data wajah admin ini.' });",
+  "        }",
+  "        return jsonOut_({ ok: true, descriptor: readFaceDescriptor_(ssFace, faceId), timestamp: new Date().toISOString() });",
+  "      }",
+  "      var existingDesc = readFaceDescriptor_(ssFace, faceId);",
+  "      if (payload.descriptor === null) {",
+  "        if (!isOtherAdmin) {",
+  "          return jsonOut_({ ok: false, error: 'Reset wajah hanya dapat dilakukan oleh Admin lain yang sudah login.' });",
+  "        }",
+  "      } else {",
+  "        if (!parseFaceDescriptor_(JSON.stringify(payload.descriptor || null))) {",
+  "          return jsonOut_({ ok: false, error: 'Data wajah tidak valid.' });",
+  "        }",
+  "        if (existingDesc && !isOtherAdmin) {",
+  "          return jsonOut_({ ok: false, error: 'Wajah sudah terdaftar. Minta Admin lain mereset wajah di menu Kelola Admin untuk daftar ulang.' });",
+  "        }",
+  "        if (!isSelf && !isOtherAdmin) {",
+  "          return jsonOut_({ ok: false, error: 'Tidak berhak menyimpan data wajah admin ini.' });",
+  "        }",
+  "      }",
+  "      var updatedAdmins = faceAdmins.map(function(a) {",
+  "        return {",
+  "          name: a.name,",
+  "          employeeId: a.employeeId,",
+  "          faceDescriptor: a.employeeId === faceId ? payload.descriptor : undefined",
+  "        };",
+  "      });",
+  "      writeAdminUsers_(ssFace, updatedAdmins);",
+  "      return jsonOut_({ ok: true, message: payload.descriptor === null ? 'Data wajah berhasil direset. Admin tersebut mendaftarkan wajah lagi pada login berikutnya.' : 'Data wajah tersimpan permanen di Google Sheets.', timestamp: new Date().toISOString() });",
+  "    }",
   "    if (String(payload.action || '') === 'saveAdmins') {",
   '      var ssAdmin = SpreadsheetApp.getActiveSpreadsheet();',
   '      if (!isAdminAuthorized_(ssAdmin, payload.pin)) {',
@@ -1086,7 +1282,7 @@ const GOOGLE_APPS_SCRIPT_LINES: string[] = [
   "        var eid = String((a && a.employeeId) || '').replace(/\\D/g, '');",
   '        if (!nm || !/^\\d{4,12}$/.test(eid) || seenAdmin[eid]) return;',
   '        seenAdmin[eid] = true;',
-  '        cleanAdmins.push({ name: nm, employeeId: eid });',
+  "        cleanAdmins.push({ name: nm, employeeId: eid, faceDescriptor: a.faceDescriptor });",
   '      });',
   '      if (cleanAdmins.length === 0) {',
   "        return jsonOut_({ ok: false, error: 'Daftar admin tidak boleh kosong.' });",

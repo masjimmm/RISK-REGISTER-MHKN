@@ -20,6 +20,7 @@ import {
   Loader2,
   LogOut,
   RefreshCw,
+  ScanFace,
   ShieldCheck,
   Trash2,
   Upload,
@@ -39,8 +40,10 @@ import {
   buildConnectHtmlFile,
   downloadTextFile,
   isValidGasUrl,
+  saveFaceDescriptorToSheets,
   validateGasUrlFormat,
 } from '../lib/gasSync';
+import { clearLocalFaceDescriptor, loadLocalFaceDescriptor } from '../lib/faceAuth';
 import { ActiveTab } from '../types/riskRegister';
 import { AdminLoginCard } from './AdminLoginCard';
 
@@ -55,6 +58,7 @@ interface PinAdminModalProps {
   onSaveAdminUsers: (
     admins: AdminUser[]
   ) => Promise<{ ok: boolean; message: string }>;
+  onFaceStatusChange: (employeeId: string, hasFace: boolean) => void;
   gasUrl: string;
   autoSync: boolean;
   syncStatus: {
@@ -71,7 +75,7 @@ interface PinAdminModalProps {
     sem2Evaluated: number;
   };
   onNavigateTab?: (tab: ActiveTab) => void;
-  onUnlockSuccess: (pin: string, role: 'admin' | 'psqrm') => void;
+  onUnlockSuccess: (pin: string, role: 'admin' | 'psqrm', faceVerified?: boolean) => void;
   onLogout: () => void;
   onSaveGasUrl: (url: string) => void;
   onTestGasUrl: (url: string) => Promise<GasSyncResult>;
@@ -105,6 +109,7 @@ export function PinAdminModal({
   admins,
   currentAdmin,
   onSaveAdminUsers,
+  onFaceStatusChange,
   gasUrl,
   autoSync,
   syncStatus,
@@ -274,12 +279,60 @@ export function PinAdminModal({
     }
   };
 
+  const handleResetFace = async (target: AdminUser) => {
+    if (currentAdmin && target.employeeId === currentAdmin.employeeId) {
+      setAdminFeedback({
+        ok: false,
+        message: 'Reset wajah sendiri harus dilakukan oleh Admin lain yang sudah login.',
+      });
+      return;
+    }
+    if (
+      !window.confirm(
+        `Reset data wajah ${target.name} (${target.employeeId})? Admin tersebut harus mendaftarkan wajah lagi pada login berikutnya.`
+      )
+    ) {
+      return;
+    }
+    setAdminSaving(true);
+    try {
+      const result = activePin
+        ? await saveFaceDescriptorToSheets(gasUrl, activePin, target.employeeId, null)
+        : { ok: false, message: 'Sesi Admin tidak ditemukan.' };
+      if (result.ok) {
+        clearLocalFaceDescriptor(target.employeeId);
+        onFaceStatusChange(target.employeeId, false);
+        setAdminFeedback({ ok: true, message: result.message });
+        return;
+      }
+      if (loadLocalFaceDescriptor(target.employeeId)) {
+        clearLocalFaceDescriptor(target.employeeId);
+        onFaceStatusChange(target.employeeId, false);
+        setAdminFeedback({
+          ok: false,
+          message:
+            'Data wajah di perangkat ini sudah direset, tetapi backend Apps Script belum di-redeploy untuk data wajah sehingga reset belum permanen lintas perangkat.',
+        });
+        return;
+      }
+      setAdminFeedback({ ok: false, message: result.message });
+    } finally {
+      setAdminSaving(false);
+    }
+  };
+
   const hasValidUrl = isValidGasUrl(gasUrl);
   const isBusy = syncStatus.state === 'syncing';
 
   if (accessRole === 'viewer') {
     return createPortal(
-      <AdminLoginCard admins={admins} onUnlockSuccess={onUnlockSuccess} onClose={onClose} />,
+      <AdminLoginCard
+        admins={admins}
+        gasUrl={gasUrl}
+        onUnlockSuccess={onUnlockSuccess}
+        onFaceStatusChange={onFaceStatusChange}
+        onClose={onClose}
+      />,
       document.body
     );
   }
@@ -560,9 +613,10 @@ export function PinAdminModal({
 
               <div className="liquid-glass-inner p-3.5 space-y-3">
                 <p className="text-[11.5px] text-slate-600 leading-relaxed">
-                  Admin login memakai <strong>nomor ID pada ID card</strong>. Tambahkan admin
-                  baru di bawah ini; daftar tersimpan di Google Sheets dan berlaku di semua
-                  perangkat setelah Code.gs terbaru ter-deploy.
+                  Admin login memakai <strong>nomor ID pada ID card</strong> lalu wajib{' '}
+                  <strong>verifikasi wajah</strong>. Admin baru mendaftarkan wajahnya pada
+                  login pertama. Bila wajah seorang Admin gagal dikenali, Admin lain dapat
+                  mereset wajahnya di sini agar ia dapat daftar ulang.
                 </p>
 
                 <ul className="space-y-1.5">
@@ -586,7 +640,38 @@ export function PinAdminModal({
                           <span className="block font-mono text-[11px] text-slate-500">
                             ID {admin.employeeId}
                           </span>
+                          <span
+                            className={`mt-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold ${
+                              admin.hasFace || loadLocalFaceDescriptor(admin.employeeId)
+                                ? 'bg-emerald-100 text-[#15803D]'
+                                : 'bg-amber-100 text-amber-800'
+                            }`}
+                          >
+                            <ScanFace className="w-3 h-3" />
+                            {admin.hasFace || loadLocalFaceDescriptor(admin.employeeId)
+                              ? 'Wajah terdaftar'
+                              : 'Wajah belum terdaftar'}
+                          </span>
                         </span>
+                        <span className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          disabled={
+                            adminSaving ||
+                            isSelf ||
+                            !(admin.hasFace || loadLocalFaceDescriptor(admin.employeeId))
+                          }
+                          onClick={() => void handleResetFace(admin)}
+                          title={
+                            isSelf
+                              ? 'Reset wajah sendiri harus oleh Admin lain'
+                              : 'Reset wajah agar admin ini daftar ulang'
+                          }
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white hover:bg-amber-50 border border-slate-200 hover:border-amber-200 text-slate-600 hover:text-amber-800 text-[11px] font-semibold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                        >
+                          <ScanFace className="w-3.5 h-3.5" />
+                          <span>Reset Wajah</span>
+                        </button>
                         <button
                           type="button"
                           disabled={adminSaving || isSelf || admins.length <= 1}
@@ -603,6 +688,7 @@ export function PinAdminModal({
                           <Trash2 className="w-3.5 h-3.5" />
                           <span>Hapus</span>
                         </button>
+                        </span>
                       </li>
                     );
                   })}

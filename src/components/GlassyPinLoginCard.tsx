@@ -3,7 +3,7 @@ import { X } from 'lucide-react';
 import { normalizePinForAppsScript, resolveAccessRoleByPin } from '../lib/gasSync';
 
 interface GlassyPinLoginCardProps {
-  onUnlockSuccess: (pin: string, role: 'admin' | 'psqrm') => void;
+  onUnlockSuccess: (pin: string, role: 'admin' | 'psqrm', faceVerified?: boolean) => void;
   onClose: () => void;
 }
 
@@ -333,7 +333,9 @@ export function GlassyPinLoginCard({ onUnlockSuccess, onClose }: GlassyPinLoginC
         document.activeElement.blur();
       }
       const resolvedRole = resolveAccessRoleByPin(pinSnapshot);
-      if (resolvedRole === 'admin' || resolvedRole === 'psqrm') {
+      // PIN Admin lama tidak lagi membuka mode Admin: Admin wajib nomor ID
+      // karyawan + verifikasi wajah. Kartu PIN ini khusus PSQRM.
+      if (resolvedRole === 'psqrm') {
         runSuccessChoreography(normalizePinForAppsScript(pinSnapshot), resolvedRole);
       } else {
         runErrorChoreography();
