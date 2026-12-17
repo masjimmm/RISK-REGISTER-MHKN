@@ -471,7 +471,7 @@ export async function pullWorkbookFromSheets(
   const hasRisks = Boolean(result.ok && result.data?.risks && result.data.risks.length > 0);
   if (!hasRisks && !options?.disableAutoHeal && targetUrl !== VERIFIED_DEFAULT_GAS_URL) {
     const verifiedResult = await executeSinglePull(VERIFIED_DEFAULT_GAS_URL, undefined, tahun, {
-      fallbackLatest: true,
+      fallbackLatest: false,
       omitPin: true,
     });
     if (verifiedResult.ok && verifiedResult.data?.risks && verifiedResult.data.risks.length > 0) {

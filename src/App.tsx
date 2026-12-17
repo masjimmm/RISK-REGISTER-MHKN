@@ -138,7 +138,7 @@ function sanitizeHseString(raw: unknown, fallback = ''): string {
 }
 
 function normalizeWorkbookState(raw: unknown): HospitalWorkbookState {
-  if (!raw || typeof raw !== 'object') return createInitialSampleState();
+  if (!raw || typeof raw !== 'object') return createEmptyWorkbookState();
   const obj = raw as Partial<HospitalWorkbookState>;
   const rawMeta = (obj.metadata ?? {}) as Partial<DocumentMetadata>;
 
@@ -228,18 +228,25 @@ function normalizeWorkbookState(raw: unknown): HospitalWorkbookState {
           rpnAccumulationMode,
         };
       })
-    : createInitialSampleState().risks;
+    : [];
 
   return { metadata, risks };
 }
 
 function loadInitialLocalState(): HospitalWorkbookState {
+  // Risk register bersifat per tahun: aplikasi selalu dibuka pada tahun berjalan.
+  // Data lokal tahun lain tidak ditampilkan; isi tahun berjalan ditarik dari Sheets.
+  const currentYear = getCurrentYearString();
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return createInitialSampleState();
-    return normalizeWorkbookState(JSON.parse(raw));
+    if (!raw) return createEmptyWorkbookState(currentYear);
+    const parsed = normalizeWorkbookState(JSON.parse(raw));
+    if (parsed.metadata.tahun !== currentYear) {
+      return createEmptyWorkbookState(currentYear);
+    }
+    return parsed;
   } catch {
-    return createInitialSampleState();
+    return createEmptyWorkbookState(currentYear);
   }
 }
 
@@ -361,31 +368,79 @@ export default function App() {
     }
   });
 
-  const [qualityIndicators, setQualityIndicators] = useState<QualityIndicatorRow[]>(() => {
+  const [qualityIndicatorsByYear, setQualityIndicatorsByYear] = useState<
+    Record<string, QualityIndicatorRow[]>
+  >(() => {
     try {
       const raw = localStorage.getItem(QUALITY_INDICATORS_STORAGE_KEY);
-      if (!raw) return [];
+      if (!raw) return {};
       const parsed = JSON.parse(raw);
-      if (!Array.isArray(parsed)) return [];
-      return parsed.filter(
-        (item: QualityIndicatorRow) =>
-          Boolean(item) && !isUntouchedLegacySeedIndicator(item)
-      );
+      const clean = (list: unknown): QualityIndicatorRow[] =>
+        Array.isArray(list)
+          ? list.filter(
+              (item: QualityIndicatorRow) =>
+                Boolean(item) && !isUntouchedLegacySeedIndicator(item)
+            )
+          : [];
+      if (Array.isArray(parsed)) {
+        return { [getCurrentYearString()]: clean(parsed) };
+      }
+      if (parsed && typeof parsed === 'object') {
+        const byYear: Record<string, QualityIndicatorRow[]> = {};
+        Object.entries(parsed as Record<string, unknown>).forEach(([yr, list]) => {
+          byYear[yr] = clean(list);
+        });
+        return byYear;
+      }
+      return {};
     } catch {
-      return [];
+      return {};
     }
   });
+  const qualityIndicators = qualityIndicatorsByYear[state.metadata.tahun] ?? [];
+  const setQualityIndicators = useCallback(
+    (updater: (prev: QualityIndicatorRow[]) => QualityIndicatorRow[]) => {
+      setQualityIndicatorsByYear((prevByYear) => ({
+        ...prevByYear,
+        [state.metadata.tahun]: updater(prevByYear[state.metadata.tahun] ?? []),
+      }));
+    },
+    [state.metadata.tahun]
+  );
 
-  const [pcraProjects, setPcraProjects] = useState<PcraProjectRow[]>(() => {
+  const [pcraProjectsByYear, setPcraProjectsByYear] = useState<
+    Record<string, PcraProjectRow[]>
+  >(() => {
+    const currentYear = getCurrentYearString();
     try {
       const raw = localStorage.getItem(PCRA_PROJECTS_STORAGE_KEY);
-      if (!raw) return createDefaultPcraProjects(getCurrentYearString());
+      if (!raw) return { [currentYear]: createDefaultPcraProjects(currentYear) };
       const parsed = JSON.parse(raw);
-      return normalizePcraProjects(parsed, getCurrentYearString());
+      if (Array.isArray(parsed)) {
+        return { [currentYear]: normalizePcraProjects(parsed, currentYear) };
+      }
+      if (parsed && typeof parsed === 'object') {
+        const byYear: Record<string, PcraProjectRow[]> = {};
+        Object.entries(parsed as Record<string, unknown>).forEach(([yr, list]) => {
+          byYear[yr] = Array.isArray(list) ? normalizePcraProjects(list, yr) : [];
+        });
+        return byYear;
+      }
+      return { [currentYear]: createDefaultPcraProjects(currentYear) };
     } catch {
-      return createDefaultPcraProjects(getCurrentYearString());
+      return { [currentYear]: createDefaultPcraProjects(currentYear) };
     }
   });
+  const pcraProjects = pcraProjectsByYear[state.metadata.tahun] ?? [];
+  const setPcraProjects = useCallback(
+    (updater: (prev: PcraProjectRow[]) => PcraProjectRow[]) => {
+      setPcraProjectsByYear((prevByYear) => ({
+        ...prevByYear,
+        [state.metadata.tahun]: updater(prevByYear[state.metadata.tahun] ?? []),
+      }));
+    },
+    [state.metadata.tahun]
+  );
 
   const [yearlySnapshots, setYearlySnapshots] = useState<Record<string, YearlyRiskSnapshot>>(() => {
     try {
@@ -443,19 +498,22 @@ export default function App() {
 
   useEffect(() => {
     try {
-      localStorage.setItem(QUALITY_INDICATORS_STORAGE_KEY, JSON.stringify(qualityIndicators));
+      localStorage.setItem(
+        QUALITY_INDICATORS_STORAGE_KEY,
+        JSON.stringify(qualityIndicatorsByYear)
+      );
     } catch {
       // ignore storage quota errors
     }
-  }, [qualityIndicators]);
+  }, [qualityIndicatorsByYear]);
 
   useEffect(() => {
     try {
-      localStorage.setItem(PCRA_PROJECTS_STORAGE_KEY, JSON.stringify(pcraProjects));
+      localStorage.setItem(PCRA_PROJECTS_STORAGE_KEY, JSON.stringify(pcraProjectsByYear));
     } catch {
       // ignore storage quota errors
     }
-  }, [pcraProjects]);
+  }, [pcraProjectsByYear]);
 
   useEffect(() => {
     try {
@@ -645,7 +703,7 @@ export default function App() {
       const targetUrl = (gasUrl || DEFAULT_GAS_URL).trim();
       const yearToPull = options?.targetYear || state.metadata.tahun;
       const isForce = Boolean(options?.force);
-      const shouldFallbackLatest = options?.fallbackLatest ?? (isForce || Boolean(options?.silent));
+      const shouldFallbackLatest = false; // per tahun: tahun kosong tetap kosong, jangan jatuh ke tahun lain
       const actionType: SyncActionType =
         options?.actionType ||
         (isForce ? 'FORCE_PULL' : options?.silent ? 'AUTO_PULL' : 'MANUAL_PULL');
@@ -674,6 +732,15 @@ export default function App() {
           }
         }
         const pulledRisks = Array.isArray(result.data.risks) ? result.data.risks : [];
+        if (pulledRisks.length === 0) {
+          // Tahun ini memang kosong di Sheets: tampilkan kosong, bukan data tahun lain/lokal.
+          setState((prev) =>
+            normalizeWorkbookState({
+              metadata: result.data?.metadata || { ...prev.metadata, tahun: yearToPull },
+              risks: [],
+            })
+          );
+        }
         if (pulledRisks.length > 0) {
           setState((prev) => {
             const localExtraSemByKey = new Map<string, HospitalRiskRow['semesterEvaluations']>();
@@ -745,7 +812,7 @@ export default function App() {
           showToast(
             pulledRisks.length > 0
               ? result.message
-              : `Terhubung ke Google Sheets (Tahun ${yearToPull} masih kosong, data lokal dipertahankan).`
+              : `Tahun ${yearToPull} masih kosong.`
           );
         }
       } else {
@@ -765,7 +832,7 @@ export default function App() {
   const handlePullFromSheets = useCallback(async () => {
     await pullFromGoogleSheets({
       silent: false,
-      fallbackLatest: true,
+      fallbackLatest: false,
       actionType: 'MANUAL_PULL',
     });
   }, [pullFromGoogleSheets]);
@@ -830,13 +897,8 @@ export default function App() {
       if (!cleaned) return;
       setState((prev) => {
         if (prev.metadata.tahun === cleaned) return prev;
-        return {
-          ...prev,
-          metadata: {
-            ...prev.metadata,
-            tahun: cleaned,
-          },
-        };
+        // Kosongkan dulu: isi tahun sebelumnya tidak boleh tampil di tahun tujuan.
+        return createEmptyWorkbookState(cleaned);
       });
       void pullFromGoogleSheets({
         silent: true,
@@ -1402,18 +1464,18 @@ export default function App() {
   );
 
   const handleLoadSampleData = useCallback(() => {
-    const sample = createInitialSampleState();
+    const sample = createInitialSampleState(state.metadata.tahun);
     setState(sample);
     triggerAutoSync(sample);
     showToast('86 data risiko resmi FMSGA Rumah Sakit berhasil dimuat.');
-  }, [triggerAutoSync, showToast]);
+  }, [state.metadata.tahun, triggerAutoSync, showToast]);
 
   const handleClearWorkbook = useCallback(() => {
-    const empty = createEmptyWorkbookState();
+    const empty = createEmptyWorkbookState(state.metadata.tahun);
     setState(empty);
     triggerAutoSync(empty);
     showToast('Data lembar kerja berhasil dikosongkan.');
-  }, [triggerAutoSync, showToast]);
+  }, [state.metadata.tahun, triggerAutoSync, showToast]);
 
   /* ======================== EXCEL & PDF EXPORTS ======================== */
 
