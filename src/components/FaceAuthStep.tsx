@@ -23,9 +23,9 @@ interface FaceAuthStepProps {
 
 type Phase = 'loading' | 'scanning' | 'error' | 'done';
 
-const ENROLL_SAMPLES = 3;
-const SCAN_INTERVAL_MS = 700;
-const SCAN_TIMEOUT_MS = 45000;
+const ENROLL_SAMPLES = 1;
+const SCAN_INTERVAL_MS = 500;
+const SCAN_TIMEOUT_MS = 20000;
 
 export function FaceAuthStep({
   adminName,
@@ -53,7 +53,7 @@ export function FaceAuthStep({
   useEffect(() => {
     cancelledRef.current = false;
     let scanTimer: number | undefined;
-    const startedAt = Date.now();
+    let startedAt = Date.now();
     const collected: number[][] = [];
     let mismatchCount = 0;
 
@@ -93,7 +93,7 @@ export function FaceAuthStep({
       }
       if (Date.now() - startedAt > SCAN_TIMEOUT_MS) {
         fail(
-          'Waktu pemindaian habis. Pastikan wajah terlihat jelas di kamera, pencahayaan cukup, lalu coba lagi.'
+          'Wajah belum terdeteksi dalam 20 detik. Dekatkan wajah ke kamera, hadapkan ke cahaya, lepas masker/kacamata hitam, lalu tekan Coba Lagi.'
         );
         return;
       }
@@ -101,7 +101,7 @@ export function FaceAuthStep({
         const capture = await captureFaceDescriptor(video);
         if (cancelledRef.current) return;
         if (!capture) {
-          setMessage('Posisikan wajah di dalam bingkai dan tatap kamera...');
+          setMessage('Mencari wajah... posisikan wajah di dalam bingkai dan tatap kamera.');
         } else if (mode === 'enroll') {
           collected.push(capture.descriptor);
           setSamples(collected.length);
@@ -136,21 +136,22 @@ export function FaceAuthStep({
       setPhase('loading');
       setSamples(0);
       setNotice(null);
-      setMessage('Menyiapkan kamera dan model pengenalan wajah...');
+      setMessage('Memuat model dan membuka kamera...');
       if (!navigator.mediaDevices?.getUserMedia) {
         fail('Browser ini tidak mendukung akses kamera. Gunakan Chrome/Edge terbaru di perangkat berkamera.');
         return;
       }
-      try {
-        await loadFaceModels();
-      } catch {
-        fail('Gagal memuat model pengenalan wajah. Periksa koneksi internet lalu coba lagi.');
-        return;
-      }
-      if (cancelledRef.current) return;
+      // Muat model dan buka kamera bersamaan agar tidak menunggu bergantian.
+      const modelsReady = loadFaceModels();
+      modelsReady.catch(() => undefined);
       try {
         const stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
+          video: {
+            facingMode: 'user',
+            width: { ideal: 640, max: 640 },
+            height: { ideal: 480, max: 480 },
+            frameRate: { ideal: 15, max: 15 },
+          },
           audio: false,
         });
         if (cancelledRef.current) {
@@ -174,6 +175,15 @@ export function FaceAuthStep({
         return;
       }
       if (cancelledRef.current) return;
+      setMessage('Kamera aktif. Memuat model pengenalan wajah...');
+      try {
+        await modelsReady;
+      } catch {
+        fail('Gagal memuat model pengenalan wajah. Periksa koneksi internet lalu coba lagi.');
+        return;
+      }
+      if (cancelledRef.current) return;
+      startedAt = Date.now();
       setPhase('scanning');
       setMessage(
         mode === 'enroll'

@@ -37,14 +37,32 @@ export interface FaceCapture {
   score: number;
 }
 
+// Canvas kecil dipakai ulang: frame kamera HP sering jauh lebih besar dari
+// yang diminta, dan deteksi di frame penuh membuat HP lemot. Descriptor
+// tetap dari model recognition yang sama sehingga kompatibel dengan data
+// wajah yang sudah tersimpan.
+let captureCanvas: HTMLCanvasElement | null = null;
+
+function downscaleFrame(video: HTMLVideoElement): HTMLCanvasElement {
+  const targetWidth = 320;
+  const scale = targetWidth / Math.max(1, video.videoWidth || targetWidth);
+  const targetHeight = Math.max(1, Math.round((video.videoHeight || 240) * scale));
+  if (!captureCanvas) captureCanvas = document.createElement('canvas');
+  if (captureCanvas.width !== targetWidth) captureCanvas.width = targetWidth;
+  if (captureCanvas.height !== targetHeight) captureCanvas.height = targetHeight;
+  const ctx = captureCanvas.getContext('2d');
+  if (ctx) ctx.drawImage(video, 0, 0, targetWidth, targetHeight);
+  return captureCanvas;
+}
+
 export async function captureFaceDescriptor(
   video: HTMLVideoElement
 ): Promise<FaceCapture | null> {
   const faceapi = await loadFaceModels();
   const result = await faceapi
     .detectSingleFace(
-      video,
-      new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.5 })
+      downscaleFrame(video),
+      new faceapi.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.35 })
     )
     .withFaceLandmarks(true)
     .withFaceDescriptor();
