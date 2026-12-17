@@ -1,35 +1,202 @@
 // Face Recognition login Admin FMSGA.
 // Library @vladmandic/face-api dimuat lazy (dynamic import) agar bundle utama
-// tetap ringan; model dimuat dari CDN jsDelivr versi terpaku (pinned).
+// tetap ringan. Model di-host sendiri di /models/v1 (domain aplikasi, cache
+// immutable) agar tidak bergantung CDN dan login berikutnya instan dari
+// cache browser. File .bin disimpan sebagai teks base64 (.bin.b64) karena
+// jalur push repo hanya menerima teks UTF-8; di browser di-decode kembali
+// menjadi ArrayBuffer lalu dimuat via loadFromWeightMap. Modelnya persis
+// sama dengan sebelumnya (tiny detector + landmark tiny + recognition),
+// jadi descriptor yang sudah tersimpan tetap kompatibel.
 // Yang disimpan hanya descriptor numerik 128 angka, bukan foto wajah.
 
 export const FACE_MATCH_THRESHOLD = 0.5;
 export const FACE_DESCRIPTOR_LENGTH = 128;
 
-const FACE_MODEL_URL =
-  'https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/model';
+const FACE_MODEL_BASE = '/models/v1';
+const FACE_MODEL_LOAD_TIMEOUT_MS = 30000;
 
 type FaceApiModule = typeof import('@vladmandic/face-api');
 
+interface FaceModelDef {
+  manifest: string;
+  weightsB64: string;
+  // Ukuran byte kedua file, untuk progres unduhan yang nyata.
+  bytes: number;
+  net: (faceapi: FaceApiModule) => { loadFromWeightMap: (map: never) => void };
+}
+
+const FACE_MODELS: FaceModelDef[] = [
+  {
+    manifest: 'tiny_face_detector_model-weights_manifest.json',
+    weightsB64: 'tiny_face_detector_model.bin.b64',
+    bytes: 3219 + 257764,
+    net: (faceapi) => faceapi.nets.tinyFaceDetector,
+  },
+  {
+    manifest: 'face_landmark_68_tiny_model-weights_manifest.json',
+    weightsB64: 'face_landmark_68_tiny_model.bin.b64',
+    bytes: 4806 + 102968,
+    net: (faceapi) => faceapi.nets.faceLandmark68TinyNet,
+  },
+  {
+    manifest: 'face_recognition_model-weights_manifest.json',
+    weightsB64: 'face_recognition_model.bin.b64',
+    bytes: 19615 + 8592044,
+    net: (faceapi) => faceapi.nets.faceRecognitionNet,
+  },
+];
+
+const FACE_MODELS_TOTAL_BYTES = FACE_MODELS.reduce((sum, m) => sum + m.bytes, 0);
+
+export interface FaceModelProgress {
+  state: 'idle' | 'loading' | 'ready' | 'error';
+  loadedBytes: number;
+  totalBytes: number;
+  percent: number;
+}
+
+let faceModelProgress: FaceModelProgress = {
+  state: 'idle',
+  loadedBytes: 0,
+  totalBytes: FACE_MODELS_TOTAL_BYTES,
+  percent: 0,
+};
+const progressListeners = new Set<(progress: FaceModelProgress) => void>();
+
+function setFaceModelProgress(patch: Partial<FaceModelProgress>): void {
+  faceModelProgress = { ...faceModelProgress, ...patch };
+  faceModelProgress.percent =
+    faceModelProgress.state === 'ready'
+      ? 100
+      : Math.min(
+          99,
+          Math.floor((faceModelProgress.loadedBytes / faceModelProgress.totalBytes) * 100)
+        );
+  progressListeners.forEach((listener) => listener(faceModelProgress));
+}
+
+export function getFaceModelProgress(): FaceModelProgress {
+  return faceModelProgress;
+}
+
+export function subscribeFaceModelProgress(
+  listener: (progress: FaceModelProgress) => void
+): () => void {
+  progressListeners.add(listener);
+  listener(faceModelProgress);
+  return () => {
+    progressListeners.delete(listener);
+  };
+}
+
+async function fetchWithProgress(url: string): Promise<Uint8Array> {
+  const response = await fetch(url);
+  if (!response.ok) {
+    throw new Error(`Gagal mengunduh model wajah (${response.status}): ${url}`);
+  }
+  if (!response.body) {
+    const buffer = new Uint8Array(await response.arrayBuffer());
+    setFaceModelProgress({
+      loadedBytes: faceModelProgress.loadedBytes + buffer.byteLength,
+    });
+    return buffer;
+  }
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let received = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (value) {
+      chunks.push(value);
+      received += value.byteLength;
+      setFaceModelProgress({
+        loadedBytes: faceModelProgress.loadedBytes + value.byteLength,
+      });
+    }
+  }
+  const out = new Uint8Array(received);
+  let offset = 0;
+  chunks.forEach((chunk) => {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  });
+  return out;
+}
+
+function base64ToArrayBuffer(base64: string): ArrayBuffer {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes.buffer;
+}
+
 let faceApiPromise: Promise<FaceApiModule> | null = null;
+
+async function doLoadFaceModels(): Promise<FaceApiModule> {
+  setFaceModelProgress({ state: 'loading', loadedBytes: 0 });
+  try {
+    // Unduh file model dan chunk library bersamaan.
+    const importPromise = import('@vladmandic/face-api');
+    const downloadsPromise = Promise.all(
+      FACE_MODELS.map(async (model) => {
+        const [manifestBytes, weightsBytes] = await Promise.all([
+          fetchWithProgress(`${FACE_MODEL_BASE}/${model.manifest}`),
+          fetchWithProgress(`${FACE_MODEL_BASE}/${model.weightsB64}`),
+        ]);
+        return { model, manifestBytes, weightsBytes };
+      })
+    );
+    const [faceapi, downloads] = await Promise.all([importPromise, downloadsPromise]);
+    const decoder = new TextDecoder();
+    downloads.forEach(({ model, manifestBytes, weightsBytes }) => {
+      const manifest = JSON.parse(decoder.decode(manifestBytes)) as Array<{
+        weights: unknown[];
+      }>;
+      const specs = manifest.flatMap((group) => group.weights);
+      const weightData = base64ToArrayBuffer(decoder.decode(weightsBytes));
+      const weightMap = faceapi.tf.io.decodeWeights(
+        weightData,
+        specs as Parameters<typeof faceapi.tf.io.decodeWeights>[1]
+      );
+      model.net(faceapi).loadFromWeightMap(weightMap as never);
+    });
+    setFaceModelProgress({ state: 'ready', loadedBytes: FACE_MODELS_TOTAL_BYTES });
+    return faceapi;
+  } catch (err) {
+    setFaceModelProgress({ state: 'error' });
+    throw err;
+  }
+}
 
 export function loadFaceModels(): Promise<FaceApiModule> {
   if (!faceApiPromise) {
-    faceApiPromise = (async () => {
-      const faceapi = await import('@vladmandic/face-api');
-      await Promise.all([
-        faceapi.nets.tinyFaceDetector.loadFromUri(FACE_MODEL_URL),
-        faceapi.nets.faceLandmark68TinyNet.loadFromUri(FACE_MODEL_URL),
-        faceapi.nets.faceRecognitionNet.loadFromUri(FACE_MODEL_URL),
-      ]);
-      return faceapi;
-    })().catch((err) => {
+    faceApiPromise = doLoadFaceModels().catch((err) => {
       // Izinkan percobaan ulang bila model gagal dimuat (mis. jaringan).
       faceApiPromise = null;
       throw err;
     });
   }
-  return faceApiPromise;
+  // Batas waktu per pemanggilan: unduhan yang lambat tidak menggantung
+  // tanpa akhir. Unduhan di belakang layar tetap berlanjut mengisi cache,
+  // jadi Coba Lagi berikutnya biasanya jauh lebih cepat.
+  return Promise.race([
+    faceApiPromise,
+    new Promise<never>((_, reject) => {
+      window.setTimeout(
+        () => reject(new Error('FACE_MODEL_TIMEOUT')),
+        FACE_MODEL_LOAD_TIMEOUT_MS
+      );
+    }),
+  ]);
+}
+
+// Panaskan model sedini mungkin (modal Login dibuka / tab Admin dipilih /
+// nomor ID diketik) agar saat klik Lanjut Verifikasi Wajah model sudah siap.
+export function preloadFaceModels(): void {
+  loadFaceModels().catch(() => undefined);
 }
 
 export interface FaceCapture {

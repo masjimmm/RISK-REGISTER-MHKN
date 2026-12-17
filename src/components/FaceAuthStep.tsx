@@ -2,10 +2,13 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Camera, Loader2, ScanFace, ShieldCheck, X } from 'lucide-react';
 import {
   FACE_MATCH_THRESHOLD,
+  FaceModelProgress,
   averageDescriptors,
   captureFaceDescriptor,
   euclideanDistance,
+  getFaceModelProgress,
   loadFaceModels,
+  subscribeFaceModelProgress,
 } from '../lib/faceAuth';
 
 interface FaceAuthStepProps {
@@ -44,6 +47,12 @@ export function FaceAuthStep({
   const [samples, setSamples] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
   const [restartTick, setRestartTick] = useState(0);
+  const [cameraReady, setCameraReady] = useState(false);
+  const [modelProgress, setModelProgress] = useState<FaceModelProgress>(
+    getFaceModelProgress()
+  );
+
+  useEffect(() => subscribeFaceModelProgress(setModelProgress), []);
 
   const stopCamera = useCallback(() => {
     streamRef.current?.getTracks().forEach((track) => track.stop());
@@ -136,7 +145,8 @@ export function FaceAuthStep({
       setPhase('loading');
       setSamples(0);
       setNotice(null);
-      setMessage('Memuat model dan membuka kamera...');
+      setCameraReady(false);
+      setMessage('Membuka kamera dan memuat model wajah...');
       if (!navigator.mediaDevices?.getUserMedia) {
         fail('Browser ini tidak mendukung akses kamera. Gunakan Chrome/Edge terbaru di perangkat berkamera.');
         return;
@@ -175,11 +185,16 @@ export function FaceAuthStep({
         return;
       }
       if (cancelledRef.current) return;
-      setMessage('Kamera aktif. Memuat model pengenalan wajah...');
+      setCameraReady(true);
+      setMessage('Kamera aktif. Menunggu model wajah siap...');
       try {
         await modelsReady;
-      } catch {
-        fail('Gagal memuat model pengenalan wajah. Periksa koneksi internet lalu coba lagi.');
+      } catch (err) {
+        fail(
+          err instanceof Error && err.message === 'FACE_MODEL_TIMEOUT'
+            ? 'Memuat model wajah lebih dari 30 detik. Unduhan tetap berlanjut di belakang layar, jadi tekan Coba Lagi — biasanya jauh lebih cepat. Bila tetap lambat, periksa koneksi internet Anda.'
+            : 'Gagal memuat model pengenalan wajah. Periksa koneksi internet lalu tekan Coba Lagi.'
+        );
         return;
       }
       if (cancelledRef.current) return;
@@ -230,9 +245,23 @@ export function FaceAuthStep({
           <div className="w-[46%] h-[78%] rounded-[50%] border-2 border-dashed border-white/80" />
         </div>
         {phase === 'loading' && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-slate-900/70 text-white text-[11px] font-semibold">
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-slate-900/70 text-white text-[11px] font-semibold px-6 text-center">
             <Loader2 className="w-6 h-6 animate-spin" />
-            <span>Memuat kamera...</span>
+            <span>
+              {!cameraReady
+                ? 'Membuka kamera...'
+                : modelProgress.state === 'ready'
+                  ? 'Kamera aktif, model siap. Menyiapkan pemindaian...'
+                  : `Kamera aktif — memuat model wajah ${modelProgress.percent}%`}
+            </span>
+            {cameraReady && modelProgress.state === 'loading' && (
+              <div className="w-full max-w-[220px] h-1.5 rounded-full bg-white/25 overflow-hidden">
+                <div
+                  className="h-full bg-[#00C853] transition-all duration-300"
+                  style={{ width: `${modelProgress.percent}%` }}
+                />
+              </div>
+            )}
           </div>
         )}
         {phase === 'done' && (
@@ -262,7 +291,9 @@ export function FaceAuthStep({
             : 'bg-sky-50 text-[#003B63] border-sky-200'
         }`}
       >
-        {message}
+        {phase === 'loading' && cameraReady && modelProgress.state === 'loading'
+          ? `Kamera aktif. Memuat model wajah ${modelProgress.percent}% — sekali saja, login berikutnya instan dari cache.`
+          : message}
       </p>
 
       {localOnlyWarning && phase !== 'done' && (

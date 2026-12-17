@@ -8,9 +8,13 @@ import {
   saveFaceDescriptorToSheets,
 } from '../lib/gasSync';
 import {
+  FaceModelProgress,
   clearLocalFaceDescriptor,
+  getFaceModelProgress,
   loadLocalFaceDescriptor,
+  preloadFaceModels,
   saveLocalFaceDescriptor,
+  subscribeFaceModelProgress,
 } from '../lib/faceAuth';
 import { GlassyPinLoginCard } from './GlassyPinLoginCard';
 import { FaceAuthStep } from './FaceAuthStep';
@@ -45,7 +49,17 @@ export function AdminLoginCard({
   const [error, setError] = useState('');
   const [checking, setChecking] = useState(false);
   const [faceStep, setFaceStep] = useState<FaceStepState | null>(null);
+  const [modelProgress, setModelProgress] = useState<FaceModelProgress>(
+    getFaceModelProgress()
+  );
   const inputRef = useRef<HTMLInputElement | null>(null);
+
+  // Preload model wajah sejak modal Login dibuka agar saat klik Lanjut
+  // Verifikasi Wajah model sudah siap (atau hampir siap).
+  useEffect(() => {
+    preloadFaceModels();
+    return subscribeFaceModelProgress(setModelProgress);
+  }, []);
 
   useEffect(() => {
     if (tab === 'admin' && !faceStep) {
@@ -231,7 +245,10 @@ export function AdminLoginCard({
               <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-100/80 border border-slate-200/70 text-xs font-semibold">
                 <button
                   type="button"
-                  onClick={() => setTab('admin')}
+                  onClick={() => {
+                    setTab('admin');
+                    preloadFaceModels();
+                  }}
                   className="px-3 py-2 rounded-lg bg-white text-[#003B63] shadow-sm cursor-pointer"
                 >
                   Admin
@@ -260,6 +277,7 @@ export function AdminLoginCard({
                     onChange={(e) => {
                       setEmployeeId(e.target.value.replace(/\D/g, ''));
                       if (error) setError('');
+                      preloadFaceModels();
                     }}
                     placeholder="Contoh: 2600026"
                     className="w-full px-4 py-3 rounded-xl border border-[#C6DCEB] bg-white font-mono text-base tracking-[0.2em] text-center text-[#003B63] focus:outline-none focus:border-[#005A9C]"
@@ -287,6 +305,32 @@ export function AdminLoginCard({
                   )}
                   <span>{checking ? 'Memeriksa nomor ID...' : 'Lanjut Verifikasi Wajah'}</span>
                 </button>
+
+                {modelProgress.state === 'loading' && (
+                  <div className="space-y-1" role="status">
+                    <div className="h-1.5 rounded-full bg-slate-200 overflow-hidden">
+                      <div
+                        className="h-full bg-[#009E49] transition-all duration-300"
+                        style={{ width: `${modelProgress.percent}%` }}
+                      />
+                    </div>
+                    <p className="text-[11px] text-slate-500 text-center">
+                      Menyiapkan model wajah {modelProgress.percent}% — sekali saja,
+                      login berikutnya instan dari cache.
+                    </p>
+                  </div>
+                )}
+                {modelProgress.state === 'ready' && (
+                  <p className="text-[11px] font-semibold text-[#15803D] text-center" role="status">
+                    Model wajah siap.
+                  </p>
+                )}
+                {modelProgress.state === 'error' && (
+                  <p className="text-[11px] font-medium text-amber-800 text-center" role="status">
+                    Model wajah gagal dimuat. Periksa koneksi, lalu ketik ulang nomor ID
+                    atau klik Lanjut untuk mencoba lagi.
+                  </p>
+                )}
               </form>
 
               <p className="text-[11px] leading-relaxed text-slate-500 text-center">
