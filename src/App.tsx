@@ -206,6 +206,7 @@ function normalizeWorkbookState(raw: unknown): HospitalWorkbookState {
 
         return {
           uid: typeof r.uid === 'string' && r.uid.trim() ? r.uid : `fms-risk-${i + 1}`,
+          riskId: sanitizeHseString(r.riskId, '').trim(),
           riskCategory: r.riskCategory || 'Hazard',
           riskGroup: normalizeRiskGroupName(r.riskGroup),
           risk: sanitizeHseString(r.risk, ''),
@@ -688,7 +689,22 @@ export default function App() {
               }
             });
 
-            const mergedRisks = pulledRisks.map((pulled) => {
+            // Risk ID diketik manual PSQRM; bila backend Sheets belum mengembalikannya,
+            // pertahankan nilai lokal agar tidak hilang saat pull.
+            const localRiskIdByKey = new Map<string, string>();
+            prev.risks.forEach((existing) => {
+              const rid = (existing.riskId || '').trim();
+              if (rid) localRiskIdByKey.set(existing.risk.trim().toLowerCase(), rid);
+            });
+
+            const mergedRisks = pulledRisks.map((pulledRaw) => {
+              const pulled: HospitalRiskRow = (pulledRaw.riskId || '').trim()
+                ? pulledRaw
+                : {
+                    ...pulledRaw,
+                    riskId:
+                      localRiskIdByKey.get(pulledRaw.risk.trim().toLowerCase()) || '',
+                  };
               const hasPulledMulti =
                 Array.isArray(pulled.semesterEvaluations) &&
                 pulled.semesterEvaluations.length > 1;
@@ -847,12 +863,18 @@ export default function App() {
         return;
       }
       setState((prev) => {
-        const exists = prev.risks.some((r) => r.uid === saved.uid);
+        const existing = prev.risks.find((r) => r.uid === saved.uid);
+        // Risk ID hanya boleh diketik/diubah manual oleh PSQRM.
+        // Admin (dan mode lain) hanya melihat: nilai lama dipertahankan apa adanya,
+        // risk baru dari Admin selalu kosong sampai PSQRM mengisinya.
+        const guarded: HospitalRiskRow = isPsqrm
+          ? { ...saved, riskId: (saved.riskId || '').trim() }
+          : { ...saved, riskId: (existing?.riskId || '').trim() };
         const nextState: HospitalWorkbookState = {
           ...prev,
-          risks: exists
-            ? prev.risks.map((r) => (r.uid === saved.uid ? saved : r))
-            : [...prev.risks, saved],
+          risks: existing
+            ? prev.risks.map((r) => (r.uid === saved.uid ? guarded : r))
+            : [...prev.risks, guarded],
         };
         triggerAutoSync(nextState);
         return nextState;
@@ -2070,6 +2092,7 @@ export default function App() {
         defaultPriority={editorDefaultPriority}
         defaultYear={state.metadata.tahun}
         allowEvaluationEdit={isPsqrm}
+        allowRiskIdEdit={isPsqrm}
         onClose={() => setEditorOpen(false)}
         onSave={handleSaveRisk}
       />

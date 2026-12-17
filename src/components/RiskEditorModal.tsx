@@ -56,6 +56,8 @@ interface RiskEditorModalProps {
   defaultPriority?: boolean;
   defaultYear?: string;
   allowEvaluationEdit?: boolean;
+  /** Risk ID hanya boleh diketik manual oleh PSQRM; Admin hanya melihat */
+  allowRiskIdEdit?: boolean;
   onClose: () => void;
   onSave: (risk: HospitalRiskRow) => void;
 }
@@ -214,9 +216,11 @@ export function RiskEditorModal({
   defaultPriority = false,
   defaultYear = String(new Date().getFullYear()),
   allowEvaluationEdit = false,
+  allowRiskIdEdit = false,
   onClose,
   onSave,
 }: RiskEditorModalProps) {
+  const [riskId, setRiskId] = useState('');
   const [riskCategory, setRiskCategory] = useState<RiskCategory>('Hazard');
   const [riskGroup, setRiskGroup] = useState<RiskGroup>('Keselamatan');
   const [risk, setRisk] = useState('');
@@ -256,6 +260,7 @@ export function RiskEditorModal({
   useEffect(() => {
     if (!open) return;
     if (initialRisk) {
+      setRiskId(initialRisk.riskId || '');
       setRiskCategory(initialRisk.riskCategory);
       setRiskGroup(initialRisk.riskGroup);
       setRisk(initialRisk.risk);
@@ -271,6 +276,7 @@ export function RiskEditorModal({
       setSemesterEvaluations(buildInitialEvaluations(initialRisk));
       setRpnAccumulationMode(initialRisk.rpnAccumulationMode ?? 'sum');
     } else {
+      setRiskId('');
       setRiskCategory('Hazard');
       setRiskGroup('Keselamatan');
       setRisk('');
@@ -435,6 +441,7 @@ export function RiskEditorModal({
 
     onSave({
       uid,
+      riskId: riskId.trim(),
       riskCategory,
       riskGroup,
       risk: risk.trim(),
@@ -1199,7 +1206,7 @@ export function RiskEditorModal({
 
           {/* Pilar 5: Measurement KPI (Editable Manual + AI Generator) + Owner + Due Date */}
           <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
-            <div className="md:col-span-6 space-y-1">
+            <div className="md:col-span-5 space-y-1">
               <div className="flex items-center justify-between gap-2">
                 <label htmlFor="field-measurement" className="font-semibold text-slate-700">
                   MEASUREMENT · Indikator, Target, Numerator, Denominator
@@ -1221,7 +1228,7 @@ export function RiskEditorModal({
               />
             </div>
 
-            <label className="md:col-span-4 block">
+            <label className="md:col-span-3 block">
               <span className="font-semibold text-slate-700">RISK OWNER</span>
               <textarea
                 rows={5}
@@ -1230,6 +1237,29 @@ export function RiskEditorModal({
                 placeholder={'1. FMS\n2. HSE\n3. GA'}
                 className="mt-1 w-full px-3 py-2 rounded-xl border border-[#C6DCEB] bg-white focus:outline-none focus:border-[#005A9C]"
               />
+            </label>
+
+            <label className="md:col-span-2 block">
+              <span className="font-semibold text-slate-700">RISK ID</span>
+              <input
+                type="text"
+                value={riskId}
+                onChange={(e) => setRiskId(e.target.value)}
+                disabled={!allowRiskIdEdit}
+                readOnly={!allowRiskIdEdit}
+                placeholder={allowRiskIdEdit ? 'Ketik manual, mis. MHG.O.19' : 'Belum diisi PSQRM'}
+                title={
+                  allowRiskIdEdit
+                    ? 'Ketik Risk ID secara manual'
+                    : 'Risk ID hanya dapat diisi manual oleh Departemen PSQRM; Admin hanya dapat melihat'
+                }
+                className="mt-1 w-full px-3 py-2 rounded-xl border border-[#C6DCEB] bg-white font-mono focus:outline-none focus:border-[#005A9C] disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed"
+              />
+              <span className="mt-1 block text-[10px] leading-snug text-slate-500">
+                {allowRiskIdEdit
+                  ? 'Diisi manual oleh PSQRM, tidak dibuat otomatis.'
+                  : 'Khusus PSQRM · Admin hanya melihat.'}
+              </span>
             </label>
 
             <label className="md:col-span-2 block">

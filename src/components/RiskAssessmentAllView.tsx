@@ -52,6 +52,7 @@ interface AllRiskColumnFilters {
   no: string;
   riskCategory: string;
   riskGroup: string;
+  riskId: string;
   risk: string;
   penyebab: string;
   impactDescription: string;
@@ -67,6 +68,7 @@ const EMPTY_COL_FILTERS: AllRiskColumnFilters = {
   no: '',
   riskCategory: '',
   riskGroup: '',
+  riskId: '',
   risk: '',
   penyebab: '',
   impactDescription: '',
@@ -161,6 +163,7 @@ export function RiskAssessmentAllView({
           r.impactDescription.toLowerCase().includes(q) ||
           r.riskGroup.toLowerCase().includes(q) ||
           r.riskCategory.toLowerCase().includes(q) ||
+          (r.riskId || '').toLowerCase().includes(q) ||
           r.riskOwner.toLowerCase().includes(q) ||
           r.mitigationPlan.toLowerCase().includes(q);
         if (!hitGlobal) return false;
@@ -169,6 +172,7 @@ export function RiskAssessmentAllView({
       if (!matchesText(r.groupNo, colFilters.no)) return false;
       if (!matchesText(r.riskCategory, colFilters.riskCategory)) return false;
       if (!matchesText(r.riskGroup, colFilters.riskGroup)) return false;
+      if (!matchesText(r.riskId || '', colFilters.riskId)) return false;
       if (!matchesText(r.risk, colFilters.risk)) return false;
       if (!matchesText(r.penyebab, colFilters.penyebab)) return false;
       if (!matchesText(r.impactDescription, colFilters.impactDescription)) return false;
@@ -353,6 +357,11 @@ export function RiskAssessmentAllView({
                 >
                   RISK GROUP
                 </th>
+                <th
+                  className={`${mdCol} px-3 py-3 text-center align-middle font-bold border border-[#002D4C] min-w-[110px] max-w-[140px] whitespace-nowrap`}
+                >
+                  RISK ID
+                </th>
                 <th className="px-3 py-3 text-center align-middle font-bold border border-[#002D4C] min-w-[200px] max-w-[240px]">
                   RISK
                 </th>
@@ -427,6 +436,15 @@ export function RiskAssessmentAllView({
                       onChange={(v) => setColFilter('riskGroup', v)}
                       placeholder="Kelompok..."
                       ariaLabel="Filter kolom Risk Group"
+                    />
+                  </th>
+                  <th className={`${mdCol} p-1.5 border border-[#C6DCEB]`}>
+                    <ColumnFilterInput
+                      value={colFilters.riskId}
+                      onChange={(v) => setColFilter('riskId', v)}
+                      placeholder="Risk ID..."
+                      ariaLabel="Filter kolom Risk ID"
+                      align="center"
                     />
                   </th>
                   <th className="p-1.5 border border-[#C6DCEB]">
@@ -525,7 +543,7 @@ export function RiskAssessmentAllView({
               {grouped.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={printOnlyMode ? 12 : 13}
+                    colSpan={printOnlyMode ? 13 : 14}
                     className="px-6 py-10 text-center text-xs text-slate-500 bg-white/70"
                   >
                     Tidak ada data risiko yang sesuai dengan filter saat ini.
@@ -537,7 +555,7 @@ export function RiskAssessmentAllView({
                     {/* Dark Green MFK Group Sub-Header Row */}
                     <tr className="bg-[#2E7D32] text-white font-bold">
                       <td
-                        colSpan={printOnlyMode ? 12 : 13}
+                        colSpan={printOnlyMode ? 13 : 14}
                         className="px-3.5 py-2 text-left text-[11.5px] tracking-wide uppercase border border-[#246628]"
                       >
                         <span className="sticky left-3.5 inline-block sticky-col-print-reset">
@@ -597,6 +615,11 @@ export function RiskAssessmentAllView({
                                 )}
                               </div>
                             )}
+                          </td>
+                          <td
+                            className={`${mdCol} px-3 py-2.5 text-center align-middle font-mono text-xs font-semibold text-[#003B63] border border-slate-200/90 min-w-[110px] max-w-[140px] whitespace-nowrap`}
+                          >
+                            {(item.riskId || '').trim() || '—'}
                           </td>
                           <td className="px-3 py-2.5 text-left align-middle text-[13px] leading-snug text-slate-900 font-medium border border-slate-200/90 min-w-[200px] max-w-[240px] whitespace-pre-line">
                             {item.risk}

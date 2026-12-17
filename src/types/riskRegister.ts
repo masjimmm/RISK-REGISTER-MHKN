@@ -169,6 +169,8 @@ export type RpnAccumulationMode = 'sum' | 'latest';
 
 export interface HospitalRiskRow {
   uid: string;
+  /** Risk ID resmi (mis. MHG.O.19) — diketik manual oleh PSQRM, tidak pernah dibuat otomatis; kosong bila belum diisi */
+  riskId?: string;
   riskCategory: RiskCategory;
   riskGroup: RiskGroup;
   /** Pernyataan risiko lengkap */
