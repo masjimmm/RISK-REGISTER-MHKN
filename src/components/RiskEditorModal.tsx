@@ -230,7 +230,6 @@ export function RiskEditorModal({
   const [likelihood, setLikelihood] = useState<RatingScale>(2);
   const [mitigationPlan, setMitigationPlan] = useState('');
   const [riskOwner, setRiskOwner] = useState('1. FMS\n2. HSE');
-  const [dueDate, setDueDate] = useState(defaultYear);
   const [isPriority, setIsPriority] = useState(defaultPriority);
   const [measurement, setMeasurement] = useState('');
   const [semesterEvaluations, setSemesterEvaluations] = useState<SemesterEvaluationEntry[]>(() =>
@@ -270,7 +269,6 @@ export function RiskEditorModal({
       setLikelihood(initialRisk.likelihood);
       setMitigationPlan(initialRisk.mitigationPlan);
       setRiskOwner(initialRisk.riskOwner);
-      setDueDate(initialRisk.dueDate || defaultYear);
       setIsPriority(initialRisk.isPriority);
       setMeasurement(initialRisk.measurement);
       setSemesterEvaluations(buildInitialEvaluations(initialRisk));
@@ -286,7 +284,6 @@ export function RiskEditorModal({
       setLikelihood(2);
       setMitigationPlan('');
       setRiskOwner('1. FMS\n2. HSE');
-      setDueDate(defaultYear);
       setIsPriority(defaultPriority);
       setMeasurement('');
       setSemesterEvaluations(buildInitialEvaluations(null));
@@ -451,7 +448,7 @@ export function RiskEditorModal({
       likelihood,
       mitigationPlan: mitigationPlan.trim(),
       riskOwner: riskOwner.trim(),
-      dueDate: dueDate.trim() || defaultYear,
+      dueDate: defaultYear,
       isPriority,
       measurement: measurement.trim(),
       implementationSem1: syncedSummary.combinedImplementation,
@@ -1266,11 +1263,15 @@ export function RiskEditorModal({
               <span className="font-semibold text-slate-700">DUE DATE</span>
               <input
                 type="text"
-                value={dueDate}
-                onChange={(e) => setDueDate(e.target.value)}
-                placeholder="2026"
-                className="mt-1 w-full px-3 py-2 rounded-xl border border-[#C6DCEB] bg-white font-mono focus:outline-none focus:border-[#005A9C]"
+                value={defaultYear}
+                readOnly
+                disabled
+                title="Due Date otomatis sama dengan tahun register yang sedang dibuka"
+                className="mt-1 w-full px-3 py-2 rounded-xl border border-[#C6DCEB] bg-slate-100 text-slate-500 font-mono cursor-not-allowed"
               />
+              <span className="mt-1 block text-[10px] leading-snug text-slate-500">
+                Otomatis sama dengan tahun register yang dibuka.
+              </span>
             </label>
           </div>
 

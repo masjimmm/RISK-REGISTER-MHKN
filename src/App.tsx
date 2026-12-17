@@ -931,9 +931,10 @@ export default function App() {
         // Risk ID hanya boleh diketik/diubah manual oleh PSQRM.
         // Admin (dan mode lain) hanya melihat: nilai lama dipertahankan apa adanya,
         // risk baru dari Admin selalu kosong sampai PSQRM mengisinya.
+        // Due Date selalu sama dengan tahun register yang sedang dibuka.
         const guarded: HospitalRiskRow = isPsqrm
-          ? { ...saved, riskId: (saved.riskId || '').trim() }
-          : { ...saved, riskId: (existing?.riskId || '').trim() };
+          ? { ...saved, dueDate: prev.metadata.tahun, riskId: (saved.riskId || '').trim() }
+          : { ...saved, dueDate: prev.metadata.tahun, riskId: (existing?.riskId || '').trim() };
         const nextState: HospitalWorkbookState = {
           ...prev,
           risks: existing
