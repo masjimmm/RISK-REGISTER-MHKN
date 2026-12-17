@@ -19,7 +19,9 @@ type FaceApiModule = typeof import('@vladmandic/face-api');
 
 interface FaceModelDef {
   manifest: string;
-  weightsB64: string;
+  // File weights base64; model recognition dipecah beberapa part agar
+  // lolos batas ukuran push repo, digabung lagi di browser.
+  weightsB64Parts: string[];
   // Ukuran byte kedua file, untuk progres unduhan yang nyata.
   bytes: number;
   net: (faceapi: FaceApiModule) => { loadFromWeightMap: (map: never) => void };
@@ -28,19 +30,24 @@ interface FaceModelDef {
 const FACE_MODELS: FaceModelDef[] = [
   {
     manifest: 'tiny_face_detector_model-weights_manifest.json',
-    weightsB64: 'tiny_face_detector_model.bin.b64',
+    weightsB64Parts: ['tiny_face_detector_model.bin.b64'],
     bytes: 3219 + 257764,
     net: (faceapi) => faceapi.nets.tinyFaceDetector,
   },
   {
     manifest: 'face_landmark_68_tiny_model-weights_manifest.json',
-    weightsB64: 'face_landmark_68_tiny_model.bin.b64',
+    weightsB64Parts: ['face_landmark_68_tiny_model.bin.b64'],
     bytes: 4806 + 102968,
     net: (faceapi) => faceapi.nets.faceLandmark68TinyNet,
   },
   {
     manifest: 'face_recognition_model-weights_manifest.json',
-    weightsB64: 'face_recognition_model.bin.b64',
+    weightsB64Parts: [
+      'face_recognition_model.bin.b64.part00',
+      'face_recognition_model.bin.b64.part01',
+      'face_recognition_model.bin.b64.part02',
+      'face_recognition_model.bin.b64.part03',
+    ],
     bytes: 19615 + 8592044,
     net: (faceapi) => faceapi.nets.faceRecognitionNet,
   },
@@ -142,10 +149,20 @@ async function doLoadFaceModels(): Promise<FaceApiModule> {
     const importPromise = import('@vladmandic/face-api');
     const downloadsPromise = Promise.all(
       FACE_MODELS.map(async (model) => {
-        const [manifestBytes, weightsBytes] = await Promise.all([
+        const [manifestBytes, ...weightsParts] = await Promise.all([
           fetchWithProgress(`${FACE_MODEL_BASE}/${model.manifest}`),
-          fetchWithProgress(`${FACE_MODEL_BASE}/${model.weightsB64}`),
+          ...model.weightsB64Parts.map((part) =>
+            fetchWithProgress(`${FACE_MODEL_BASE}/${part}`)
+          ),
         ]);
+        const weightsBytes = new Uint8Array(
+          weightsParts.reduce((sum, part) => sum + part.byteLength, 0)
+        );
+        let weightsOffset = 0;
+        weightsParts.forEach((part) => {
+          weightsBytes.set(part, weightsOffset);
+          weightsOffset += part.byteLength;
+        });
         return { model, manifestBytes, weightsBytes };
       })
     );
