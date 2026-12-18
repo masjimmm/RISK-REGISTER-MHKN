@@ -423,6 +423,18 @@ export async function savePcraProjectsToSheets(
 ): Promise<{ ok: boolean; message: string }> {
   const rawTarget = (webAppUrl || DEFAULT_GAS_URL).trim();
   const targetUrl = validateGasUrlFormat(rawTarget).valid ? rawTarget : VERIFIED_DEFAULT_GAS_URL;
+  // Preflight wajib: backend lama yang belum mengenal action 'savePcra'
+  // memperlakukan POST tak dikenal sebagai push risk kosong dan menghapus
+  // data risk tahun itu. Jangan pernah POST sebelum backend terbukti
+  // mendukung PCRA.
+  const preflight = await fetchPcraProjects(targetUrl, tahun);
+  if (!preflight.supported) {
+    return {
+      ok: false,
+      message:
+        'Backend Apps Script belum mendukung sinkronisasi PCRA. Redeploy Code.gs terbaru; data PCRA belum dikirim agar data risk aman.',
+    };
+  }
   try {
     const res = await fetch(targetUrl, {
       method: 'POST',
@@ -667,6 +679,26 @@ export async function pushWorkbookToSheets(
 
   if (!isValidAccessPin(pin) && !/^\d{4,12}$/.test(pin.trim())) {
     return { ok: false, message: 'Kredensial akses tidak valid.' };
+  }
+
+  // Guard anti-hapus-massal: daftar risk kosong tidak boleh menimpa tahun
+  // yang di server masih terisi (mis. state lokal belum selesai pull,
+  // baru ganti tahun, atau perangkat baru). Penghapusan risk dilakukan
+  // satu per satu dari daftar yang terisi, bukan lewat push kosong.
+  if (!Array.isArray(state.risks) || state.risks.length === 0) {
+    const server = await executeSinglePull(targetUrl, pin, state.metadata.tahun, {
+      fallbackLatest: false,
+    });
+    const serverCount = server.ok ? (server.data?.risks?.length ?? 0) : -1;
+    if (serverCount !== 0) {
+      return {
+        ok: false,
+        message:
+          serverCount > 0
+            ? `Push kosong dibatalkan: Tahun ${state.metadata.tahun} di Google Sheets masih berisi ${serverCount} risiko. Tarik data terbaru dulu.`
+            : `Push kosong dibatalkan: isi Tahun ${state.metadata.tahun} di Google Sheets tidak dapat dipastikan. Coba lagi setelah koneksi pulih.`,
+      };
+    }
   }
 
   let result = await pushToEndpointWithPinFallback(targetUrl, pin, state);
@@ -1498,6 +1530,9 @@ const GOOGLE_APPS_SCRIPT_LINES: string[] = [
   '      writeAdminUsers_(ssAdmin, cleanAdmins);',
   "      return jsonOut_({ ok: true, admins: cleanAdmins, message: 'Daftar admin tersimpan di Google Sheets.', timestamp: new Date().toISOString() });",
   '    }',
+  "    if (String(payload.action || '') !== '' && String(payload.action || '') !== 'push') {",
+  "      return jsonOut_({ ok: false, error: 'Action tidak dikenal: ' + String(payload.action || '') });",
+  '    }',
   '    if (!isPinAuthorized_(payload.pin)) {',
   "      return jsonOut_({ ok: false, error: 'PIN Admin tidak valid.' });",
   '    }',
@@ -1518,6 +1553,12 @@ const GOOGLE_APPS_SCRIPT_LINES: string[] = [
   "    var sEvalPrioName = 'Evaluasi Semester 1 Risk Priority' + suffix;",
   "    var sEvalAllName = 'Evaluasi Semester 1 All Risk' + suffix;",
   '',
+  '    if (rawRisks.length === 0) {',
+  '      var existingAll = ss.getSheetByName(sAllName);',
+  '      if (existingAll && existingAll.getLastRow() > 6) {',
+  "        return jsonOut_({ ok: false, error: 'Push kosong ditolak: Tahun ' + yr + ' di Google Sheets masih berisi data risiko.' });",
+  '      }',
+  '    }',
   '    var grouped = [];',
   '    RISK_GROUPS.forEach(function(g) {',
   '      var list = rawRisks.filter(function(r) { return normalizeGroup_(r.riskGroup) === g; });',
