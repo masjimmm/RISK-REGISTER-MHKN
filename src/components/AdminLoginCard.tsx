@@ -27,6 +27,60 @@ interface AdminLoginCardProps {
   onClose: () => void;
 }
 
+// Ingatan login Admin terakhir di perangkat/browser ini: hanya ID, nama, dan
+// waktu login sukses. Berlaku 1 jam; verifikasi wajah tetap wajib setiap login.
+const LAST_ADMIN_LOGIN_KEY = 'risk-register:last-admin-login';
+const LAST_ADMIN_LOGIN_TTL_MS = 60 * 60 * 1000;
+
+interface LastAdminLogin {
+  employeeId: string;
+  name: string;
+  loginAt: number;
+}
+
+function readLastAdminLogin(): LastAdminLogin | null {
+  try {
+    const raw = window.localStorage.getItem(LAST_ADMIN_LOGIN_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<LastAdminLogin>;
+    if (
+      typeof parsed.employeeId !== 'string' ||
+      !/^\d{4,12}$/.test(parsed.employeeId) ||
+      typeof parsed.name !== 'string' ||
+      typeof parsed.loginAt !== 'number' ||
+      Date.now() - parsed.loginAt > LAST_ADMIN_LOGIN_TTL_MS ||
+      parsed.loginAt > Date.now()
+    ) {
+      window.localStorage.removeItem(LAST_ADMIN_LOGIN_KEY);
+      return null;
+    }
+    return { employeeId: parsed.employeeId, name: parsed.name, loginAt: parsed.loginAt };
+  } catch {
+    return null;
+  }
+}
+
+function saveLastAdminLogin(admin: AdminUser) {
+  try {
+    const value: LastAdminLogin = {
+      employeeId: admin.employeeId,
+      name: admin.name,
+      loginAt: Date.now(),
+    };
+    window.localStorage.setItem(LAST_ADMIN_LOGIN_KEY, JSON.stringify(value));
+  } catch {
+    // localStorage tidak tersedia: login tetap berjalan normal.
+  }
+}
+
+function clearLastAdminLogin() {
+  try {
+    window.localStorage.removeItem(LAST_ADMIN_LOGIN_KEY);
+  } catch {
+    // abaikan
+  }
+}
+
 interface FaceStepState {
   admin: AdminUser;
   mode: 'enroll' | 'verify';
@@ -53,6 +107,13 @@ export function AdminLoginCard({
     getFaceModelProgress()
   );
   const inputRef = useRef<HTMLInputElement | null>(null);
+  // Admin terakhir yang login sukses < 1 jam lalu di perangkat ini: langsung
+  // ke verifikasi wajah tanpa ketik nomor ID lagi.
+  const [rememberedAdmin, setRememberedAdmin] = useState<LastAdminLogin | null>(
+    () => readLastAdminLogin()
+  );
+  const autoStartRef = useRef(false);
+  const flowTokenRef = useRef(0);
 
   // Preload model wajah sejak modal Login dibuka agar saat klik Lanjut
   // Verifikasi Wajah model sudah siap (atau hampir siap).
@@ -84,67 +145,109 @@ export function AdminLoginCard({
     );
   }
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const clean = employeeId.replace(/\D/g, '');
+  const startFaceFlow = async (clean: string): Promise<boolean> => {
+    const token = flowTokenRef.current;
     const knownAdmin = findAdminByEmployeeId(clean, admins);
     if (!knownAdmin) {
       setError('Nomor ID tidak terdaftar sebagai Admin. Periksa kembali nomor di ID card Anda.');
-      return;
+      return false;
     }
     setError('');
-    setChecking(true);
-    try {
-      // Ambil keadaan terbaru dari Sheets: apakah backend sudah mendukung
-      // data wajah dan apakah wajah admin ini sudah terdaftar.
-      const remote = await fetchAdminUsers(gasUrl);
-      const faceSupported = Boolean(remote?.faceSupported);
-      const remoteAdmin = remote ? findAdminByEmployeeId(clean, remote.admins) : null;
-      const admin = remoteAdmin || knownAdmin;
-      const localDescriptor = loadLocalFaceDescriptor(clean);
+    // Ambil keadaan terbaru dari Sheets: apakah backend sudah mendukung
+    // data wajah dan apakah wajah admin ini sudah terdaftar.
+    const remote = await fetchAdminUsers(gasUrl);
+    if (token !== flowTokenRef.current) return false;
+    const faceSupported = Boolean(remote?.faceSupported);
+    const remoteAdmin = remote ? findAdminByEmployeeId(clean, remote.admins) : null;
+    const admin = remoteAdmin || knownAdmin;
+    const localDescriptor = loadLocalFaceDescriptor(clean);
 
-      if (faceSupported && admin.hasFace) {
-        const fetched = await fetchFaceDescriptor(gasUrl, clean);
-        if (!fetched.ok || !fetched.descriptor) {
-          setError(
-            'Wajah Anda sudah terdaftar tetapi data wajah gagal diambil dari Google Sheets. Periksa koneksi lalu coba lagi; pendaftaran ulang tidak dibuka agar wajah terdaftar tidak tertimpa.'
-          );
-          return;
-        }
-        setFaceStep({
-          admin,
-          mode: 'verify',
-          storedDescriptor: fetched.descriptor,
-          localOnly: false,
-          faceSupported,
-        });
-        return;
+    if (faceSupported && admin.hasFace) {
+      const fetched = await fetchFaceDescriptor(gasUrl, clean);
+      if (token !== flowTokenRef.current) return false;
+      if (!fetched.ok || !fetched.descriptor) {
+        setError(
+          'Wajah Anda sudah terdaftar tetapi data wajah gagal diambil dari Google Sheets. Periksa koneksi lalu coba lagi; pendaftaran ulang tidak dibuka agar wajah terdaftar tidak tertimpa.'
+        );
+        return false;
       }
-
-      if (localDescriptor) {
-        // Wajah terdaftar di perangkat ini (backend belum redeploy atau
-        // belum terunggah). Verifikasi terhadap data lokal.
-        setFaceStep({
-          admin,
-          mode: 'verify',
-          storedDescriptor: localDescriptor,
-          localOnly: true,
-          faceSupported,
-        });
-        return;
-      }
-
       setFaceStep({
         admin,
-        mode: 'enroll',
-        storedDescriptor: null,
-        localOnly: !faceSupported,
+        mode: 'verify',
+        storedDescriptor: fetched.descriptor,
+        localOnly: false,
         faceSupported,
       });
+      return true;
+    }
+
+    if (localDescriptor) {
+      // Wajah terdaftar di perangkat ini (backend belum redeploy atau
+      // belum terunggah). Verifikasi terhadap data lokal.
+      setFaceStep({
+        admin,
+        mode: 'verify',
+        storedDescriptor: localDescriptor,
+        localOnly: true,
+        faceSupported,
+      });
+      return true;
+    }
+
+    setFaceStep({
+      admin,
+      mode: 'enroll',
+      storedDescriptor: null,
+      localOnly: !faceSupported,
+      faceSupported,
+    });
+    return true;
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setChecking(true);
+    try {
+      await startFaceFlow(employeeId.replace(/\D/g, ''));
     } finally {
       setChecking(false);
     }
   };
+
+  const handleSwitchAccount = () => {
+    // Batalkan alur otomatis yang mungkin masih berjalan, hapus ingatan
+    // 1 jam, dan kembali ke input nomor ID.
+    flowTokenRef.current += 1;
+    clearLastAdminLogin();
+    setRememberedAdmin(null);
+    setFaceStep(null);
+    setEmployeeId('');
+    setError('');
+    setChecking(false);
+  };
+
+  // Login sukses < 1 jam lalu di perangkat ini: langsung mulai langkah
+  // Face Recognition untuk admin terakhir (wajah tetap wajib).
+  useEffect(() => {
+    if (!rememberedAdmin || autoStartRef.current) return;
+    autoStartRef.current = true;
+    setEmployeeId(rememberedAdmin.employeeId);
+    setChecking(true);
+    void (async () => {
+      try {
+        const ok = await startFaceFlow(rememberedAdmin.employeeId);
+        if (!ok && flowTokenRef.current === 0) {
+          // Admin terakhir tidak lagi terdaftar / data wajah gagal diambil:
+          // tampilkan form ID agar bisa login manual.
+          setRememberedAdmin(null);
+        }
+      } finally {
+        setChecking(false);
+      }
+    })();
+    // Hanya sekali saat kartu login dibuka.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleFaceVerified = async (descriptor: number[]): Promise<string | null> => {
     if (!faceStep) return null;
@@ -165,6 +268,7 @@ export function AdminLoginCard({
           onFaceStatusChange(admin.employeeId, true);
         }
       }
+      saveLastAdminLogin(admin);
       onUnlockSuccess(admin.employeeId, 'admin', true);
       return null;
     }
@@ -180,6 +284,7 @@ export function AdminLoginCard({
       if (saved.ok) {
         clearLocalFaceDescriptor(admin.employeeId);
         onFaceStatusChange(admin.employeeId, true);
+        saveLastAdminLogin(admin);
         onUnlockSuccess(admin.employeeId, 'admin', true);
         return null;
       }
@@ -229,17 +334,44 @@ export function AdminLoginCard({
           </div>
 
           {faceStep ? (
+            <>
             <FaceAuthStep
               adminName={faceStep.admin.name}
               mode={faceStep.mode}
               storedDescriptor={faceStep.storedDescriptor}
               localOnlyWarning={faceStep.localOnly}
               onVerified={handleFaceVerified}
-              onNoticeDone={() =>
-                onUnlockSuccess(faceStep.admin.employeeId, 'admin', true)
-              }
+              onNoticeDone={() => {
+                saveLastAdminLogin(faceStep.admin);
+                onUnlockSuccess(faceStep.admin.employeeId, 'admin', true);
+              }}
               onCancel={() => setFaceStep(null)}
             />
+            <button
+              type="button"
+              onClick={handleSwitchAccount}
+              className="w-full px-4 py-2.5 rounded-xl bg-white border border-[#C6DCEB] text-[#003B63] text-xs font-semibold cursor-pointer hover:bg-[#F2F8FC]"
+            >
+              Bukan saya / Ganti akun
+            </button>
+            </>
+          ) : rememberedAdmin && checking ? (
+            <div className="space-y-3 text-center">
+              <Loader2 className="w-6 h-6 animate-spin text-[#009E49] mx-auto" />
+              <p className="text-xs text-slate-600 leading-relaxed">
+                Menyiapkan verifikasi wajah untuk{' '}
+                <strong className="text-[#003B63]">{rememberedAdmin.name}</strong>.
+                Anda login di perangkat ini kurang dari 1 jam lalu, jadi nomor ID
+                tidak perlu diketik lagi — verifikasi wajah tetap wajib.
+              </p>
+              <button
+                type="button"
+                onClick={handleSwitchAccount}
+                className="w-full px-4 py-2.5 rounded-xl bg-white border border-[#C6DCEB] text-[#003B63] text-xs font-semibold cursor-pointer hover:bg-[#F2F8FC]"
+              >
+                Bukan saya / Ganti akun
+              </button>
+            </div>
           ) : (
             <>
               <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-100/80 border border-slate-200/70 text-xs font-semibold">
