@@ -39,8 +39,11 @@ import {
   VERIFIED_DEFAULT_GAS_URL,
   buildConnectHtmlFile,
   downloadTextFile,
+  UserAccount,
+  changeUserPassword,
   isValidGasUrl,
   saveFaceDescriptorToSheets,
+  userAdminAction,
   validateGasUrlFormat,
 } from '../lib/gasSync';
 import { clearLocalFaceDescriptor, loadLocalFaceDescriptor } from '../lib/faceAuth';
@@ -53,6 +56,8 @@ interface PinAdminModalProps {
   isAdmin: boolean;
   accessRole: AccessRole;
   ssoUserName?: string | null;
+  userMustChange?: boolean;
+  onUserPasswordChanged?: () => void;
   activePin: string | null;
   admins: AdminUser[];
   currentAdmin: AdminUser | null;
@@ -76,7 +81,12 @@ interface PinAdminModalProps {
     sem2Evaluated: number;
   };
   onNavigateTab?: (tab: ActiveTab) => void;
-  onUnlockSuccess: (pin: string, role: 'admin' | 'psqrm', faceVerified?: boolean) => void;
+  onUnlockSuccess: (
+    pin: string,
+    role: 'admin' | 'psqrm' | 'user',
+    faceVerified?: boolean,
+    user?: UserAccount
+  ) => void;
   onLogout: () => void;
   onSaveGasUrl: (url: string) => void;
   onTestGasUrl: (url: string) => Promise<GasSyncResult>;
@@ -107,6 +117,8 @@ export function PinAdminModal({
   isAdmin,
   accessRole,
   ssoUserName,
+  userMustChange,
+  onUserPasswordChanged,
   activePin,
   admins,
   currentAdmin,
@@ -141,6 +153,17 @@ export function PinAdminModal({
   const [newAdminId, setNewAdminId] = useState('');
   const [adminSaving, setAdminSaving] = useState(false);
   const [adminFeedback, setAdminFeedback] = useState<{ ok: boolean; message: string } | null>(null);
+  const [userAccounts, setUserAccounts] = useState<UserAccount[]>([]);
+  const [userAccountsLoading, setUserAccountsLoading] = useState(false);
+  const [userSaving, setUserSaving] = useState(false);
+  const [userFeedback, setUserFeedback] = useState<{ ok: boolean; message: string } | null>(null);
+  const [newUserName, setNewUserName] = useState('');
+  const [newUserId, setNewUserId] = useState('');
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [passwordSaving, setPasswordSaving] = useState(false);
+  const [passwordFeedback, setPasswordFeedback] = useState<{ ok: boolean; message: string } | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -157,6 +180,19 @@ export function PinAdminModal({
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [open, gasUrl, onClose]);
+
+  useEffect(() => {
+    if (!open || !isAdmin || !activePin) return;
+    let cancelled = false;
+    setUserAccountsLoading(true);
+    void userAdminAction(gasUrl, activePin, 'list').then((result) => {
+      if (cancelled) return;
+      setUserAccountsLoading(false);
+      if (result.ok && result.users) setUserAccounts(result.users);
+      else setUserFeedback({ ok: false, message: result.message });
+    });
+    return () => { cancelled = true; };
+  }, [open, isAdmin, activePin, gasUrl]);
 
   if (!open) return null;
 
@@ -323,6 +359,98 @@ export function PinAdminModal({
     }
   };
 
+
+  const applyUserResult = (result: {
+    ok: boolean;
+    message: string;
+    users?: UserAccount[];
+    generatedPassword?: string;
+    created?: Array<UserAccount & { initialPassword?: string }>;
+  }) => {
+    if (result.users) setUserAccounts(result.users);
+    let message = result.message;
+    if (result.generatedPassword) {
+      message += ` Password baru (tampil sekali, catat sekarang): ${result.generatedPassword}`;
+    }
+    if (result.created && result.created.length > 0) {
+      message +=
+        ' Password awal (tampil sekali, catat sekarang): ' +
+        result.created.map((u) => `${u.name}: ${u.initialPassword || '-'}`).join(' · ');
+    }
+    setUserFeedback({ ok: result.ok, message });
+  };
+
+  const handleSeedUsers = async () => {
+    if (!activePin) return;
+    setUserSaving(true);
+    try {
+      const result = await userAdminAction(gasUrl, activePin, 'seed');
+      applyUserResult({
+        ...result,
+        message: result.ok
+          ? 'User awal dibuat persis daftar Admin dengan password awal acak.'
+          : result.message,
+      });
+    } finally { setUserSaving(false); }
+  };
+
+  const handleAddUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activePin) return;
+    const name = newUserName.trim().toUpperCase();
+    const employeeId = newUserId.replace(/\D/g, '');
+    if (!name || !/^\d{4,12}$/.test(employeeId)) {
+      setUserFeedback({ ok: false, message: 'Nama dan nomor ID User wajib valid.' });
+      return;
+    }
+    setUserSaving(true);
+    try {
+      const result = await userAdminAction(gasUrl, activePin, 'add', { name, employeeId });
+      applyUserResult(result);
+      if (result.ok) { setNewUserName(''); setNewUserId(''); }
+    } finally { setUserSaving(false); }
+  };
+
+  const handleDeleteUser = async (target: UserAccount) => {
+    if (!activePin) return;
+    if (!window.confirm(`Hapus akun User ${target.name} (${target.employeeId})?`)) return;
+    setUserSaving(true);
+    try {
+      applyUserResult(await userAdminAction(gasUrl, activePin, 'delete', { employeeId: target.employeeId }));
+    } finally { setUserSaving(false); }
+  };
+
+  const handleResetUserPassword = async (target: UserAccount) => {
+    if (!activePin) return;
+    if (!window.confirm(`Reset password ${target.name}? Password acak baru akan ditampilkan sekali.`)) return;
+    setUserSaving(true);
+    try {
+      applyUserResult(await userAdminAction(gasUrl, activePin, 'reset', { employeeId: target.employeeId }));
+    } finally { setUserSaving(false); }
+  };
+
+  const handleChangeOwnPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activePin) return;
+    if (newPassword.length < 6) {
+      setPasswordFeedback({ ok: false, message: 'Password baru minimal 6 karakter.' });
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPasswordFeedback({ ok: false, message: 'Konfirmasi password baru tidak sama.' });
+      return;
+    }
+    setPasswordSaving(true);
+    try {
+      const result = await changeUserPassword(gasUrl, activePin, currentPassword, newPassword);
+      setPasswordFeedback(result);
+      if (result.ok) {
+        setCurrentPassword(''); setNewPassword(''); setConfirmPassword('');
+        onUserPasswordChanged?.();
+      }
+    } finally { setPasswordSaving(false); }
+  };
+
   const hasValidUrl = isValidGasUrl(gasUrl);
   const isBusy = syncStatus.state === 'syncing';
 
@@ -348,13 +476,33 @@ export function PinAdminModal({
           <div className="h-1.5 mayapada-accent-bar" />
           <div className="p-6 space-y-4 text-xs">
             <div>
-              <h2 className="text-sm font-bold text-[#003B63]">Mode User (SSO HSE)</h2>
+              <h2 className="text-sm font-bold text-[#003B63]">Mode User</h2>
               <p className="text-slate-500 mt-1">
-                {ssoUserName || 'Pengguna HSE'} — Anda dapat melihat, menambah, dan
+                {ssoUserName || 'Pengguna'} — Anda dapat melihat, menambah, dan
                 mengedit data risk serta PCRA. Panel Admin &amp; Sheets, Kelola Admin,
                 dan pengaturan khusus Admin tidak tersedia untuk peran User.
               </p>
             </div>
+
+            {userMustChange && (
+              <div className="px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-[11px] font-medium text-amber-800">
+                Password Anda masih password awal. Segera ganti di bawah ini.
+              </div>
+            )}
+            <form onSubmit={(e) => void handleChangeOwnPassword(e)} className="space-y-2">
+              <div className="font-bold text-[#003B63]">Ubah Password</div>
+              <input type="password" autoComplete="current-password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} placeholder="Password saat ini" className="w-full px-3 py-2 rounded-xl border border-[#C6DCEB] bg-white text-[11.5px] focus:outline-none focus:border-[#005A9C]" />
+              <input type="password" autoComplete="new-password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder="Password baru (minimal 6 karakter)" className="w-full px-3 py-2 rounded-xl border border-[#C6DCEB] bg-white text-[11.5px] focus:outline-none focus:border-[#005A9C]" />
+              <input type="password" autoComplete="new-password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} placeholder="Ulangi password baru" className="w-full px-3 py-2 rounded-xl border border-[#C6DCEB] bg-white text-[11.5px] focus:outline-none focus:border-[#005A9C]" />
+              {passwordFeedback && (
+                <div role="status" className={`px-3 py-2 rounded-xl text-[11px] font-medium border ${passwordFeedback.ok ? 'bg-emerald-50 text-[#15803D] border-emerald-200' : 'bg-amber-50 text-amber-800 border-amber-200'}`}>
+                  {passwordFeedback.message}
+                </div>
+              )}
+              <button type="submit" disabled={passwordSaving || !currentPassword || !newPassword} className="w-full px-3 py-2 rounded-xl bg-[#009E49] hover:bg-[#007A3D] text-white font-semibold cursor-pointer disabled:opacity-50">
+                {passwordSaving ? 'Menyimpan...' : 'Simpan Password Baru'}
+              </button>
+            </form>
             <div className="flex gap-2">
               <button type="button" onClick={onClose} className="flex-1 px-3 py-2 rounded-xl bg-[#005A9C] text-white font-semibold cursor-pointer">
                 Lanjut Input Data
@@ -768,6 +916,118 @@ export function PinAdminModal({
                     }`}
                   >
                     {adminFeedback.message}
+                  </div>
+                )}
+              </div>
+            </section>
+
+            {/* Kelola User: akun login ID + password (password awal acak) */}
+            <section className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="font-bold text-[#003B63] flex items-center gap-1.5">
+                  <Users className="w-4 h-4 text-[#009E49]" />
+                  <span>Kelola User</span>
+                </div>
+                <span className="text-[11px] font-semibold text-slate-500">
+                  {userAccounts.length} user terdaftar
+                </span>
+              </div>
+              <div className="liquid-glass-inner p-3.5 space-y-3">
+                <p className="text-[11.5px] text-slate-600 leading-relaxed">
+                  User login memakai <strong>nomor ID karyawan + password</strong>, dapat
+                  input data seperti Admin tanpa panel Admin. Password awal acak dan
+                  wajib diganti setelah login pertama. Lupa password: reset di
+                  sini, password acak baru ditampilkan sekali.
+                </p>
+                {userAccountsLoading ? (
+                  <p className="text-[11px] text-slate-500 flex items-center gap-1.5">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" /> Memuat daftar User...
+                  </p>
+                ) : userAccounts.length === 0 ? (
+                  <div className="space-y-2">
+                    <p className="text-[11px] text-slate-500">
+                      Belum ada akun User. Buat user awal persis nama dan jumlah Admin saat ini.
+                    </p>
+                    <button
+                      type="button"
+                      disabled={userSaving}
+                      onClick={() => void handleSeedUsers()}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#009E49] hover:bg-[#007A3D] text-white font-semibold cursor-pointer disabled:opacity-50"
+                    >
+                      <UserPlus className="w-3.5 h-3.5" />
+                      <span>Buat User Awal dari Daftar Admin</span>
+                    </button>
+                  </div>
+                ) : (
+                  <ul className="space-y-1.5">
+                    {userAccounts.map((user) => (
+                      <li
+                        key={user.employeeId}
+                        className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white/85 border border-slate-200/80"
+                      >
+                        <span className="min-w-0">
+                          <span className="block font-bold text-[#003B63] truncate">{user.name}</span>
+                          <span className="block font-mono text-[11px] text-slate-500">ID {user.employeeId}</span>
+                          {user.mustChange && (
+                            <span className="mt-1 inline-flex px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-800 text-[10px] font-bold">
+                              Password awal belum diganti
+                            </span>
+                          )}
+                        </span>
+                        <span className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            disabled={userSaving}
+                            onClick={() => void handleResetUserPassword(user)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white hover:bg-amber-50 border border-slate-200 text-slate-600 hover:text-amber-800 text-[11px] font-semibold cursor-pointer disabled:opacity-40"
+                          >
+                            <RefreshCw className="w-3.5 h-3.5" />
+                            <span>Reset Password</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={userSaving}
+                            onClick={() => void handleDeleteUser(user)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white hover:bg-red-50 border border-slate-200 text-slate-600 hover:text-[#B91C1C] text-[11px] font-semibold cursor-pointer disabled:opacity-40"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>Hapus</span>
+                          </button>
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <form onSubmit={handleAddUser} className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="text"
+                    value={newUserName}
+                    onChange={(e) => setNewUserName(e.target.value)}
+                    placeholder="Nama user baru"
+                    className="flex-1 px-3 py-2 rounded-xl border border-[#C6DCEB] bg-white text-[11.5px] focus:outline-none focus:border-[#005A9C]"
+                  />
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    maxLength={12}
+                    value={newUserId}
+                    onChange={(e) => setNewUserId(e.target.value.replace(/\D/g, ''))}
+                    placeholder="Nomor ID"
+                    className="sm:w-36 px-3 py-2 rounded-xl border border-[#C6DCEB] bg-white font-mono text-[11.5px] focus:outline-none focus:border-[#005A9C]"
+                  />
+                  <button
+                    type="submit"
+                    disabled={userSaving}
+                    className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[#009E49] hover:bg-[#007A3D] text-white font-semibold whitespace-nowrap cursor-pointer disabled:opacity-50"
+                  >
+                    {userSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <UserPlus className="w-3.5 h-3.5" />}
+                    <span>Tambah User</span>
+                  </button>
+                </form>
+                {userFeedback && (
+                  <div role="status" className={`px-3 py-2 rounded-xl text-[11px] font-medium border ${userFeedback.ok ? 'bg-emerald-50 text-[#15803D] border-emerald-200' : 'bg-amber-50 text-amber-800 border-amber-200'}`}>
+                    {userFeedback.message}
                   </div>
                 )}
               </div>

@@ -2,9 +2,11 @@ import React, { useEffect, useRef, useState } from 'react';
 import { IdCard, Loader2, ShieldCheck, X } from 'lucide-react';
 import {
   AdminUser,
+  UserAccount,
   fetchAdminUsers,
   fetchFaceDescriptor,
   findAdminByEmployeeId,
+  loginUserAccount,
   saveFaceDescriptorToSheets,
 } from '../lib/gasSync';
 import {
@@ -22,7 +24,12 @@ import { FaceAuthStep } from './FaceAuthStep';
 interface AdminLoginCardProps {
   admins: AdminUser[];
   gasUrl: string;
-  onUnlockSuccess: (pin: string, role: 'admin' | 'psqrm', faceVerified?: boolean) => void;
+  onUnlockSuccess: (
+    pin: string,
+    role: 'admin' | 'psqrm' | 'user',
+    faceVerified?: boolean,
+    user?: UserAccount
+  ) => void;
   onFaceStatusChange: (employeeId: string, hasFace: boolean) => void;
   onClose: () => void;
 }
@@ -98,8 +105,13 @@ export function AdminLoginCard({
   onFaceStatusChange,
   onClose,
 }: AdminLoginCardProps) {
-  const [tab, setTab] = useState<'admin' | 'psqrm'>('admin');
+  const [tab, setTab] = useState<'admin' | 'user' | 'psqrm'>('admin');
   const [employeeId, setEmployeeId] = useState('');
+  const [userId, setUserId] = useState('');
+  const [userPassword, setUserPassword] = useState('');
+  const [userError, setUserError] = useState('');
+  const [userChecking, setUserChecking] = useState(false);
+  const [showForgot, setShowForgot] = useState(false);
   const [error, setError] = useState('');
   const [checking, setChecking] = useState(false);
   const [faceStep, setFaceStep] = useState<FaceStepState | null>(null);
@@ -214,6 +226,22 @@ export function AdminLoginCard({
     }
   };
 
+  const handleUserSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setUserChecking(true);
+    setUserError('');
+    try {
+      const result = await loginUserAccount(gasUrl, userId.replace(/\D/g, ''), userPassword);
+      if (result.ok && result.sessionToken && result.user) {
+        onUnlockSuccess(result.sessionToken, 'user', false, result.user);
+        return;
+      }
+      setUserError(result.message);
+    } finally {
+      setUserChecking(false);
+    }
+  };
+
   const handleSwitchAccount = () => {
     // Batalkan alur otomatis yang mungkin masih berjalan, hapus ingatan
     // 1 jam, dan kembali ke input nomor ID.
@@ -224,6 +252,11 @@ export function AdminLoginCard({
     setEmployeeId('');
     setError('');
     setChecking(false);
+  };
+
+  const handleSwitchToUser = () => {
+    handleSwitchAccount();
+    setTab('user');
   };
 
   // Login sukses < 1 jam lalu di perangkat ini: langsung mulai langkah
@@ -354,6 +387,13 @@ export function AdminLoginCard({
             >
               Bukan saya / Ganti akun
             </button>
+            <button
+              type="button"
+              onClick={handleSwitchToUser}
+              className="w-full px-4 py-2.5 rounded-xl bg-white border border-[#C6DCEB] text-[#003B63] text-xs font-semibold cursor-pointer hover:bg-[#F2F8FC]"
+            >
+              Login sebagai User (ID + Password)
+            </button>
             </>
           ) : rememberedAdmin && checking ? (
             <div className="space-y-3 text-center">
@@ -371,19 +411,33 @@ export function AdminLoginCard({
               >
                 Bukan saya / Ganti akun
               </button>
+              <button
+                type="button"
+                onClick={handleSwitchToUser}
+                className="w-full px-4 py-2.5 rounded-xl bg-white border border-[#C6DCEB] text-[#003B63] text-xs font-semibold cursor-pointer hover:bg-[#F2F8FC]"
+              >
+                Login sebagai User (ID + Password)
+              </button>
             </div>
           ) : (
             <>
-              <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-100/80 border border-slate-200/70 text-xs font-semibold">
+              <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-slate-100/80 border border-slate-200/70 text-xs font-semibold">
                 <button
                   type="button"
                   onClick={() => {
                     setTab('admin');
                     preloadFaceModels();
                   }}
-                  className="px-3 py-2 rounded-lg bg-white text-[#003B63] shadow-sm cursor-pointer"
+                  className={`px-3 py-2 rounded-lg cursor-pointer ${tab === 'admin' ? 'bg-white text-[#003B63] shadow-sm' : 'text-slate-500 hover:text-[#003B63]'}`}
                 >
                   Admin
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTab('user')}
+                  className={`px-3 py-2 rounded-lg cursor-pointer ${tab === 'user' ? 'bg-white text-[#003B63] shadow-sm' : 'text-slate-500 hover:text-[#003B63]'}`}
+                >
+                  User
                 </button>
                 <button
                   type="button"
@@ -394,6 +448,68 @@ export function AdminLoginCard({
                 </button>
               </div>
 
+              {tab === 'user' ? (
+                <form onSubmit={(e) => void handleUserSubmit(e)} className="space-y-3">
+                  <label className="block space-y-1.5">
+                    <span className="text-[11px] font-bold text-[#003B63]">NOMOR ID KARYAWAN</span>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      autoComplete="username"
+                      spellCheck={false}
+                      maxLength={12}
+                      value={userId}
+                      onChange={(e) => { setUserId(e.target.value.replace(/\D/g, '')); if (userError) setUserError(''); }}
+                      placeholder="Nomor ID karyawan"
+                      className="w-full px-4 py-3 rounded-xl border border-[#C6DCEB] bg-white font-mono text-base tracking-[0.2em] text-center text-[#003B63] focus:outline-none focus:border-[#005A9C]"
+                    />
+                  </label>
+                  <label className="block space-y-1.5">
+                    <span className="text-[11px] font-bold text-[#003B63]">PASSWORD</span>
+                    <input
+                      type="password"
+                      autoComplete="current-password"
+                      value={userPassword}
+                      onChange={(e) => { setUserPassword(e.target.value); if (userError) setUserError(''); }}
+                      placeholder="Password"
+                      className="w-full px-4 py-3 rounded-xl border border-[#C6DCEB] bg-white text-base text-center text-[#003B63] focus:outline-none focus:border-[#005A9C]"
+                    />
+                  </label>
+                  {userError && (
+                    <div role="alert" className="px-3 py-2 rounded-xl bg-red-50 border border-red-200 text-[11px] font-medium text-[#B91C1C] leading-relaxed">
+                      {userError}
+                    </div>
+                  )}
+                  <button
+                    type="submit"
+                    disabled={userId.length < 4 || !userPassword || userChecking}
+                    className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-gradient-to-r from-[#007A3D] to-[#009E49] hover:opacity-95 text-white text-sm font-bold shadow-sm cursor-pointer disabled:opacity-45"
+                  >
+                    {userChecking ? <Loader2 className="w-4 h-4 animate-spin" /> : <ShieldCheck className="w-4 h-4" />}
+                    <span>{userChecking ? 'Memeriksa...' : 'Login sebagai User'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowForgot((v) => !v)}
+                    className="w-full text-[11px] font-semibold text-[#005A9C] hover:underline cursor-pointer"
+                  >
+                    Lupa password?
+                  </button>
+                  {showForgot && (
+                    <p className="text-[11px] leading-relaxed text-slate-500 text-center">
+                      Minta reset password ke Admin FMSGA. Admin mereset lewat panel
+                      Kelola User dan memberikan password acak baru, yang wajib
+                      diganti setelah login.
+                    </p>
+                  )}
+                  <p className="text-[11px] leading-relaxed text-slate-500 text-center">
+                    Password awal diberikan oleh Admin dan wajib diganti setelah login
+                    pertama. User dapat input data seperti Admin, tanpa panel Admin.
+                  </p>
+                </form>
+              ) : (
+              <>
               <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3">
                 <label className="block space-y-1.5">
                   <span className="text-[11px] font-bold text-[#003B63]">NOMOR ID KARYAWAN</span>
@@ -470,6 +586,8 @@ export function AdminLoginCard({
                 wajah pertama kali atau verifikasi wajah. Admin baru dapat ditambahkan
                 oleh Admin yang sudah terdaftar melalui menu Kelola Admin.
               </p>
+              </>
+              )}
             </>
           )}
         </div>

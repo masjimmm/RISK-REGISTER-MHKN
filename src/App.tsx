@@ -134,6 +134,7 @@ interface StoredSession {
   faceVerified: boolean;
   ssoName?: string;
   ssoEmployeeId?: string;
+  userMustChange?: boolean;
 }
 
 function loadStoredSession(): StoredSession | null {
@@ -153,6 +154,7 @@ function loadStoredSession(): StoredSession | null {
       faceVerified: Boolean(parsed.faceVerified),
       ssoName: parsed.ssoName,
       ssoEmployeeId: parsed.ssoEmployeeId,
+      userMustChange: Boolean(parsed.userMustChange),
     };
   } catch {
     return null;
@@ -353,6 +355,9 @@ export default function App() {
   const [activePin, setActivePin] = useState<string | null>(
     () => loadStoredSession()?.pin ?? null
   );
+  const [userMustChange, setUserMustChange] = useState<boolean>(
+    () => Boolean(loadStoredSession()?.userMustChange)
+  );
   const accessRole: AccessRole = useMemo(
     () => resolveAccessRole(activePin, admins),
     [activePin, admins]
@@ -368,7 +373,7 @@ export default function App() {
     () => (isUser ? parseSsoSessionCredential(activePin) : null),
     [isUser, activePin]
   );
-  // User (SSO HSE) boleh input/edit data seperti Admin, termasuk Hapus
+  // User (akun ID+password / SSO HSE) boleh input/edit data seperti Admin, termasuk Hapus
   // Proyek PCRA, tetapi panel Admin & Sheets/Kelola Admin khusus Admin.
   const canEditData = isAdmin || isUser;
   const canEvaluate = isAdmin || isPsqrm || isUser;
@@ -550,7 +555,7 @@ export default function App() {
       return;
     }
     if (isUser) {
-      showToast('Mode User (SSO HSE): input data bisa, panel Admin & pengaturan khusus Admin tidak tersedia.');
+      showToast('Mode User: input data bisa, panel Admin & pengaturan khusus Admin tidak tersedia.');
       return;
     }
     showToast('Mode Lihat Saja · Login Admin pakai nomor ID atau masukkan PIN PSQRM untuk melanjutkan.');
@@ -2564,6 +2569,18 @@ export default function App() {
         isAdmin={isAdmin}
         accessRole={accessRole}
         ssoUserName={ssoUser?.name || null}
+        userMustChange={userMustChange}
+        onUserPasswordChanged={() => {
+          setUserMustChange(false);
+          try {
+            const raw = sessionStorage.getItem(SESSION_PIN_STORAGE_KEY);
+            if (raw) {
+              const parsed = JSON.parse(raw);
+              parsed.userMustChange = false;
+              sessionStorage.setItem(SESSION_PIN_STORAGE_KEY, JSON.stringify(parsed));
+            }
+          } catch { /* ignore */ }
+        }}
         activePin={activePin}
         admins={admins}
         currentAdmin={currentAdmin}
@@ -2589,19 +2606,32 @@ export default function App() {
           }).length,
         }}
         onNavigateTab={setActiveTab}
-        onUnlockSuccess={(pin, role, faceVerified) => {
+        onUnlockSuccess={(pin, role, faceVerified, user) => {
           try {
             sessionStorage.setItem(
               SESSION_PIN_STORAGE_KEY,
-              JSON.stringify({ pin, faceVerified: Boolean(faceVerified) })
+JSON.stringify({
+                pin,
+                faceVerified: Boolean(faceVerified),
+                ssoName: user?.name,
+                ssoEmployeeId: user?.employeeId,
+                userMustChange: Boolean(user?.mustChange),
+              })
             );
           } catch {
             // ignore storage errors
           }
           setActivePin(pin);
-          setAdminModalOpen(false);
+          setUserMustChange(Boolean(user?.mustChange));
+          setAdminModalOpen(role === 'user' && Boolean(user?.mustChange));
           void pullFromGoogleSheets({ silent: true, force: true, actionType: 'AUTO_PULL' });
-          if (role === 'psqrm') {
+          if (role === 'user') {
+            showToast(
+              user?.mustChange
+                ? `Selamat datang, ${user.name}. Mode User aktif — segera ganti password awal Anda.`
+                : `Selamat datang, ${user?.name || 'User'}. Mode User aktif.`
+            );
+          } else if (role === 'psqrm') {
             setActiveTab('dashboard');
             showToast(
               'Mode Departemen PSQRM aktif. Akses Dashboard, Consolidated Risk, Evaluasi Semester, dan PCRA terbuka.'
@@ -2624,12 +2654,13 @@ export default function App() {
             // ignore storage errors
           }
           setActivePin(null);
+          setUserMustChange(false);
           setSyncStatus({ state: 'idle' });
           showToast(
             wasPsqrm
               ? 'Keluar dari Mode Departemen PSQRM. Aplikasi kembali ke Mode Lihat Saja.'
               : wasUser
-                ? 'Keluar dari Mode User (SSO HSE). Aplikasi kembali ke Mode Lihat Saja.'
+                ? 'Keluar dari Mode User. Aplikasi kembali ke Mode Lihat Saja.'
                 : 'Keluar dari Mode Admin. Aplikasi kembali ke Mode Lihat Saja.'
           );
         }}
