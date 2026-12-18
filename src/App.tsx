@@ -825,7 +825,7 @@ export default function App() {
   }, [showToast]);
 
   const triggerAutoSync = useCallback(
-    (nextState: HospitalWorkbookState) => {
+    (nextState: HospitalWorkbookState, options?: { confirmEmpty?: boolean }) => {
       if (!canEvaluate || !activePin || !autoSync || !isValidGasUrl(gasUrl)) return;
       if (autoSyncTimerRef.current) window.clearTimeout(autoSyncTimerRef.current);
       autoSyncTimerRef.current = window.setTimeout(async () => {
@@ -834,7 +834,7 @@ export default function App() {
           message: `Auto-Sync ${nextState.risks.length} risiko ke Google Sheets...`,
           lastSync: prev.lastSync,
         }));
-        const result = await pushWorkbookToSheets(gasUrl, activePin, nextState);
+        const result = await pushWorkbookToSheets(gasUrl, activePin, nextState, options);
         const usedUrl = result.resolvedUrl || gasUrl;
         appendSyncLog('AUTO_SYNC', usedUrl, result, nextState.metadata.tahun);
         if (result.ok) {
@@ -1247,17 +1247,27 @@ export default function App() {
         notifyReadOnlyLock();
         return;
       }
+      const target = state.risks.find((r) => r.uid === uid);
+      const isLastRisk = state.risks.length === 1 && Boolean(target);
+      if (
+        isLastRisk &&
+        !window.confirm(
+          `Ini risk terakhir Tahun ${state.metadata.tahun}. Menghapusnya akan mengosongkan register Tahun ${state.metadata.tahun} secara permanen di Google Sheets. Lanjutkan?`
+        )
+      ) {
+        return;
+      }
       setState((prev) => {
         const nextState: HospitalWorkbookState = {
           ...prev,
           risks: prev.risks.filter((r) => r.uid !== uid),
         };
-        triggerAutoSync(nextState);
+        triggerAutoSync(nextState, isLastRisk ? { confirmEmpty: true } : undefined);
         return nextState;
       });
       showToast('Baris risiko dihapus.');
     },
-    [isAdmin, notifyReadOnlyLock, triggerAutoSync, showToast]
+    [isAdmin, notifyReadOnlyLock, state.risks, state.metadata.tahun, triggerAutoSync, showToast]
   );
 
   const handleUpdateSemesterEvaluation = useCallback(
@@ -1699,11 +1709,19 @@ export default function App() {
   }, [state.metadata.tahun, triggerAutoSync, showToast]);
 
   const handleClearWorkbook = useCallback(() => {
+    if (
+      state.risks.length > 0 &&
+      !window.confirm(
+        `Kosongkan seluruh ${state.risks.length} risiko Tahun ${state.metadata.tahun} secara permanen di Google Sheets?`
+      )
+    ) {
+      return;
+    }
     const empty = createEmptyWorkbookState(state.metadata.tahun);
     setState(empty);
-    triggerAutoSync(empty);
+    triggerAutoSync(empty, { confirmEmpty: true });
     showToast('Data lembar kerja berhasil dikosongkan.');
-  }, [state.metadata.tahun, triggerAutoSync, showToast]);
+  }, [state.metadata.tahun, state.risks.length, triggerAutoSync, showToast]);
 
   /* ======================== EXCEL & PDF EXPORTS ======================== */
 

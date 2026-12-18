@@ -562,7 +562,8 @@ function delayMs(ms: number): Promise<void> {
 async function executeSinglePush(
   targetUrl: string,
   syncPin: string,
-  state: HospitalWorkbookState
+  state: HospitalWorkbookState,
+  options?: { confirmEmpty?: boolean }
 ): Promise<GasSyncResult> {
   const startedAt = Date.now();
   try {
@@ -579,6 +580,9 @@ async function executeSinglePush(
         tahun: state.metadata.tahun,
         metadata: state.metadata,
         risks: state.risks,
+        // Hanya dikirim bila pengguna secara eksplisit mengonfirmasi
+        // penghapusan risk terakhir / pengosongan tahun di aplikasi.
+        ...(options?.confirmEmpty ? { confirmEmpty: true } : {}),
       }),
     });
 
@@ -645,7 +649,8 @@ async function executeSinglePush(
 async function pushToEndpointWithPinFallback(
   targetUrl: string,
   pin: string,
-  state: HospitalWorkbookState
+  state: HospitalWorkbookState,
+  options?: { confirmEmpty?: boolean }
 ): Promise<GasSyncResult> {
   const normalized = normalizePinForAppsScript(pin);
   const candidatePins = Array.from(
@@ -659,7 +664,7 @@ async function pushToEndpointWithPinFallback(
   };
 
   for (let i = 0; i < candidatePins.length; i += 1) {
-    const res = await executeSinglePush(targetUrl, candidatePins[i], state);
+    const res = await executeSinglePush(targetUrl, candidatePins[i], state, options);
     if (res.ok) return res;
     lastResult = res;
     const isPinRejected = /pin/i.test(res.message || '');
@@ -672,7 +677,8 @@ async function pushToEndpointWithPinFallback(
 export async function pushWorkbookToSheets(
   webAppUrl: string,
   pin: string,
-  state: HospitalWorkbookState
+  state: HospitalWorkbookState,
+  options?: { confirmEmpty?: boolean }
 ): Promise<GasSyncResult> {
   const rawTarget = (webAppUrl || DEFAULT_GAS_URL).trim();
   const targetUrl = validateGasUrlFormat(rawTarget).valid ? rawTarget : VERIFIED_DEFAULT_GAS_URL;
@@ -683,9 +689,10 @@ export async function pushWorkbookToSheets(
 
   // Guard anti-hapus-massal: daftar risk kosong tidak boleh menimpa tahun
   // yang di server masih terisi (mis. state lokal belum selesai pull,
-  // baru ganti tahun, atau perangkat baru). Penghapusan risk dilakukan
-  // satu per satu dari daftar yang terisi, bukan lewat push kosong.
-  if (!Array.isArray(state.risks) || state.risks.length === 0) {
+  // baru ganti tahun, atau perangkat baru). Satu-satunya pengecualian:
+  // pengguna menghapus risk terakhir / mengosongkan tahun dan sudah
+  // mengonfirmasinya secara eksplisit di aplikasi (confirmEmpty).
+  if ((!Array.isArray(state.risks) || state.risks.length === 0) && !options?.confirmEmpty) {
     const server = await executeSinglePull(targetUrl, pin, state.metadata.tahun, {
       fallbackLatest: false,
     });
@@ -701,13 +708,13 @@ export async function pushWorkbookToSheets(
     }
   }
 
-  let result = await pushToEndpointWithPinFallback(targetUrl, pin, state);
+  let result = await pushToEndpointWithPinFallback(targetUrl, pin, state, options);
   if (result.ok) return result;
 
   // Retry otomatis sekali jika terjadi gangguan jaringan sementara
   if (!result.httpStatus) {
     await delayMs(900);
-    result = await pushToEndpointWithPinFallback(targetUrl, pin, state);
+    result = await pushToEndpointWithPinFallback(targetUrl, pin, state, options);
     if (result.ok) return result;
   }
 
@@ -716,7 +723,8 @@ export async function pushWorkbookToSheets(
     const verifiedResult = await pushToEndpointWithPinFallback(
       VERIFIED_DEFAULT_GAS_URL,
       pin,
-      state
+      state,
+      options
     );
     if (verifiedResult.ok) return verifiedResult;
   }
@@ -1553,7 +1561,7 @@ const GOOGLE_APPS_SCRIPT_LINES: string[] = [
   "    var sEvalPrioName = 'Evaluasi Semester 1 Risk Priority' + suffix;",
   "    var sEvalAllName = 'Evaluasi Semester 1 All Risk' + suffix;",
   '',
-  '    if (rawRisks.length === 0) {',
+  '    if (rawRisks.length === 0 && payload.confirmEmpty !== true) {',
   '      var existingAll = ss.getSheetByName(sAllName);',
   '      if (existingAll && existingAll.getLastRow() > 6) {',
   "        return jsonOut_({ ok: false, error: 'Push kosong ditolak: Tahun ' + yr + ' di Google Sheets masih berisi data risiko.' });",
