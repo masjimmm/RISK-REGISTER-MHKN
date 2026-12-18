@@ -286,9 +286,38 @@ function loadInitialLocalState(): HospitalWorkbookState {
   }
 }
 
+function loadInitialTab(): ActiveTab {
+  // Deep-link tab, mis. https://riskregisterfmsga.my.id/?tab=pcra langsung
+  // membuka Risk Assessment PCRA (tahun register aktif, 2027).
+  try {
+    const tab = new URLSearchParams(window.location.search).get('tab');
+    if (tab && NAV_ITEMS.some((item) => item.id === tab)) {
+      return tab as ActiveTab;
+    }
+  } catch {
+    // Abaikan; jatuh ke dashboard.
+  }
+  return 'dashboard';
+}
+
 export default function App() {
   const [state, setState] = useState<HospitalWorkbookState>(loadInitialLocalState);
-  const [activeTab, setActiveTab] = useState<ActiveTab>('dashboard');
+  const [activeTab, setActiveTab] = useState<ActiveTab>(loadInitialTab);
+
+  // Jaga URL tetap mencerminkan tab aktif agar tautannya bisa disalin/dibagikan.
+  useEffect(() => {
+    try {
+      const url = new URL(window.location.href);
+      if (activeTab === 'dashboard') {
+        url.searchParams.delete('tab');
+      } else {
+        url.searchParams.set('tab', activeTab);
+      }
+      window.history.replaceState(null, '', url);
+    } catch {
+      // Abaikan bila URL tidak bisa diubah.
+    }
+  }, [activeTab]);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
