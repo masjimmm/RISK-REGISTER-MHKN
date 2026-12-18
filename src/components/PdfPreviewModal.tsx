@@ -924,6 +924,8 @@ export const PdfPreviewModal: React.FC<PdfPreviewModalProps> = ({
                   <div className="flex items-center gap-3.5 min-w-0">
                     <img
                       src={MAYAPADA_LOGO_DATA_URL}
+                      width={1122}
+                      height={329}
                       alt="Mayapada Hospital"
                       className="h-9 sm:h-10 w-auto object-contain shrink-0 select-none"
                     />

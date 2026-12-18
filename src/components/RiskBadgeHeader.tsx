@@ -71,6 +71,8 @@ export function SheetDocumentHeader({
           <div className="shrink-0 flex items-center mayapada-logo-stage">
             <img
               src={MAYAPADA_LOGO_DATA_URL}
+                      width={1122}
+                      height={329}
               alt="Logo Mayapada Hospital"
               className="h-14 sm:h-16 md:h-[72px] w-auto object-contain select-none mayapada-logo-animated"
             />

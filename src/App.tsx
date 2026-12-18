@@ -1916,6 +1916,8 @@ export default function App() {
                   <div className="w-[40px] h-[36px] overflow-hidden flex items-center">
                     <img
                       src={MAYAPADA_LOGO_DATA_URL}
+                      width={1122}
+                      height={329}
                       alt="Mayapada Hospital"
                       className="h-[36px] w-auto max-w-none object-left select-none mayapada-logo-animated"
                     />
@@ -1938,6 +1940,8 @@ export default function App() {
                 <div className="mayapada-logo-stage min-w-0">
                   <img
                     src={MAYAPADA_LOGO_DATA_URL}
+                      width={1122}
+                      height={329}
                     alt="Logo Mayapada Hospital"
                     className="h-12 sm:h-[52px] max-w-[186px] w-auto object-contain select-none mayapada-logo-animated"
                   />
