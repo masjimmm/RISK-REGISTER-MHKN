@@ -5,7 +5,7 @@ export const VERIFIED_DEFAULT_GAS_URL =
 
 export const DEFAULT_GAS_URL = VERIFIED_DEFAULT_GAS_URL;
 
-export type AccessRole = 'viewer' | 'psqrm' | 'admin';
+export type AccessRole = 'viewer' | 'psqrm' | 'admin' | 'user';
 
 export const VALID_ADMIN_PINS = ['6666', '666666'] as const;
 export const VALID_PSQRM_PINS = ['7777', '777777'] as const;
@@ -174,8 +174,93 @@ export function resolveAccessRole(
   // Mode Admin hanya lewat nomor ID karyawan yang sudah verifikasi wajah;
   // PIN Admin lama tidak lagi membuka mode Admin.
   if (findAdminByEmployeeId(credential, admins)) return 'admin';
+  if (isSsoSessionCredential(credential)) return 'user';
   if ((VALID_PSQRM_PINS as readonly string[]).includes(credential.trim())) return 'psqrm';
   return 'viewer';
+}
+
+
+// --- SSO HSE MHKN: peran User (input data seperti Admin, tanpa panel Admin) ---
+export interface SsoUser {
+  name: string;
+  employeeId: string;
+}
+
+export function decodeJwtPayload(token: string): Record<string, unknown> | null {
+  try {
+    const part = token.split('.')[1];
+    if (!part) return null;
+    const b64 = part.replace(/-/g, '+').replace(/_/g, '/');
+    const padded = b64 + '='.repeat((4 - (b64.length % 4)) % 4);
+    return JSON.parse(decodeURIComponent(escape(atob(padded)))) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
+// Pemeriksaan lokal hanya untuk tampilan; server tetap memverifikasi tanda
+// tangan token sesi pada setiap simpan data.
+export function parseSsoSessionCredential(
+  credential: string | null | undefined
+): SsoUser | null {
+  if (!credential) return null;
+  const payload = decodeJwtPayload(credential.trim());
+  if (!payload || payload.typ !== 'rr-session' || payload.role !== 'user') return null;
+  if (Number(payload.exp || 0) * 1000 <= Date.now()) return null;
+  const name = String(payload.name || '').trim();
+  const employeeId = String(payload.employeeId || payload.sub || '').replace(/\D/g, '');
+  if (!name || !/^\d{4,12}$/.test(employeeId)) return null;
+  return { name, employeeId };
+}
+
+export function isSsoSessionCredential(credential: string | null | undefined): boolean {
+  return parseSsoSessionCredential(credential) !== null;
+}
+
+export async function verifySsoLoginToken(
+  webAppUrl: string,
+  token: string
+): Promise<{ ok: boolean; message: string; sessionToken?: string; user?: SsoUser }> {
+  const rawTarget = (webAppUrl || DEFAULT_GAS_URL).trim();
+  const targetUrl = validateGasUrlFormat(rawTarget).valid ? rawTarget : VERIFIED_DEFAULT_GAS_URL;
+  try {
+    // Preflight: jangan POST action baru sebelum backend terbukti mendukung
+    // SSO (pelajaran insiden sinkron PCRA).
+    const sep = targetUrl.includes('?') ? '&' : '?';
+    const statusRes = await fetch(`${targetUrl}${sep}action=ssoStatus&_t=${Date.now()}`, {
+      method: 'GET', cache: 'no-store', redirect: 'follow',
+    });
+    const status = JSON.parse(await statusRes.text()) as {
+      ok?: boolean; ssoSupported?: boolean; configured?: boolean;
+    };
+    if (!status.ok || !status.ssoSupported) {
+      return { ok: false, message: 'Backend Risk Register belum mendukung SSO. Login normal saja.' };
+    }
+    if (!status.configured) {
+      return { ok: false, message: 'SSO belum dikonfigurasi di server Risk Register. Login normal saja.' };
+    }
+    const res = await fetch(targetUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      cache: 'no-store',
+      redirect: 'follow',
+      body: JSON.stringify({ action: 'ssoVerify', token }),
+    });
+    const parsed = JSON.parse(await res.text()) as {
+      ok?: boolean; error?: string; sessionToken?: string; name?: string; employeeId?: string;
+    };
+    if (parsed.ok && parsed.sessionToken && parsed.name && parsed.employeeId) {
+      return {
+        ok: true,
+        message: `Selamat datang, ${parsed.name}. Mode User (SSO HSE) aktif.`,
+        sessionToken: parsed.sessionToken,
+        user: { name: parsed.name, employeeId: parsed.employeeId },
+      };
+    }
+    return { ok: false, message: parsed.error || 'Token SSO ditolak. Login normal saja.' };
+  } catch {
+    return { ok: false, message: 'Gagal memverifikasi SSO. Login normal saja.' };
+  }
 }
 
 export interface AdminUsersResult {
@@ -653,9 +738,10 @@ async function pushToEndpointWithPinFallback(
   options?: { confirmEmpty?: boolean }
 ): Promise<GasSyncResult> {
   const normalized = normalizePinForAppsScript(pin);
-  const candidatePins = Array.from(
-    new Set([normalized, pin.trim(), '666666', '6666', '888888'].filter(Boolean))
-  );
+  // Sesi SSO User tidak boleh jatuh ke PIN Admin cadangan.
+  const candidatePins = isSsoSessionCredential(pin)
+    ? [pin.trim()]
+    : Array.from(new Set([normalized, pin.trim(), '666666', '6666', '888888'].filter(Boolean)));
 
   let lastResult: GasSyncResult = {
     ok: false,
@@ -683,7 +769,7 @@ export async function pushWorkbookToSheets(
   const rawTarget = (webAppUrl || DEFAULT_GAS_URL).trim();
   const targetUrl = validateGasUrlFormat(rawTarget).valid ? rawTarget : VERIFIED_DEFAULT_GAS_URL;
 
-  if (!isValidAccessPin(pin) && !/^\d{4,12}$/.test(pin.trim())) {
+  if (!isValidAccessPin(pin) && !/^\d{4,12}$/.test(pin.trim()) && !isSsoSessionCredential(pin)) {
     return { ok: false, message: 'Kredensial akses tidak valid.' };
   }
 
@@ -742,7 +828,7 @@ async function executeSinglePull(
   try {
     const sep = targetUrl.includes('?') ? '&' : '?';
     const pinParam =
-      !options?.omitPin && pin && pin.trim()
+      !options?.omitPin && pin && pin.trim() && !isSsoSessionCredential(pin)
         ? `&pin=${encodeURIComponent(normalizePinForAppsScript(pin))}`
         : '';
     const tahunParam =
@@ -1112,6 +1198,88 @@ const GOOGLE_APPS_SCRIPT_LINES: string[] = [
   "  SpreadsheetApp.flush();",
   "}",
   "",
+  "// --- SSO HSE MHKN -> Risk Register (peran User) ---",
+  "// Secret bersama HANYA dari Script Properties: SSO_SHARED_SECRET.",
+  "// Tanpa secret, semua token SSO ditolak (fail-closed).",
+  "function ssoSecret_() {",
+  "  try {",
+  "    return String(PropertiesService.getScriptProperties().getProperty('SSO_SHARED_SECRET') || '').trim();",
+  "  } catch (e) { return ''; }",
+  "}",
+  "function b64UrlDecode_(s) {",
+  "  var t = String(s || '').replace(/-/g, '+').replace(/_/g, '/');",
+  "  while (t.length % 4) t += '=';",
+  "  return Utilities.newBlob(Utilities.base64Decode(t)).getDataAsString('UTF-8');",
+  "}",
+  "function b64UrlEncode_(bytes) {",
+  "  return Utilities.base64EncodeWebSafe(bytes).replace(/=+$/, '');",
+  "}",
+  "function timingSafeEqual_(a, b) {",
+  "  a = String(a || ''); b = String(b || '');",
+  "  if (a.length !== b.length) return false;",
+  "  var diff = 0;",
+  "  for (var i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);",
+  "  return diff === 0;",
+  "}",
+  "function verifySsoJwt_(token, expectedTyp) {",
+  "  var secret = ssoSecret_();",
+  "  if (!secret) return { ok: false, configured: false, error: 'SSO belum dikonfigurasi di server Risk Register.' };",
+  "  var parts = String(token || '').trim().split('.');",
+  "  if (parts.length !== 3) return { ok: false, configured: true, error: 'Token SSO tidak valid.' };",
+  "  var header, payload;",
+  "  try {",
+  "    header = JSON.parse(b64UrlDecode_(parts[0]));",
+  "    payload = JSON.parse(b64UrlDecode_(parts[1]));",
+  "  } catch (e) { return { ok: false, configured: true, error: 'Token SSO tidak valid.' }; }",
+  "  if (!header || header.alg !== 'HS256' || header.typ !== 'JWT') {",
+  "    return { ok: false, configured: true, error: 'Token SSO tidak valid.' };",
+  "  }",
+  "  var expectedSig = b64UrlEncode_(Utilities.computeHmacSha256Signature(parts[0] + '.' + parts[1], secret));",
+  "  if (!timingSafeEqual_(expectedSig, parts[2])) {",
+  "    return { ok: false, configured: true, error: 'Tanda tangan token SSO tidak valid.' };",
+  "  }",
+  "  var now = Math.floor(Date.now() / 1000);",
+  "  var iat = Number(payload.iat || 0);",
+  "  var exp = Number(payload.exp || 0);",
+  "  if (!iat || !exp || exp <= now || iat > now + 60) {",
+  "    return { ok: false, configured: true, error: 'Token SSO kedaluwarsa.' };",
+  "  }",
+  "  if (String(payload.typ || '') !== expectedTyp) {",
+  "    return { ok: false, configured: true, error: 'Jenis token SSO tidak valid.' };",
+  "  }",
+  "  if (expectedTyp === 'sso-login') {",
+  "    if (payload.iss !== 'hsemhkn.my.id' || payload.aud !== 'riskregisterfmsga.my.id') {",
+  "      return { ok: false, configured: true, error: 'Token SSO bukan untuk Risk Register.' };",
+  "    }",
+  "    if (exp - iat > 300) return { ok: false, configured: true, error: 'Masa berlaku token SSO melebihi 5 menit.' };",
+  "    if (!String(payload.jti || '').trim()) return { ok: false, configured: true, error: 'Token SSO tidak memiliki jti.' };",
+  "  }",
+  "  if (String(payload.role || '') !== 'user') {",
+  "    return { ok: false, configured: true, error: 'Peran token SSO harus user.' };",
+  "  }",
+  "  var name = String(payload.name || '').trim();",
+  "  var employeeId = String(payload.employeeId || payload.sub || '').replace(/\\D/g, '');",
+  "  if (!name || !/^\\d{4,12}$/.test(employeeId)) {",
+  "    return { ok: false, configured: true, error: 'Identitas token SSO tidak lengkap.' };",
+  "  }",
+  "  return { ok: true, configured: true, payload: payload, name: name, employeeId: employeeId };",
+  "}",
+  "function mintSsoSessionToken_(name, employeeId) {",
+  "  var secret = ssoSecret_();",
+  "  var now = Math.floor(Date.now() / 1000);",
+  "  var header = b64UrlEncode_(Utilities.newBlob(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).getBytes());",
+  "  var payload = b64UrlEncode_(Utilities.newBlob(JSON.stringify({",
+  "    iss: 'riskregisterfmsga.my.id', aud: 'riskregisterfmsga.my.id', typ: 'rr-session',",
+  "    role: 'user', name: name, employeeId: employeeId, sub: employeeId,",
+  "    iat: now, exp: now + 28800,",
+  "    jti: Utilities.getUuid()",
+  "  })).getBytes());",
+  "  var sig = b64UrlEncode_(Utilities.computeHmacSha256Signature(header + '.' + payload, secret));",
+  "  return header + '.' + payload + '.' + sig;",
+  "}",
+  "function isSsoSessionAuthorized_(credential) {",
+  "  return verifySsoJwt_(credential, 'rr-session').ok;",
+  "}",
   'function isAdminAuthorized_(ss, pin) {',
   "  var clean = String(pin || '').trim();",
   '  if (ADMIN_PINS.indexOf(clean) !== -1) return true;',
@@ -1325,6 +1493,9 @@ const GOOGLE_APPS_SCRIPT_LINES: string[] = [
   '    }',
   '',
     '    var ss = SpreadsheetApp.getActiveSpreadsheet();',
+  "    if (String(params.action || '') === 'ssoStatus') {",
+  "      return jsonOut_({ ok: true, ssoSupported: true, configured: Boolean(ssoSecret_()), timestamp: new Date().toISOString() });",
+  "    }",
   "    if (String(params.action || '') === 'admins') {",
   "      return jsonOut_({ ok: true, faceSupported: true, admins: readAdminUsers_(ss), timestamp: new Date().toISOString() });",
   '    }',
@@ -1432,6 +1603,26 @@ const GOOGLE_APPS_SCRIPT_LINES: string[] = [
   '    }',
   '',
     '    var payload = JSON.parse(e.postData.contents);',
+  "    if (String(payload.action || '') === 'ssoVerify') {",
+  "      var ssoCheck = verifySsoJwt_(payload.token, 'sso-login');",
+  "      if (!ssoCheck.ok) {",
+  "        return jsonOut_({ ok: false, ssoSupported: true, configured: ssoCheck.configured, error: ssoCheck.error });",
+  "      }",
+  "      var jtiKey = 'sso_jti_' + Utilities.base64EncodeWebSafe(",
+  "        Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(ssoCheck.payload.jti))",
+  "      ).replace(/=+$/, '');",
+  "      var ssoCache = CacheService.getScriptCache();",
+  "      if (ssoCache.get(jtiKey)) {",
+  "        return jsonOut_({ ok: false, ssoSupported: true, configured: true, error: 'Token SSO sudah pernah dipakai.' });",
+  "      }",
+  "      ssoCache.put(jtiKey, '1', 600);",
+  "      return jsonOut_({",
+  "        ok: true, ssoSupported: true, configured: true, role: 'user',",
+  "        name: ssoCheck.name, employeeId: ssoCheck.employeeId,",
+  "        sessionToken: mintSsoSessionToken_(ssoCheck.name, ssoCheck.employeeId),",
+  "        timestamp: new Date().toISOString()",
+  "      });",
+  "    }",
   "    if (String(payload.action || '') === 'faceDescriptor' || String(payload.action || '') === 'saveFace') {",
   "      var ssFace = SpreadsheetApp.getActiveSpreadsheet();",
   "      var faceId = String(payload.employeeId || '').replace(/\\D/g, '');",

@@ -52,6 +52,7 @@ interface PinAdminModalProps {
   onClose: () => void;
   isAdmin: boolean;
   accessRole: AccessRole;
+  ssoUserName?: string | null;
   activePin: string | null;
   admins: AdminUser[];
   currentAdmin: AdminUser | null;
@@ -105,6 +106,7 @@ export function PinAdminModal({
   onClose,
   isAdmin,
   accessRole,
+  ssoUserName,
   activePin,
   admins,
   currentAdmin,
@@ -334,6 +336,36 @@ export function PinAdminModal({
         onClose={onClose}
       />,
       document.body
+    );
+  }
+
+
+  if (accessRole === 'user') {
+    return (
+      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#003B63]/35 backdrop-blur-sm animate-ios-in no-print">
+        <div className="fixed inset-0" aria-hidden="true" onClick={onClose} />
+        <div role="dialog" aria-modal="true" className="relative z-10 w-full max-w-md liquid-glass-strong overflow-hidden">
+          <div className="h-1.5 mayapada-accent-bar" />
+          <div className="p-6 space-y-4 text-xs">
+            <div>
+              <h2 className="text-sm font-bold text-[#003B63]">Mode User (SSO HSE)</h2>
+              <p className="text-slate-500 mt-1">
+                {ssoUserName || 'Pengguna HSE'} — Anda dapat melihat, menambah, dan
+                mengedit data risk serta PCRA. Panel Admin &amp; Sheets, Kelola Admin,
+                dan pengaturan khusus Admin tidak tersedia untuk peran User.
+              </p>
+            </div>
+            <div className="flex gap-2">
+              <button type="button" onClick={onClose} className="flex-1 px-3 py-2 rounded-xl bg-[#005A9C] text-white font-semibold cursor-pointer">
+                Lanjut Input Data
+              </button>
+              <button type="button" onClick={() => { onLogout(); onClose(); }} className="flex-1 px-3 py-2 rounded-xl bg-white border border-slate-300 text-slate-700 font-semibold cursor-pointer">
+                Keluar
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
     );
   }
 

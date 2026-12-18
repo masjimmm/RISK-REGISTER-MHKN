@@ -78,7 +78,9 @@ import {
   loadSyncLogs,
   pullWorkbookFromSheets,
   pushWorkbookToSheets,
+  parseSsoSessionCredential,
   resolveAccessRole,
+  verifySsoLoginToken,
   saveAdminUsersToSheets,
   saveCachedAdminUsers,
   savePcraProjectsToSheets,
@@ -130,6 +132,8 @@ const LEGACY_SESSION_PIN_STORAGE_KEY = 'fmsga_mhk_session_pin_v1';
 interface StoredSession {
   pin: string;
   faceVerified: boolean;
+  ssoName?: string;
+  ssoEmployeeId?: string;
 }
 
 function loadStoredSession(): StoredSession | null {
@@ -144,7 +148,12 @@ function loadStoredSession(): StoredSession | null {
     if (role === 'viewer') return null;
     // Mode Admin hanya untuk sesi yang sudah verifikasi wajah.
     if (role === 'admin' && !parsed.faceVerified) return null;
-    return { pin: parsed.pin, faceVerified: Boolean(parsed.faceVerified) };
+    return {
+      pin: parsed.pin,
+      faceVerified: Boolean(parsed.faceVerified),
+      ssoName: parsed.ssoName,
+      ssoEmployeeId: parsed.ssoEmployeeId,
+    };
   } catch {
     return null;
   }
@@ -354,10 +363,20 @@ export default function App() {
   );
   const isAdmin = accessRole === 'admin';
   const isPsqrm = accessRole === 'psqrm';
-  const canEvaluate = isAdmin || isPsqrm;
+  const isUser = accessRole === 'user';
+  const ssoUser = useMemo(
+    () => (isUser ? parseSsoSessionCredential(activePin) : null),
+    [isUser, activePin]
+  );
+  // User (SSO HSE) boleh input/edit data seperti Admin, termasuk Hapus
+  // Proyek PCRA, tetapi panel Admin & Sheets/Kelola Admin khusus Admin.
+  const canEditData = isAdmin || isUser;
+  const canEvaluate = isAdmin || isPsqrm || isUser;
   // Munculkan pop-up login otomatis saat masuk / refresh web jika belum login
   const [adminModalOpen, setAdminModalOpen] = useState<boolean>(
-    () => loadStoredSession() === null
+    () =>
+      loadStoredSession() === null &&
+      !new URLSearchParams(window.location.search).get('sso')
   );
 
   // Bersihkan URL lama v1/v2/v3/v4 & selalu default ke DEFAULT_GAS_URL terverifikasi
@@ -530,8 +549,12 @@ export default function App() {
       );
       return;
     }
+    if (isUser) {
+      showToast('Mode User (SSO HSE): input data bisa, panel Admin & pengaturan khusus Admin tidak tersedia.');
+      return;
+    }
     showToast('Mode Lihat Saja · Login Admin pakai nomor ID atau masukkan PIN PSQRM untuk melanjutkan.');
-  }, [isPsqrm, showToast]);
+  }, [isPsqrm, isUser, showToast]);
 
   // Daftar admin dari Google Sheets (sheet "Admin Users"); sebelum Code.gs
   // terbaru ter-deploy, aplikasi memakai dua admin awal + cache lokal.
@@ -554,6 +577,53 @@ export default function App() {
       cancelled = true;
     };
   }, [gasUrl]);
+
+
+  // SSO dari HSE MHKN: ?tab=pcra&sso=TOKEN (satu kali pakai). Token langsung
+  // dibersihkan dari URL, diverifikasi server, lalu sesi User dibuat.
+  // Gagal/kedaluwarsa/belum dikonfigurasi = kembali ke login normal.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const token = params.get('sso');
+    if (!token) return;
+    params.delete('sso');
+    const qs = params.toString();
+    window.history.replaceState(
+      null,
+      '',
+      `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash}`
+    );
+    let cancelled = false;
+    void verifySsoLoginToken(gasUrl, token).then((result) => {
+      if (cancelled) return;
+      if (result.ok && result.sessionToken && result.user) {
+        try {
+          sessionStorage.setItem(
+            SESSION_PIN_STORAGE_KEY,
+            JSON.stringify({
+              pin: result.sessionToken,
+              faceVerified: false,
+              ssoName: result.user.name,
+              ssoEmployeeId: result.user.employeeId,
+            })
+          );
+        } catch {
+          // ignore storage errors
+        }
+        setActivePin(result.sessionToken);
+        setAdminModalOpen(false);
+        showToast(result.message);
+      } else {
+        showToast(result.message);
+        setAdminModalOpen(true);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+    // Hanya sekali saat aplikasi dibuka.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleSaveAdminUsers = useCallback(
     async (next: AdminUser[]): Promise<{ ok: boolean; message: string }> => {
@@ -1179,7 +1249,7 @@ export default function App() {
   const handleSaveRisk = useCallback(
     (saved: HospitalRiskRow) => {
       const isUpdatingExisting = state.risks.some((r) => r.uid === saved.uid);
-      if (!isAdmin && !(isPsqrm && isUpdatingExisting)) {
+      if (!canEditData && !(isPsqrm && isUpdatingExisting)) {
         notifyReadOnlyLock();
         return;
       }
@@ -1210,7 +1280,7 @@ export default function App() {
       });
       showToast('Data risiko berhasil disimpan.');
     },
-    [isAdmin, isPsqrm, state.risks, notifyReadOnlyLock, triggerAutoSync, showToast]
+    [canEditData, isPsqrm, state.risks, notifyReadOnlyLock, triggerAutoSync, showToast]
   );
 
   // Edit Risk ID langsung di sel tabel: khusus PSQRM, diketik manual.
@@ -1244,7 +1314,7 @@ export default function App() {
 
   const handleTogglePriority = useCallback(
     (uid: string) => {
-      if (!isAdmin) {
+      if (!canEditData) {
         notifyReadOnlyLock();
         return;
       }
@@ -1267,12 +1337,12 @@ export default function App() {
           : 'Dikeluarkan dari Risk Priority & Indikator Mutu Prioritas.'
       );
     },
-    [isAdmin, notifyReadOnlyLock, triggerAutoSync, showToast]
+    [canEditData, notifyReadOnlyLock, triggerAutoSync, showToast]
   );
 
   const handleDeleteRisk = useCallback(
     (uid: string) => {
-      if (!isAdmin) {
+      if (!canEditData) {
         notifyReadOnlyLock();
         return;
       }
@@ -1296,7 +1366,7 @@ export default function App() {
       });
       showToast('Baris risiko dihapus.');
     },
-    [isAdmin, notifyReadOnlyLock, state.risks, state.metadata.tahun, triggerAutoSync, showToast]
+    [canEditData, notifyReadOnlyLock, state.risks, state.metadata.tahun, triggerAutoSync, showToast]
   );
 
   const handleUpdateSemesterEvaluation = useCallback(
@@ -1310,9 +1380,9 @@ export default function App() {
       }
     ) => {
       if (!isPsqrm) {
-        if (isAdmin) {
+        if (isAdmin || isUser) {
           showToast(
-            'Evaluasi risiko merupakan ranah Departemen PSQRM. Admin FMSGA tidak diperkenankan mengisi evaluasi sendiri.'
+            'Evaluasi risiko merupakan ranah Departemen PSQRM. Admin/User tidak diperkenankan mengisi evaluasi sendiri.'
           );
         } else {
           showToast('Mode Lihat Saja · Masukkan PIN Departemen PSQRM untuk mengisi evaluasi.');
@@ -1384,7 +1454,7 @@ export default function App() {
         return nextState;
       });
     },
-    [isPsqrm, isAdmin, showToast, triggerAutoSync]
+    [isPsqrm, isAdmin, isUser, showToast, triggerAutoSync]
   );
 
   const handleApplyDecisionRecommendation = useCallback(
@@ -1397,7 +1467,7 @@ export default function App() {
         >
       >
     ) => {
-      if (!isAdmin) {
+      if (!canEditData) {
         notifyReadOnlyLock();
         return;
       }
@@ -1411,7 +1481,7 @@ export default function App() {
       });
       showToast('Rekomendasi kalibrasi AI berhasil diterapkan ke data risiko.');
     },
-    [isAdmin, notifyReadOnlyLock, triggerAutoSync, showToast]
+    [canEditData, notifyReadOnlyLock, triggerAutoSync, showToast]
   );
 
   const handleJumpToRisk = useCallback((target: ComputedHospitalRisk) => {
@@ -1452,43 +1522,43 @@ export default function App() {
 
   const handleAddRegulation = useCallback(
     (reg: ReferenceRegulation) => {
-      if (!isAdmin && !isPsqrm) {
+      if (!canEditData && !isPsqrm) {
         notifyReadOnlyLock();
         return;
       }
       setRegulations((prev) => [reg, ...prev]);
       showToast('Pedoman / aturan baru berhasil ditambahkan.');
     },
-    [isAdmin, isPsqrm, notifyReadOnlyLock, showToast]
+    [canEditData, isPsqrm, notifyReadOnlyLock, showToast]
   );
 
   const handleUpdateRegulation = useCallback(
     (reg: ReferenceRegulation) => {
-      if (!isAdmin) {
+      if (!canEditData) {
         notifyReadOnlyLock();
         return;
       }
       setRegulations((prev) => prev.map((item) => (item.id === reg.id ? reg : item)));
       showToast('Pedoman / aturan berhasil diperbarui.');
     },
-    [isAdmin, notifyReadOnlyLock, showToast]
+    [canEditData, notifyReadOnlyLock, showToast]
   );
 
   const handleDeleteRegulation = useCallback(
     (id: string) => {
-      if (!isAdmin) {
+      if (!canEditData) {
         notifyReadOnlyLock();
         return;
       }
       setRegulations((prev) => prev.filter((item) => item.id !== id));
       showToast('Pedoman / aturan dihapus.');
     },
-    [isAdmin, notifyReadOnlyLock, showToast]
+    [canEditData, notifyReadOnlyLock, showToast]
   );
 
   const handleSaveQualityIndicator = useCallback(
     (item: QualityIndicatorRow) => {
-      if (!isAdmin) {
+      if (!canEditData) {
         const isExistingOrLinked =
           Boolean(item.linkedRiskUid) || qualityIndicators.some((x) => x.id === item.id);
         if (!isPsqrm || !isExistingOrLinked) {
@@ -1509,24 +1579,24 @@ export default function App() {
       });
       showToast('Indikator mutu prioritas berhasil disimpan.');
     },
-    [isAdmin, isPsqrm, qualityIndicators, notifyReadOnlyLock, showToast]
+    [canEditData, isPsqrm, qualityIndicators, notifyReadOnlyLock, showToast]
   );
 
   const handleDeleteQualityIndicator = useCallback(
     (id: string) => {
-      if (!isAdmin) {
+      if (!canEditData) {
         notifyReadOnlyLock();
         return;
       }
       setQualityIndicators((prev) => prev.filter((x) => x.id !== id));
       showToast('Indikator mutu manual dihapus.');
     },
-    [isAdmin, notifyReadOnlyLock, showToast]
+    [canEditData, notifyReadOnlyLock, showToast]
   );
 
   const handleLinkRiskAsPriority = useCallback(
     (uid: string) => {
-      if (!isAdmin) {
+      if (!canEditData) {
         notifyReadOnlyLock();
         return;
       }
@@ -1540,12 +1610,12 @@ export default function App() {
       });
       showToast('Risiko ditandai sebagai Priority dan terhubung ke Indikator Mutu Prioritas.');
     },
-    [isAdmin, notifyReadOnlyLock, triggerAutoSync, showToast]
+    [canEditData, notifyReadOnlyLock, triggerAutoSync, showToast]
   );
 
   const handleUnlinkPriorityRisk = useCallback(
     (uid: string) => {
-      if (!isAdmin) {
+      if (!canEditData) {
         notifyReadOnlyLock();
         return;
       }
@@ -1559,7 +1629,7 @@ export default function App() {
       });
       showToast('Risiko dikeluarkan dari Priority & Indikator Mutu Prioritas.');
     },
-    [isAdmin, notifyReadOnlyLock, triggerAutoSync, showToast]
+    [canEditData, notifyReadOnlyLock, triggerAutoSync, showToast]
   );
 
   const handleOpenLinkedRiskFromIndicator = useCallback((uid: string) => {
@@ -1572,7 +1642,7 @@ export default function App() {
   const handleLinkOrOpenQualityIndicator = useCallback(
     (risk: ComputedHospitalRisk) => {
       if (!risk.isPriority) {
-        if (!isAdmin) {
+        if (!canEditData) {
           notifyReadOnlyLock();
           return;
         }
@@ -1596,12 +1666,12 @@ export default function App() {
         4500
       );
     },
-    [isAdmin, notifyReadOnlyLock, triggerAutoSync, showToast]
+    [canEditData, notifyReadOnlyLock, triggerAutoSync, showToast]
   );
 
   const handleSavePcraProject = useCallback(
     (item: PcraProjectRow) => {
-      if (!isAdmin) {
+      if (!canEditData) {
         notifyReadOnlyLock();
         return;
       }
@@ -1629,7 +1699,7 @@ export default function App() {
       }
       showToast('Kajian Risk Assessment PCRA berhasil disimpan.');
     },
-    [isAdmin, notifyReadOnlyLock, showToast, pcraProjects, state.metadata.tahun, triggerPcraSync]
+    [canEditData, notifyReadOnlyLock, showToast, pcraProjects, state.metadata.tahun, triggerPcraSync]
   );
 
   const handleUpdatePcraResidual = useCallback(
@@ -1639,9 +1709,9 @@ export default function App() {
       patch: { dampakSetelah?: EvalRatingScale; probabilitasSetelah?: EvalRatingScale }
     ) => {
       if (!isPsqrm) {
-        if (isAdmin) {
+        if (isAdmin || isUser) {
           showToast(
-            'Penilaian Setelah Perbaikan (Residual) PCRA merupakan ranah Departemen PSQRM. Admin FMSGA tidak diperkenankan mengisi sendiri.'
+            'Penilaian Setelah Perbaikan (Residual) PCRA merupakan ranah Departemen PSQRM. Admin/User tidak diperkenankan mengisi sendiri.'
           );
         } else {
           showToast(
@@ -1673,12 +1743,12 @@ export default function App() {
       triggerPcraSync(state.metadata.tahun, nextProjects);
       showToast('Penilaian Setelah Perbaikan (Residual) PCRA berhasil diperbarui PSQRM.');
     },
-    [isPsqrm, isAdmin, showToast, pcraProjects, state.metadata.tahun, triggerPcraSync]
+    [isPsqrm, isAdmin, isUser, showToast, pcraProjects, state.metadata.tahun, triggerPcraSync]
   );
 
   const handleDeletePcraProject = useCallback(
     (id: string) => {
-      if (!isAdmin) {
+      if (!canEditData) {
         notifyReadOnlyLock();
         return;
       }
@@ -1687,7 +1757,7 @@ export default function App() {
       triggerPcraSync(state.metadata.tahun, nextProjects);
       showToast('Kajian Risk Assessment PCRA dihapus.');
     },
-    [isAdmin, notifyReadOnlyLock, showToast, pcraProjects, state.metadata.tahun, triggerPcraSync]
+    [canEditData, notifyReadOnlyLock, showToast, pcraProjects, state.metadata.tahun, triggerPcraSync]
   );
 
   /* ======================== BACKUP UTILITIES ======================== */
@@ -2037,7 +2107,7 @@ export default function App() {
                   sidebarCollapsed ? 'lg:hidden' : 'inline'
                 }`}
               >
-                {isAdmin ? currentAdmin?.name || 'Admin' : isPsqrm ? 'PSQRM' : 'Login'}
+                {isAdmin ? currentAdmin?.name || 'Admin' : isUser ? ssoUser?.name || 'User' : isPsqrm ? 'PSQRM' : 'Login'}
               </span>
             </button>
 
@@ -2245,7 +2315,7 @@ export default function App() {
               risks={computedRisks}
               analytics={analytics}
               previousYearSnapshot={yearlySnapshots[prevYearKey]}
-              isAdmin={isAdmin}
+              isAdmin={canEditData}
               onRequireAdmin={notifyReadOnlyLock}
               onInstantDownloadFullPdf={handleInstantDownloadFullPdf}
               onOpenFullPdfPreview={() => handleOpenPdfPreview('full')}
@@ -2262,9 +2332,9 @@ export default function App() {
             <RiskAssessmentAllView
               metadata={state.metadata}
               risks={computedRisks}
-              isAdmin={isAdmin}
+              isAdmin={canEditData}
               isPsqrm={isPsqrm}
-              canEditRisk={isAdmin || isPsqrm}
+              canEditRisk={canEditData || isPsqrm}
               highlightedUid={highlightedUid}
               presetLevel={jumpPresetLevel}
               presetGroup={jumpPresetGroup}
@@ -2292,8 +2362,8 @@ export default function App() {
             <RiskAssessmentPriorityView
               metadata={state.metadata}
               risks={computedRisks}
-              isAdmin={isAdmin}
-              canEditRisk={isAdmin || isPsqrm}
+              isAdmin={canEditData}
+              canEditRisk={canEditData || isPsqrm}
               highlightedUid={highlightedUid}
               onAddPriorityRisk={() => {
                 setEditingRisk(null);
@@ -2346,8 +2416,8 @@ export default function App() {
               metadata={state.metadata}
               risks={computedRisks}
               indicators={qualityIndicators}
-              isAdmin={isAdmin}
-              canEditIndicator={isAdmin || isPsqrm}
+              isAdmin={canEditData}
+              canEditIndicator={canEditData || isPsqrm}
               highlightedIndicatorId={highlightedIndicatorId}
               onSaveIndicator={handleSaveQualityIndicator}
               onDeleteIndicator={handleDeleteQualityIndicator}
@@ -2362,7 +2432,7 @@ export default function App() {
             <PcraView
               metadata={state.metadata}
               projects={pcraProjects}
-              isAdmin={isAdmin}
+              isAdmin={canEditData}
               isPsqrm={isPsqrm}
               onSaveProject={handleSavePcraProject}
               onDeleteProject={handleDeletePcraProject}
@@ -2375,8 +2445,8 @@ export default function App() {
             <ReferensiView
               metadata={state.metadata}
               regulations={regulations}
-              isAdmin={isAdmin}
-              canAddRegulation={isAdmin || isPsqrm}
+              isAdmin={canEditData}
+              canAddRegulation={canEditData || isPsqrm}
               onAddRegulation={handleAddRegulation}
               onUpdateRegulation={handleUpdateRegulation}
               onDeleteRegulation={handleDeleteRegulation}
@@ -2482,7 +2552,7 @@ export default function App() {
       <DecisionAuditModal
         open={auditRisk !== null}
         risk={auditRisk}
-        isAdmin={isAdmin}
+        isAdmin={canEditData}
         onClose={() => setAuditRisk(null)}
         onApplyRecommendation={handleApplyDecisionRecommendation}
         onRequireAdmin={notifyReadOnlyLock}
@@ -2493,6 +2563,7 @@ export default function App() {
         onClose={() => setAdminModalOpen(false)}
         isAdmin={isAdmin}
         accessRole={accessRole}
+        ssoUserName={ssoUser?.name || null}
         activePin={activePin}
         admins={admins}
         currentAdmin={currentAdmin}
@@ -2546,6 +2617,7 @@ export default function App() {
         }}
         onLogout={() => {
           const wasPsqrm = accessRole === 'psqrm';
+          const wasUser = accessRole === 'user';
           try {
             sessionStorage.removeItem(SESSION_PIN_STORAGE_KEY);
           } catch {
@@ -2556,7 +2628,9 @@ export default function App() {
           showToast(
             wasPsqrm
               ? 'Keluar dari Mode Departemen PSQRM. Aplikasi kembali ke Mode Lihat Saja.'
-              : 'Keluar dari Mode Admin. Aplikasi kembali ke Mode Lihat Saja.'
+              : wasUser
+                ? 'Keluar dari Mode User (SSO HSE). Aplikasi kembali ke Mode Lihat Saja.'
+                : 'Keluar dari Mode Admin. Aplikasi kembali ke Mode Lihat Saja.'
           );
         }}
         onSaveGasUrl={handleSaveGasUrl}
