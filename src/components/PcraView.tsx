@@ -982,8 +982,8 @@ export function PcraView({
       {/* Filter Bar — Identical ergonomic structure to Risk Assessment All */}
       {!printOnlyMode && (
         <div className="no-print liquid-glass p-3.5 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2.5">
-            <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[240px]">
+          <div className="toolbar-mobile flex flex-wrap items-center justify-between gap-2.5">
+            <div className="toolbar-controls flex flex-wrap items-center gap-2 flex-1 min-w-[240px]">
               <div className="relative flex-1 min-w-[200px] max-w-xs">
                 <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
@@ -1059,7 +1059,7 @@ export function PcraView({
               )}
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="toolbar-actions flex items-center gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => setShowAllColsMobile((v) => !v)}
