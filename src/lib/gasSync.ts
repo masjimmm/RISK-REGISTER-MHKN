@@ -1,4 +1,4 @@
-import { HospitalWorkbookState } from '../types/riskRegister';
+import { HospitalWorkbookState, PcraProjectRow } from '../types/riskRegister';
 
 export const VERIFIED_DEFAULT_GAS_URL =
   'https://script.google.com/macros/s/AKfycbywZA41Dwky3oeCWtxxMCoMVqW0bi06MdGXSi5BdcioYTd6gm2kBDiY-GhOv6Jc5gEIyQ/exec';
@@ -343,6 +343,110 @@ export async function saveFaceDescriptorToSheets(
       };
     }
     return { ok: false, message: parsed.error || parsed.message || 'Gagal menyimpan data wajah.' };
+  } catch (err) {
+    return {
+      ok: false,
+      message:
+        err instanceof Error
+          ? `Gagal terhubung ke Google Apps Script: ${err.message}`
+          : 'Gagal terhubung ke Google Apps Script.',
+    };
+  }
+}
+
+// --- Sinkronisasi PCRA ke Google Sheets (sheet "PCRA <tahun>") ---
+// hasData=false berarti sheet tahun itu belum pernah dibuat di Sheets,
+// sehingga data lokal perangkat boleh diunggah (migrasi) dan tidak ditimpa
+// kosong. hasData=true berarti Sheets adalah sumber kebenaran, termasuk
+// bila daftar proyeknya kosong karena semua proyek sudah dihapus.
+export interface PcraSyncResult {
+  ok: boolean;
+  supported: boolean;
+  hasData: boolean;
+  projects: PcraProjectRow[];
+  message: string;
+}
+
+export async function fetchPcraProjects(
+  webAppUrl: string,
+  tahun: string
+): Promise<PcraSyncResult> {
+  const rawTarget = (webAppUrl || DEFAULT_GAS_URL).trim();
+  const targetUrl = validateGasUrlFormat(rawTarget).valid ? rawTarget : VERIFIED_DEFAULT_GAS_URL;
+  try {
+    const sep = targetUrl.includes('?') ? '&' : '?';
+    const res = await fetch(
+      `${targetUrl}${sep}action=pcra&tahun=${encodeURIComponent(tahun)}&_t=${Date.now()}`,
+      { method: 'GET', cache: 'no-store', redirect: 'follow' }
+    );
+    const parsed = JSON.parse(await res.text()) as {
+      ok?: boolean;
+      pcraSupported?: boolean;
+      hasData?: boolean;
+      projects?: unknown;
+      error?: string;
+    };
+    if (!parsed.ok || !parsed.pcraSupported) {
+      return {
+        ok: false,
+        supported: Boolean(parsed.pcraSupported),
+        hasData: false,
+        projects: [],
+        message:
+          parsed.error ||
+          'Backend Apps Script belum mendukung sinkronisasi PCRA. Redeploy Code.gs terbaru.',
+      };
+    }
+    return {
+      ok: true,
+      supported: true,
+      hasData: Boolean(parsed.hasData),
+      projects: Array.isArray(parsed.projects) ? (parsed.projects as PcraProjectRow[]) : [],
+      message: 'Data PCRA dimuat dari Google Sheets.',
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      supported: false,
+      hasData: false,
+      projects: [],
+      message: err instanceof Error ? err.message : 'Gagal terhubung ke Google Apps Script.',
+    };
+  }
+}
+
+export async function savePcraProjectsToSheets(
+  webAppUrl: string,
+  credential: string,
+  tahun: string,
+  projects: PcraProjectRow[]
+): Promise<{ ok: boolean; message: string }> {
+  const rawTarget = (webAppUrl || DEFAULT_GAS_URL).trim();
+  const targetUrl = validateGasUrlFormat(rawTarget).valid ? rawTarget : VERIFIED_DEFAULT_GAS_URL;
+  try {
+    const res = await fetch(targetUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      cache: 'no-store',
+      redirect: 'follow',
+      body: JSON.stringify({ action: 'savePcra', pin: credential, tahun, projects }),
+    });
+    const parsed = JSON.parse(await res.text()) as {
+      ok?: boolean;
+      pcraSupported?: boolean;
+      message?: string;
+      error?: string;
+    };
+    if (parsed.ok && parsed.pcraSupported) {
+      return { ok: true, message: parsed.message || 'Data PCRA tersimpan di Google Sheets.' };
+    }
+    return {
+      ok: false,
+      message:
+        parsed.error ||
+        parsed.message ||
+        'Backend Apps Script belum mendukung sinkronisasi PCRA. Redeploy Code.gs terbaru.',
+    };
   } catch (err) {
     return {
       ok: false,
@@ -1127,6 +1231,46 @@ const GOOGLE_APPS_SCRIPT_LINES: string[] = [
   '  return { tahun: detectedYear, metadata: metadata, risks: risks };',
   '}',
   '',
+  "function readPcraProjects_(ss, year) {",
+  "  var sheet = ss.getSheetByName('PCRA ' + year);",
+  "  if (!sheet) return { hasData: false, projects: [] };",
+  "  var projects = [];",
+  "  if (sheet.getLastRow() >= 3) {",
+  "    var vals = sheet.getRange(3, 1, sheet.getLastRow() - 2, 12).getValues();",
+  "    vals.forEach(function(row) {",
+  "      var raw = String(row[11] || '').trim();",
+  "      if (!raw) return;",
+  "      try {",
+  "        var proj = JSON.parse(raw);",
+  "        if (proj && typeof proj === 'object' && String(proj.id || '').trim()) projects.push(proj);",
+  "      } catch (e) {}",
+  "    });",
+  "  }",
+  "  return { hasData: true, projects: projects };",
+  "}",
+  "",
+  "function writePcraProjects_(ss, year, projects) {",
+  "  var sheet = getOrCreateSheet_(ss, 'PCRA ' + year);",
+  "  sheet.clear();",
+  "  sheet.getRange('A1:L1').merge().setValue('IDENTIFIKASI RISIKO PRE CONSTRUCTION RISK ASSESSMENT (PCRA) TAHUN ' + year).setFontWeight('bold').setFontSize(13).setFontColor('#003B63');",
+  "  var headers = ['ID', 'KODE', 'NAMA PROYEK', 'LOKASI', 'KONTRAKTOR', 'PIC', 'PERIODE', 'TIPE KONSTRUKSI', 'KELOMPOK PASIEN', 'STATUS', 'JUMLAH BARIS', 'DATA JSON'];",
+  "  sheet.getRange(2, 1, 1, 12).setValues([headers]).setBackground('#003B63').setFontColor('#FFFFFF').setFontWeight('bold');",
+  "  if (projects.length > 0) {",
+  "    var rows = projects.map(function(p) {",
+  "      return [",
+  "        String(p.id || ''), String(p.kode || ''), String(p.namaProyek || ''),",
+  "        String(p.lokasi || ''), String(p.kontraktor || ''), String(p.pic || ''),",
+  "        String(p.periode || ''), String(p.tipeKonstruksi || ''),",
+  "        String(p.kelompokPasien || ''), String(p.status || ''),",
+  "        Array.isArray(p.items) ? p.items.length : 0, JSON.stringify(p)",
+  "      ];",
+  "    });",
+  "    var rng = sheet.getRange(3, 1, rows.length, 12);",
+  "    rng.setNumberFormat('@');",
+  "    rng.setValues(rows);",
+  "  }",
+  "  SpreadsheetApp.flush();",
+  "}",
   'function doGet(e) {',
   '  try {',
   '    var params = (e && e.parameter) ? e.parameter : {};',
@@ -1144,6 +1288,21 @@ const GOOGLE_APPS_SCRIPT_LINES: string[] = [
   "    if (String(params.action || '') === 'admins') {",
   "      return jsonOut_({ ok: true, faceSupported: true, admins: readAdminUsers_(ss), timestamp: new Date().toISOString() });",
   '    }',
+  "    if (String(params.action || '') === 'pcra') {",
+  "      var pcraYear = String(params.tahun || params.year || '').trim();",
+  "      if (!/^\\d{4}$/.test(pcraYear)) {",
+  "        return jsonOut_({ ok: false, pcraSupported: true, error: 'Tahun PCRA tidak valid.' });",
+  "      }",
+  "      var pcraData = readPcraProjects_(ss, pcraYear);",
+  "      return jsonOut_({",
+  "        ok: true,",
+  "        pcraSupported: true,",
+  "        tahun: pcraYear,",
+  "        hasData: pcraData.hasData,",
+  "        projects: pcraData.projects,",
+  "        timestamp: new Date().toISOString()",
+  "      });",
+  "    }",
   '    var sheets = ss.getSheets();',
   '    var availableYears = [];',
   '',
@@ -1276,6 +1435,43 @@ const GOOGLE_APPS_SCRIPT_LINES: string[] = [
   "      });",
   "      writeAdminUsers_(ssFace, updatedAdmins);",
   "      return jsonOut_({ ok: true, message: payload.descriptor === null ? 'Data wajah berhasil direset. Admin tersebut mendaftarkan wajah lagi pada login berikutnya.' : 'Data wajah tersimpan permanen di Google Sheets.', timestamp: new Date().toISOString() });",
+  "    }",
+  "    if (String(payload.action || '') === 'savePcra') {",
+  "      if (!isPinAuthorized_(payload.pin)) {",
+  "        return jsonOut_({ ok: false, pcraSupported: true, error: 'Hanya Admin/PSQRM yang dapat menyimpan data PCRA.' });",
+  "      }",
+  "      var savePcraYear = String(payload.tahun || payload.year || '').trim();",
+  "      if (!/^\\d{4}$/.test(savePcraYear)) {",
+  "        return jsonOut_({ ok: false, pcraSupported: true, error: 'Tahun PCRA tidak valid.' });",
+  "      }",
+  "      var rawPcraProjects = Array.isArray(payload.projects) ? payload.projects : null;",
+  "      if (!rawPcraProjects || rawPcraProjects.length > 200) {",
+  "        return jsonOut_({ ok: false, pcraSupported: true, error: 'Data proyek PCRA tidak valid.' });",
+  "      }",
+  "      var cleanPcraProjects = [];",
+  "      var seenPcra = {};",
+  "      for (var pi = 0; pi < rawPcraProjects.length; pi++) {",
+  "        var proj = rawPcraProjects[pi];",
+  "        if (!proj || typeof proj !== 'object') {",
+  "          return jsonOut_({ ok: false, pcraSupported: true, error: 'Data proyek PCRA tidak valid.' });",
+  "        }",
+  "        var projId = String(proj.id || '').trim();",
+  "        if (!projId || seenPcra[projId] || JSON.stringify(proj).length > 45000) {",
+  "          return jsonOut_({ ok: false, pcraSupported: true, error: 'Data proyek PCRA tidak valid atau terlalu besar.' });",
+  "        }",
+  "        seenPcra[projId] = true;",
+  "        cleanPcraProjects.push(proj);",
+  "      }",
+  "      var ssPcra = SpreadsheetApp.getActiveSpreadsheet();",
+  "      writePcraProjects_(ssPcra, savePcraYear, cleanPcraProjects);",
+  "      return jsonOut_({",
+  "        ok: true,",
+  "        pcraSupported: true,",
+  "        tahun: savePcraYear,",
+  "        projectCount: cleanPcraProjects.length,",
+  "        message: 'Data PCRA Tahun ' + savePcraYear + ' tersimpan di Google Sheets (' + cleanPcraProjects.length + ' proyek).',",
+  "        timestamp: new Date().toISOString()",
+  "      });",
   "    }",
   "    if (String(payload.action || '') === 'saveAdmins') {",
   '      var ssAdmin = SpreadsheetApp.getActiveSpreadsheet();',

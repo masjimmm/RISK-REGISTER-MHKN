@@ -69,6 +69,7 @@ import {
   SyncLogEntry,
   createSyncLogEntry,
   fetchAdminUsers,
+  fetchPcraProjects,
   findAdminByEmployeeId,
   formatGasUrlShort,
   isValidGasUrl,
@@ -79,6 +80,7 @@ import {
   resolveAccessRole,
   saveAdminUsersToSheets,
   saveCachedAdminUsers,
+  savePcraProjectsToSheets,
   saveSyncLogs,
   testGasEndpointConnection,
 } from './lib/gasSync';
@@ -119,6 +121,8 @@ const SIDEBAR_STORAGE_KEY = 'hse_mhk_sidebar_collapsed_v1';
 const REGULATIONS_STORAGE_KEY = 'hse_mhk_regulations_v1';
 const QUALITY_INDICATORS_STORAGE_KEY = 'fmsga_mhk_indikator_mutu_v1';
 const PCRA_PROJECTS_STORAGE_KEY = 'fmsga_mhk_pcra_v1';
+const PCRA_SYNCED_YEARS_STORAGE_KEY = 'fmsga_mhk_pcra_synced_years_v1';
+const PCRA_SEED_PROJECT_ID = 'pcra-cssd-autoclave';
 const YEARLY_TREND_STORAGE_KEY = 'fmsga_mhk_yearly_trend_v1';
 const SESSION_PIN_STORAGE_KEY = 'fmsga_mhk_session_pin_v2';
 const LEGACY_SESSION_PIN_STORAGE_KEY = 'fmsga_mhk_session_pin_v1';
@@ -440,12 +444,16 @@ export default function App() {
       if (!raw) return { [currentYear]: createDefaultPcraProjects(currentYear) };
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) {
-        return { [currentYear]: normalizePcraProjects(parsed, currentYear) };
+        return {
+          [currentYear]:
+            parsed.length > 0 ? normalizePcraProjects(parsed, currentYear) : [],
+        };
       }
       if (parsed && typeof parsed === 'object') {
         const byYear: Record<string, PcraProjectRow[]> = {};
         Object.entries(parsed as Record<string, unknown>).forEach(([yr, list]) => {
-          byYear[yr] = Array.isArray(list) ? normalizePcraProjects(list, yr) : [];
+          byYear[yr] =
+            Array.isArray(list) && list.length > 0 ? normalizePcraProjects(list, yr) : [];
         });
         return byYear;
       }
@@ -599,6 +607,143 @@ export default function App() {
       // ignore storage quota errors
     }
   }, [pcraProjectsByYear]);
+
+  /* ======================== PCRA GOOGLE SHEETS SYNC ======================== */
+  // PCRA tersimpan per tahun di sheet "PCRA <tahun>". Bila sheet tahun itu
+  // belum pernah dibuat, data lokal perangkat diunggah (migrasi) — tidak
+  // ditimpa kosong. Bila sheet sudah ada, Sheets sumber kebenaran, kecuali
+  // perangkat ini belum pernah sinkron dan punya proyek lokal yang belum ada
+  // di Sheets: proyek itu digabung lalu diunggah agar tidak hilang.
+  const pcraProjectsByYearRef = useRef(pcraProjectsByYear);
+  useEffect(() => {
+    pcraProjectsByYearRef.current = pcraProjectsByYear;
+  }, [pcraProjectsByYear]);
+  const pcraReadyYearsRef = useRef<Set<string>>(new Set());
+  const pcraPendingRef = useRef<Record<string, PcraProjectRow[]>>({});
+  const pcraPullAttemptedRef = useRef<Set<string>>(new Set());
+
+  const isPcraYearSynced = useCallback((yr: string): boolean => {
+    try {
+      const raw = localStorage.getItem(PCRA_SYNCED_YEARS_STORAGE_KEY);
+      const list = raw ? (JSON.parse(raw) as unknown) : [];
+      return Array.isArray(list) && list.includes(yr);
+    } catch {
+      return false;
+    }
+  }, []);
+
+  const markPcraYearSynced = useCallback((yr: string) => {
+    try {
+      const raw = localStorage.getItem(PCRA_SYNCED_YEARS_STORAGE_KEY);
+      const list = raw ? (JSON.parse(raw) as unknown) : [];
+      const years = Array.isArray(list) ? list.filter((y) => typeof y === 'string') : [];
+      if (!years.includes(yr)) years.push(yr);
+      localStorage.setItem(PCRA_SYNCED_YEARS_STORAGE_KEY, JSON.stringify(years));
+    } catch {
+      // abaikan error penyimpanan
+    }
+  }, []);
+
+  const pushPcraToSheets = useCallback(
+    async (yr: string, projects: PcraProjectRow[]): Promise<boolean> => {
+      if (!activePin || !canEvaluate) return false;
+      const result = await savePcraProjectsToSheets(gasUrl, activePin, yr, projects);
+      if (result.ok) {
+        markPcraYearSynced(yr);
+      } else {
+        showToast(`Sinkronisasi PCRA gagal: ${result.message}`);
+      }
+      return result.ok;
+    },
+    [activePin, canEvaluate, gasUrl, markPcraYearSynced, showToast]
+  );
+
+  const triggerPcraSync = useCallback(
+    (yr: string, projects: PcraProjectRow[]) => {
+      if (!activePin || !canEvaluate) return;
+      if (!pcraReadyYearsRef.current.has(yr)) {
+        pcraPendingRef.current[yr] = projects;
+        return;
+      }
+      void pushPcraToSheets(yr, projects);
+    },
+    [activePin, canEvaluate, pushPcraToSheets]
+  );
+
+  useEffect(() => {
+    const yr = state.metadata.tahun;
+    const attemptKey = `${yr}:${activePin && canEvaluate ? 'auth' : 'viewer'}`;
+    if (pcraPullAttemptedRef.current.has(attemptKey)) return;
+    pcraPullAttemptedRef.current.add(attemptKey);
+    let cancelled = false;
+    void (async () => {
+      const result = await fetchPcraProjects(gasUrl, yr);
+      if (cancelled) return;
+      const local = pcraProjectsByYearRef.current[yr] ?? [];
+      const seedOnly = local.length === 1 && local[0].id === PCRA_SEED_PROJECT_ID;
+      let finalProjects: PcraProjectRow[] | null = null;
+      let shouldPush = false;
+
+      if (result.ok && result.hasData) {
+        const remote =
+          result.projects.length > 0 ? normalizePcraProjects(result.projects, yr) : [];
+        const remoteIds = new Set(remote.map((p) => p.id));
+        const localOnly = seedOnly
+          ? []
+          : local.filter((p) => !remoteIds.has(p.id));
+        if (!isPcraYearSynced(yr) && localOnly.length > 0) {
+          finalProjects = [...localOnly, ...remote];
+          shouldPush = true;
+        } else {
+          finalProjects = remote;
+          markPcraYearSynced(yr);
+        }
+      } else if (result.ok && !result.hasData) {
+        if (!seedOnly && local.length > 0) {
+          finalProjects = local;
+          shouldPush = true;
+        }
+      }
+
+      if (finalProjects) {
+        const pending = pcraPendingRef.current[yr];
+        if (pending) {
+          const pendingIds = new Set(pending.map((p) => p.id));
+          finalProjects = [
+            ...pending,
+            ...finalProjects.filter((p) => !pendingIds.has(p.id)),
+          ];
+          shouldPush = true;
+          delete pcraPendingRef.current[yr];
+        }
+        const settled = finalProjects;
+        setPcraProjectsByYear((prev) => ({ ...prev, [yr]: settled }));
+        pcraReadyYearsRef.current.add(yr);
+        if (shouldPush && activePin && canEvaluate) {
+          const ok = await pushPcraToSheets(yr, settled);
+          if (ok && !isPcraYearSynced(yr)) markPcraYearSynced(yr);
+        }
+      } else {
+        pcraReadyYearsRef.current.add(yr);
+        const pending = pcraPendingRef.current[yr];
+        if (pending) {
+          delete pcraPendingRef.current[yr];
+          if (activePin && canEvaluate) void pushPcraToSheets(yr, pending);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    state.metadata.tahun,
+    gasUrl,
+    activePin,
+    canEvaluate,
+    isPcraYearSynced,
+    markPcraYearSynced,
+    pushPcraToSheets,
+  ]);
 
   useEffect(() => {
     try {
@@ -1429,7 +1574,8 @@ export default function App() {
         notifyReadOnlyLock();
         return;
       }
-      setPcraProjects((prev) => {
+      const prev = pcraProjects;
+      {
         const existingProject = prev.find((x) => x.id === item.id);
         const existingItemMap = new Map((existingProject?.items ?? []).map((it) => [it.id, it]));
         // Preserve PSQRM's Penilaian Setelah Perbaikan (Residual) scores on Admin saves
@@ -1444,13 +1590,15 @@ export default function App() {
             };
           }),
         };
-        return existingProject
+        const nextProjects = existingProject
           ? prev.map((x) => (x.id === item.id ? sanitizedProject : x))
           : [sanitizedProject, ...prev];
-      });
+        setPcraProjects(() => nextProjects);
+        triggerPcraSync(state.metadata.tahun, nextProjects);
+      }
       showToast('Kajian Risk Assessment PCRA berhasil disimpan.');
     },
-    [isAdmin, notifyReadOnlyLock, showToast]
+    [isAdmin, notifyReadOnlyLock, showToast, pcraProjects, state.metadata.tahun, triggerPcraSync]
   );
 
   const handleUpdatePcraResidual = useCallback(
@@ -1471,8 +1619,7 @@ export default function App() {
         }
         return;
       }
-      setPcraProjects((prev) =>
-        prev.map((proj) => {
+      const nextProjects = pcraProjects.map((proj) => {
           if (proj.id !== projectId) return proj;
           return {
             ...proj,
@@ -1490,11 +1637,12 @@ export default function App() {
                 : it
             ),
           };
-        })
-      );
+      });
+      setPcraProjects(() => nextProjects);
+      triggerPcraSync(state.metadata.tahun, nextProjects);
       showToast('Penilaian Setelah Perbaikan (Residual) PCRA berhasil diperbarui PSQRM.');
     },
-    [isPsqrm, isAdmin, showToast]
+    [isPsqrm, isAdmin, showToast, pcraProjects, state.metadata.tahun, triggerPcraSync]
   );
 
   const handleDeletePcraProject = useCallback(
@@ -1503,10 +1651,12 @@ export default function App() {
         notifyReadOnlyLock();
         return;
       }
-      setPcraProjects((prev) => prev.filter((x) => x.id !== id));
+      const nextProjects = pcraProjects.filter((x) => x.id !== id);
+      setPcraProjects(() => nextProjects);
+      triggerPcraSync(state.metadata.tahun, nextProjects);
       showToast('Kajian Risk Assessment PCRA dihapus.');
     },
-    [isAdmin, notifyReadOnlyLock, showToast]
+    [isAdmin, notifyReadOnlyLock, showToast, pcraProjects, state.metadata.tahun, triggerPcraSync]
   );
 
   /* ======================== BACKUP UTILITIES ======================== */
