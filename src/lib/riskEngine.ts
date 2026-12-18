@@ -31,6 +31,10 @@ export const RISK_GROUPS: RiskGroup[] = [
   'Bahan dan Limbah Berbahaya',
   'Utilitas',
   'Peralatan Medis',
+  'FMSGA Department',
+  'FMS',
+  'HSE',
+  'GA',
   'Lainnya',
 ];
 
@@ -43,6 +47,10 @@ export const RISK_GROUP_BANNERS: Record<RiskGroup, string> = {
   'Bahan dan Limbah Berbahaya': 'BAHAN DAN LIMBAH BERBAHAYA',
   Utilitas: 'UTILITAS',
   'Peralatan Medis': 'PERALATAN MEDIS',
+  'FMSGA Department': 'FMSGA DEPARTMENT',
+  FMS: 'FMS',
+  HSE: 'HSE',
+  GA: 'GA',
   Lainnya: 'LAINNYA',
 };
 

@@ -140,6 +140,10 @@ const SHORT_GROUP_LABELS: Record<RiskGroup, string> = {
   'Bahan dan Limbah Berbahaya': 'Bahan & Limbah B3',
   Utilitas: 'Utilitas',
   'Peralatan Medis': 'Peralatan Medis',
+  'FMSGA Department': 'FMSGA Dept',
+  FMS: 'FMS',
+  HSE: 'HSE',
+  GA: 'GA',
   Lainnya: 'Lainnya',
 };
 

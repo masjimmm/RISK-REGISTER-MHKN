@@ -17,6 +17,10 @@ export type RiskGroup =
   | 'Bahan dan Limbah Berbahaya'
   | 'Utilitas'
   | 'Peralatan Medis'
+  | 'FMSGA Department'
+  | 'FMS'
+  | 'HSE'
+  | 'GA'
   | 'Lainnya';
 
 export type RatingScale = 1 | 2 | 3 | 4 | 5;
