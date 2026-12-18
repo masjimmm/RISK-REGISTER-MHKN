@@ -88,6 +88,46 @@ function clearLastAdminLogin() {
   }
 }
 
+// Cache descriptor wajah terdaftar di perangkat ini (hanya 128 angka, bukan
+// foto) agar kamera langsung tampil tanpa menunggu panggilan Apps Script.
+// Data terbaru tetap diambil di latar dan menggantikan cache bila berubah.
+const FACE_DESCRIPTOR_CACHE_PREFIX = 'risk-register:face-descriptor-cache:';
+
+function loadCachedFaceDescriptor(employeeId: string): number[] | null {
+  try {
+    const raw = window.localStorage.getItem(FACE_DESCRIPTOR_CACHE_PREFIX + employeeId);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { descriptor?: unknown };
+    const descriptor = parsed.descriptor;
+    return Array.isArray(descriptor) &&
+      descriptor.length === 128 &&
+      descriptor.every((n) => typeof n === 'number' && Number.isFinite(n))
+      ? (descriptor as number[])
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveCachedFaceDescriptor(employeeId: string, descriptor: number[]) {
+  try {
+    window.localStorage.setItem(
+      FACE_DESCRIPTOR_CACHE_PREFIX + employeeId,
+      JSON.stringify({ descriptor, cachedAt: Date.now() })
+    );
+  } catch {
+    // localStorage penuh/tidak tersedia: login tetap berjalan normal.
+  }
+}
+
+function clearCachedFaceDescriptor(employeeId: string) {
+  try {
+    window.localStorage.removeItem(FACE_DESCRIPTOR_CACHE_PREFIX + employeeId);
+  } catch {
+    // abaikan
+  }
+}
+
 interface FaceStepState {
   admin: AdminUser;
   mode: 'enroll' | 'verify';
@@ -165,10 +205,51 @@ export function AdminLoginCard({
       return false;
     }
     setError('');
-    // Ambil keadaan terbaru dari Sheets: apakah backend sudah mendukung
-    // data wajah dan apakah wajah admin ini sudah terdaftar. Descriptor
-    // diambil paralel (spekulatif) agar kamera tidak menunggu dua panggilan
-    // Apps Script bergantian; hasilnya hanya dipakai bila memang terdaftar.
+    // Jalur cepat: descriptor terdaftar sudah tersimpan di perangkat ini,
+    // jadi kamera langsung tampil tanpa menunggu jaringan. Keadaan terbaru
+    // dari Sheets diambil di latar; bila descriptor berubah, langkah wajah
+    // diperbarui, dan bila admin/wajah sudah tidak terdaftar, cache dibuang
+    // dan alur dihentikan.
+    const cachedDescriptor = loadCachedFaceDescriptor(clean) || loadLocalFaceDescriptor(clean);
+    if (cachedDescriptor) {
+      setFaceStep({
+        admin: knownAdmin,
+        mode: 'verify',
+        storedDescriptor: cachedDescriptor,
+        localOnly: false,
+        faceSupported: true,
+      });
+      void (async () => {
+        const [remote, fetched] = await Promise.all([
+          fetchAdminUsers(gasUrl).catch(() => null),
+          fetchFaceDescriptor(gasUrl, clean).catch(() => null),
+        ]);
+        if (token !== flowTokenRef.current) return;
+        if (!remote) return; // offline: tetap verifikasi terhadap cache
+        const remoteAdmin = findAdminByEmployeeId(clean, remote.admins);
+        if (!remoteAdmin || (remote.faceSupported && !remoteAdmin.hasFace)) {
+          clearCachedFaceDescriptor(clean);
+          setFaceStep(null);
+          setRememberedAdmin(null);
+          setError(
+            'Akun Admin atau data wajah Anda sudah tidak terdaftar. Login ulang dengan nomor ID, atau hubungi Admin FMSGA.'
+          );
+          return;
+        }
+        if (fetched?.ok && fetched.descriptor) {
+          saveCachedFaceDescriptor(clean, fetched.descriptor);
+          setFaceStep((current) =>
+            current && current.admin.employeeId === clean && current.mode === 'verify'
+              ? { ...current, admin: remoteAdmin, storedDescriptor: fetched.descriptor }
+              : current
+          );
+        }
+      })();
+      return true;
+    }
+    // Belum ada cache: ambil keadaan terbaru dari Sheets. Descriptor diambil
+    // paralel (spekulatif) agar kamera tidak menunggu dua panggilan Apps
+    // Script bergantian; hasilnya hanya dipakai bila memang terdaftar.
     const descriptorPromise = fetchFaceDescriptor(gasUrl, clean).catch(() => null);
     const remote = await fetchAdminUsers(gasUrl);
     if (token !== flowTokenRef.current) return false;
@@ -186,6 +267,7 @@ export function AdminLoginCard({
         );
         return false;
       }
+      saveCachedFaceDescriptor(clean, fetched.descriptor);
       setFaceStep({
         admin,
         mode: 'verify',
@@ -304,6 +386,9 @@ export function AdminLoginCard({
           onFaceStatusChange(admin.employeeId, true);
         }
       }
+      if (faceStep.storedDescriptor) {
+        saveCachedFaceDescriptor(admin.employeeId, faceStep.storedDescriptor);
+      }
       saveLastAdminLogin(admin);
       onUnlockSuccess(admin.employeeId, 'admin', true);
       return null;
@@ -318,6 +403,7 @@ export function AdminLoginCard({
         descriptor
       );
       if (saved.ok) {
+        saveCachedFaceDescriptor(admin.employeeId, descriptor);
         clearLocalFaceDescriptor(admin.employeeId);
         onFaceStatusChange(admin.employeeId, true);
         saveLastAdminLogin(admin);
