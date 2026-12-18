@@ -166,7 +166,10 @@ export function AdminLoginCard({
     }
     setError('');
     // Ambil keadaan terbaru dari Sheets: apakah backend sudah mendukung
-    // data wajah dan apakah wajah admin ini sudah terdaftar.
+    // data wajah dan apakah wajah admin ini sudah terdaftar. Descriptor
+    // diambil paralel (spekulatif) agar kamera tidak menunggu dua panggilan
+    // Apps Script bergantian; hasilnya hanya dipakai bila memang terdaftar.
+    const descriptorPromise = fetchFaceDescriptor(gasUrl, clean).catch(() => null);
     const remote = await fetchAdminUsers(gasUrl);
     if (token !== flowTokenRef.current) return false;
     const faceSupported = Boolean(remote?.faceSupported);
@@ -175,7 +178,7 @@ export function AdminLoginCard({
     const localDescriptor = loadLocalFaceDescriptor(clean);
 
     if (faceSupported && admin.hasFace) {
-      const fetched = await fetchFaceDescriptor(gasUrl, clean);
+      const fetched = (await descriptorPromise) || { ok: false, descriptor: null };
       if (token !== flowTokenRef.current) return false;
       if (!fetched.ok || !fetched.descriptor) {
         setError(

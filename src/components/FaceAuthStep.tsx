@@ -27,7 +27,7 @@ interface FaceAuthStepProps {
 type Phase = 'loading' | 'scanning' | 'error' | 'done';
 
 const ENROLL_SAMPLES = 1;
-const SCAN_INTERVAL_MS = 500;
+const SCAN_INTERVAL_MS = 350;
 const SCAN_TIMEOUT_MS = 20000;
 
 export function FaceAuthStep({
@@ -158,8 +158,8 @@ export function FaceAuthStep({
         const stream = await navigator.mediaDevices.getUserMedia({
           video: {
             facingMode: 'user',
-            width: { ideal: 640, max: 640 },
-            height: { ideal: 480, max: 480 },
+            width: { ideal: 320, max: 640 },
+            height: { ideal: 240, max: 480 },
             frameRate: { ideal: 15, max: 15 },
           },
           audio: false,
@@ -244,7 +244,7 @@ export function FaceAuthStep({
         >
           <div className="w-[46%] h-[78%] rounded-[50%] border-2 border-dashed border-white/80" />
         </div>
-        {phase === 'loading' && (
+        {phase === 'loading' && !cameraReady && (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-slate-900/70 text-white text-[11px] font-semibold px-6 text-center">
             <Loader2 className="w-6 h-6 animate-spin" />
             <span>
@@ -262,6 +262,16 @@ export function FaceAuthStep({
                 />
               </div>
             )}
+          </div>
+        )}
+        {phase === 'loading' && cameraReady && (
+          <div className="absolute bottom-2 left-1/2 -translate-x-1/2 flex items-center gap-2 rounded-full bg-slate-900/75 text-white text-[11px] font-semibold px-3 py-1.5 whitespace-nowrap">
+            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            <span>
+              {modelProgress.state === 'ready'
+                ? 'Menyiapkan pemindaian...'
+                : `Memuat model wajah ${modelProgress.percent}%`}
+            </span>
           </div>
         )}
         {phase === 'done' && (

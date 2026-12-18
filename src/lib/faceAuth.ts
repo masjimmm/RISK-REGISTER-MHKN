@@ -71,6 +71,8 @@ let faceModelProgress: FaceModelProgress = {
 const progressListeners = new Set<(progress: FaceModelProgress) => void>();
 
 function setFaceModelProgress(patch: Partial<FaceModelProgress>): void {
+  const prevPercent = faceModelProgress.percent;
+  const prevState = faceModelProgress.state;
   faceModelProgress = { ...faceModelProgress, ...patch };
   faceModelProgress.percent =
     faceModelProgress.state === 'ready'
@@ -79,7 +81,11 @@ function setFaceModelProgress(patch: Partial<FaceModelProgress>): void {
           99,
           Math.floor((faceModelProgress.loadedBytes / faceModelProgress.totalBytes) * 100)
         );
-  progressListeners.forEach((listener) => listener(faceModelProgress));
+  // Unduhan datang per-chunk kecil; memberi tahu React di tiap chunk membuat
+  // HP sibuk render ulang. Cukup saat persen/status berubah.
+  if (faceModelProgress.percent !== prevPercent || faceModelProgress.state !== prevState) {
+    progressListeners.forEach((listener) => listener(faceModelProgress));
+  }
 }
 
 export function getFaceModelProgress(): FaceModelProgress {
@@ -131,13 +137,60 @@ async function fetchWithProgress(url: string): Promise<Uint8Array> {
   return out;
 }
 
-function base64ToArrayBuffer(base64: string): ArrayBuffer {
-  const binary = atob(base64);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i += 1) {
-    bytes[i] = binary.charCodeAt(i);
+async function base64ToArrayBuffer(base64: string): Promise<ArrayBuffer> {
+  // Decode native browser jauh lebih cepat daripada loop JS per karakter
+  // untuk weights recognition yang base64-nya ~8,6 MB.
+  const response = await fetch(`data:application/octet-stream;base64,${base64}`);
+  return response.arrayBuffer();
+}
+
+// Cache hasil decode (bukan base64) di Cache Storage: login berikutnya
+// melewati unduhan DAN decode base64, tinggal baca ArrayBuffer lokal.
+const FACE_CACHE_NAME = 'fmsga-face-models-v2';
+
+async function readCachedModel(
+  model: FaceModelDef
+): Promise<{ manifestText: string; weightData: ArrayBuffer } | null> {
+  try {
+    if (!('caches' in window)) return null;
+    const cache = await caches.open(FACE_CACHE_NAME);
+    const [manifestRes, weightsRes] = await Promise.all([
+      cache.match(`/face-cache/${model.manifest}`),
+      cache.match(`/face-cache/${model.manifest}.weights`),
+    ]);
+    if (!manifestRes || !weightsRes) return null;
+    const [manifestText, weightData] = await Promise.all([
+      manifestRes.text(),
+      weightsRes.arrayBuffer(),
+    ]);
+    if (!manifestText || weightData.byteLength === 0) return null;
+    setFaceModelProgress({
+      loadedBytes: faceModelProgress.loadedBytes + model.bytes,
+    });
+    return { manifestText, weightData };
+  } catch {
+    return null;
   }
-  return bytes.buffer;
+}
+
+function storeCachedModel(
+  model: FaceModelDef,
+  manifestText: string,
+  weightData: ArrayBuffer
+): void {
+  if (!('caches' in window)) return;
+  void caches
+    .open(FACE_CACHE_NAME)
+    .then((cache) =>
+      Promise.all([
+        cache.put(`/face-cache/${model.manifest}`, new Response(manifestText)),
+        cache.put(
+          `/face-cache/${model.manifest}.weights`,
+          new Response(weightData.slice(0))
+        ),
+      ])
+    )
+    .catch(() => undefined);
 }
 
 let faceApiPromise: Promise<FaceApiModule> | null = null;
@@ -145,41 +198,66 @@ let faceApiPromise: Promise<FaceApiModule> | null = null;
 async function doLoadFaceModels(): Promise<FaceApiModule> {
   setFaceModelProgress({ state: 'loading', loadedBytes: 0 });
   try {
-    // Unduh file model dan chunk library bersamaan.
+    // Library, unduhan/cache model, dan decode berjalan paralel; tiap model
+    // langsung dimuat ke net-nya begitu datanya siap, tidak menunggu model
+    // terbesar selesai.
     const importPromise = import('@vladmandic/face-api');
-    const downloadsPromise = Promise.all(
+    const decoder = new TextDecoder();
+    await Promise.all(
       FACE_MODELS.map(async (model) => {
-        const [manifestBytes, ...weightsParts] = await Promise.all([
-          fetchWithProgress(`${FACE_MODEL_BASE}/${model.manifest}`),
-          ...model.weightsB64Parts.map((part) =>
-            fetchWithProgress(`${FACE_MODEL_BASE}/${part}`)
-          ),
-        ]);
-        const weightsBytes = new Uint8Array(
-          weightsParts.reduce((sum, part) => sum + part.byteLength, 0)
+        const cached = await readCachedModel(model);
+        let manifestText: string;
+        let weightData: ArrayBuffer;
+        if (cached) {
+          manifestText = cached.manifestText;
+          weightData = cached.weightData;
+        } else {
+          const [manifestBytes, ...weightsParts] = await Promise.all([
+            fetchWithProgress(`${FACE_MODEL_BASE}/${model.manifest}`),
+            ...model.weightsB64Parts.map((part) =>
+              fetchWithProgress(`${FACE_MODEL_BASE}/${part}`)
+            ),
+          ]);
+          const weightsBytes = new Uint8Array(
+            weightsParts.reduce((sum, part) => sum + part.byteLength, 0)
+          );
+          let weightsOffset = 0;
+          weightsParts.forEach((part) => {
+            weightsBytes.set(part, weightsOffset);
+            weightsOffset += part.byteLength;
+          });
+          manifestText = decoder.decode(manifestBytes);
+          weightData = await base64ToArrayBuffer(decoder.decode(weightsBytes));
+          storeCachedModel(model, manifestText, weightData);
+        }
+        const faceapi = await importPromise;
+        const manifest = JSON.parse(manifestText) as Array<{ weights: unknown[] }>;
+        const specs = manifest.flatMap((group) => group.weights);
+        const weightMap = faceapi.tf.io.decodeWeights(
+          weightData,
+          specs as Parameters<typeof faceapi.tf.io.decodeWeights>[1]
         );
-        let weightsOffset = 0;
-        weightsParts.forEach((part) => {
-          weightsBytes.set(part, weightsOffset);
-          weightsOffset += part.byteLength;
-        });
-        return { model, manifestBytes, weightsBytes };
+        model.net(faceapi).loadFromWeightMap(weightMap as never);
       })
     );
-    const [faceapi, downloads] = await Promise.all([importPromise, downloadsPromise]);
-    const decoder = new TextDecoder();
-    downloads.forEach(({ model, manifestBytes, weightsBytes }) => {
-      const manifest = JSON.parse(decoder.decode(manifestBytes)) as Array<{
-        weights: unknown[];
-      }>;
-      const specs = manifest.flatMap((group) => group.weights);
-      const weightData = base64ToArrayBuffer(decoder.decode(weightsBytes));
-      const weightMap = faceapi.tf.io.decodeWeights(
-        weightData,
-        specs as Parameters<typeof faceapi.tf.io.decodeWeights>[1]
-      );
-      model.net(faceapi).loadFromWeightMap(weightMap as never);
-    });
+    const faceapi = await importPromise;
+    // Panaskan backend (kompilasi shader WebGL) sekarang, saat preload,
+    // supaya pemindaian pertama tidak menanggungnya. Kegagalan pemanasan
+    // tidak menggagalkan login.
+    try {
+      const warmCanvas = document.createElement('canvas');
+      warmCanvas.width = 224;
+      warmCanvas.height = 224;
+      await faceapi
+        .detectSingleFace(
+          warmCanvas,
+          new faceapi.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.35 })
+        )
+        .withFaceLandmarks(true)
+        .withFaceDescriptor();
+    } catch {
+      // abaikan: pemindaian nyata akan mencoba lagi
+    }
     setFaceModelProgress({ state: 'ready', loadedBytes: FACE_MODELS_TOTAL_BYTES });
     return faceapi;
   } catch (err) {
@@ -213,6 +291,12 @@ export function loadFaceModels(): Promise<FaceApiModule> {
 // Panaskan model sedini mungkin (modal Login dibuka / tab Admin dipilih /
 // nomor ID diketik) agar saat klik Lanjut Verifikasi Wajah model sudah siap.
 export function preloadFaceModels(): void {
+  // Hormati mode hemat data: preload hanya optimasi, login tetap memuat
+  // model saat benar-benar dibutuhkan.
+  const connection = (
+    navigator as Navigator & { connection?: { saveData?: boolean } }
+  ).connection;
+  if (connection?.saveData) return;
   loadFaceModels().catch(() => undefined);
 }
 
