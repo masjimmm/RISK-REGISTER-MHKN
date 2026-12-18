@@ -1247,6 +1247,64 @@
   }
 }
 
+/* ============================================================================
+   Mobile (HP) — layar <= 767px. Desktop tidak berubah.
+   ============================================================================ */
+@media (max-width: 767px) {
+  html, body { overflow-x: clip; max-width: 100vw; }
+  body { -webkit-text-size-adjust: 100%; }
+  img, svg, canvas { max-width: 100%; }
+
+  /* Header/toolbar: tombol ikon ringkas, tidak terpotong */
+  header button, header label { min-height: 40px; }
+  header button { padding-left: 0.625rem; padding-right: 0.625rem; }
+
+  /* Target sentuh nyaman + cegah zoom otomatis iOS saat fokus input */
+  main button, main select { min-height: 40px; }
+  input, select, textarea { font-size: 16px !important; }
+  main input[type="text"], main input[type="search"] { min-height: 42px; }
+
+  .liquid-glass, .liquid-glass-strong { border-radius: 16px; }
+
+  /* Grid padat jadi 2 kolom di HP */
+  [class~="grid-cols-3"], [class~="grid-cols-4"],
+  [class~="grid-cols-5"], [class~="grid-cols-6"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+  [class~="grid-cols-12"] { grid-template-columns: repeat(1, minmax(0, 1fr)) !important; }
+
+  /* Tabel: scroll horizontal jelas di dalam kartu, kolom Nomor tetap di kiri.
+     Kolom kedua tidak lagi sticky (sebelumnya memakan separuh layar HP). */
+  .ehs-scroll { max-width: 100%; overflow-x: auto; }
+  .ehs-scroll table { font-size: 12px; }
+  .ehs-scroll table th, .ehs-scroll table td {
+    padding: 8px 6px !important;
+    overflow-wrap: break-word;
+  }
+  .ehs-scroll table th:first-child, .ehs-scroll table td:first-child {
+    width: 44px !important; min-width: 44px !important; max-width: 44px !important;
+  }
+  .ehs-scroll table th:nth-child(2), .ehs-scroll table td:nth-child(2) {
+    position: static !important;
+    width: 104px !important; min-width: 104px !important; max-width: 104px !important;
+  }
+  /* Petunjuk geser di tepi kanan tabel */
+  .ehs-scroll { scrollbar-width: thin; }
+
+  /* Modal/dialog: muat lebar & tinggi HP, isi bisa digulir */
+  [class~="fixed"][class~="inset-0"] { padding: 10px !important; }
+  [class~="fixed"][class~="inset-0"] > :not([aria-hidden="true"]) {
+    max-width: calc(100vw - 20px) !important;
+    max-height: calc(100dvh - 20px) !important;
+  }
+  [role="dialog"] form { padding: 14px !important; }
+  [role="dialog"] > div { padding-left: 14px; padding-right: 14px; }
+
+  /* Panel Admin & kartu lebar: jangan melebar keluar layar */
+  main [class*="max-w-"] { max-width: 100%; }
+  main .flex { min-width: 0; }
+}
+
 /* Print-Ready Landscape PDF Layout */
 @page {
   size: A4 landscape;

@@ -2143,7 +2143,7 @@ export default function App() {
       </aside>
 
       <div className="flex-1 min-w-0 flex flex-col">
-        <header className="no-print sticky top-0 z-30 liquid-glass-header px-4 md:px-6 py-3 flex items-center justify-between gap-4">
+        <header className="no-print sticky top-0 z-30 liquid-glass-header px-3 md:px-6 py-2.5 md:py-3 flex items-center justify-between gap-2 md:gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -2154,7 +2154,7 @@ export default function App() {
               <Menu className="w-4 h-4" />
             </button>
 
-            <div className="flex items-center gap-1.5 text-xs text-slate-500 truncate">
+            <div className="hidden md:flex items-center gap-1.5 text-xs text-slate-500 truncate">
               <span className="font-bold text-[#003B63] whitespace-nowrap">
                 {state.metadata.namaInstansi}
               </span>
@@ -2277,7 +2277,7 @@ export default function App() {
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-[#003B63] to-[#005A9C] hover:opacity-95 text-white text-xs font-semibold shadow-sm transition-opacity whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <Printer className="w-3.5 h-3.5" />
-                <span>Ekspor PDF</span>
+                <span className="hidden sm:inline">Ekspor PDF</span>
                 <ChevronDown className="w-3.5 h-3.5 opacity-80" />
               </button>
 
@@ -2310,7 +2310,7 @@ export default function App() {
         </header>
 
         <main
-          className={`flex-1 p-4 md:p-6 w-full mx-auto ${
+          className={`flex-1 p-3 sm:p-4 md:p-6 w-full min-w-0 mx-auto ${
             printAllMode ? 'no-print' : ''
           }`}
         >
