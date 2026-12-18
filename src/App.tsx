@@ -51,6 +51,7 @@ import {
   computeAccumulatedEvaluationMetrics,
   computeDashboardAnalytics,
   computeHospitalRisks,
+  computeYearlySnapshot,
   findDuplicateRisk,
   normalizeRiskGroupName,
 } from './lib/riskEngine';
@@ -123,7 +124,6 @@ const QUALITY_INDICATORS_STORAGE_KEY = 'fmsga_mhk_indikator_mutu_v1';
 const PCRA_PROJECTS_STORAGE_KEY = 'fmsga_mhk_pcra_v1';
 const PCRA_SYNCED_YEARS_STORAGE_KEY = 'fmsga_mhk_pcra_synced_years_v1';
 const PCRA_SEED_PROJECT_ID = 'pcra-cssd-autoclave';
-const YEARLY_TREND_STORAGE_KEY = 'fmsga_mhk_yearly_trend_v1';
 const SESSION_PIN_STORAGE_KEY = 'fmsga_mhk_session_pin_v2';
 const LEGACY_SESSION_PIN_STORAGE_KEY = 'fmsga_mhk_session_pin_v1';
 
@@ -473,16 +473,9 @@ export default function App() {
     [state.metadata.tahun]
   );
 
-  const [yearlySnapshots, setYearlySnapshots] = useState<Record<string, YearlyRiskSnapshot>>(() => {
-    try {
-      const raw = localStorage.getItem(YEARLY_TREND_STORAGE_KEY);
-      if (!raw) return {};
-      const parsed = JSON.parse(raw);
-      return parsed && typeof parsed === 'object' ? (parsed as Record<string, YearlyRiskSnapshot>) : {};
-    } catch {
-      return {};
-    }
-  });
+  // Snapshot tren tahun pembanding diambil dari data aktual Google Sheets,
+  // bukan baseline manual/localStorage.
+  const [yearlySnapshots, setYearlySnapshots] = useState<Record<string, YearlyRiskSnapshot>>({});
 
   const [exportingExcel, setExportingExcel] = useState(false);
   const [pdfMenuOpen, setPdfMenuOpen] = useState(false);
@@ -745,13 +738,27 @@ export default function App() {
     pushPcraToSheets,
   ]);
 
+  // Tren dashboard: tarik data aktual tahun pembanding (tahun terpilih - 1)
+  // dari Google Sheets setiap tahun yang dibuka berubah.
   useEffect(() => {
-    try {
-      localStorage.setItem(YEARLY_TREND_STORAGE_KEY, JSON.stringify(yearlySnapshots));
-    } catch {
-      // ignore storage quota errors
-    }
-  }, [yearlySnapshots]);
+    const currentYearNum = Number.parseInt(state.metadata.tahun, 10);
+    if (!currentYearNum) return;
+    const prevYear = String(currentYearNum - 1);
+    let cancelled = false;
+    void (async () => {
+      const result = await pullWorkbookFromSheets(gasUrl, undefined, prevYear, {
+        fallbackLatest: false,
+      });
+      if (cancelled) return;
+      if (result.ok && result.data) {
+        const snapshot = computeYearlySnapshot(prevYear, result.data.risks ?? []);
+        setYearlySnapshots((prev) => ({ ...prev, [prevYear]: snapshot }));
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [state.metadata.tahun, gasUrl]);
 
   useEffect(() => {
     if (!pdfMenuOpen) return;
@@ -1339,21 +1346,6 @@ export default function App() {
       });
     },
     [isPsqrm, isAdmin, showToast, triggerAutoSync]
-  );
-
-  const handleUpdatePreviousYearSnapshot = useCallback(
-    (snapshot: YearlyRiskSnapshot) => {
-      if (!isAdmin) {
-        notifyReadOnlyLock();
-        return;
-      }
-      setYearlySnapshots((prev) => ({
-        ...prev,
-        [snapshot.year]: snapshot,
-      }));
-      showToast(`Data tren baseline Tahun ${snapshot.year} berhasil disimpan.`);
-    },
-    [isAdmin, notifyReadOnlyLock, showToast]
   );
 
   const handleApplyDecisionRecommendation = useCallback(
@@ -2207,7 +2199,6 @@ export default function App() {
               analytics={analytics}
               previousYearSnapshot={yearlySnapshots[prevYearKey]}
               isAdmin={isAdmin}
-              onUpdatePreviousYearSnapshot={handleUpdatePreviousYearSnapshot}
               onRequireAdmin={notifyReadOnlyLock}
               onInstantDownloadFullPdf={handleInstantDownloadFullPdf}
               onOpenFullPdfPreview={() => handleOpenPdfPreview('full')}

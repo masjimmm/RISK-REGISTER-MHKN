@@ -11,7 +11,6 @@ import {
   CheckCircle2,
   Clock,
   Download,
-  Edit3,
   Layers,
   Minus,
   Printer,
@@ -69,7 +68,6 @@ interface HospitalDashboardViewProps {
   analytics: DashboardAnalytics;
   previousYearSnapshot?: YearlyRiskSnapshot;
   isAdmin?: boolean;
-  onUpdatePreviousYearSnapshot?: (snapshot: YearlyRiskSnapshot) => void;
   onRequireAdmin?: () => void;
   onInstantDownloadFullPdf?: () => void;
   onOpenFullPdfPreview?: () => void;
@@ -153,7 +151,6 @@ export function HospitalDashboardView({
   analytics,
   previousYearSnapshot,
   isAdmin = false,
-  onUpdatePreviousYearSnapshot,
   onRequireAdmin,
   onInstantDownloadFullPdf,
   onOpenFullPdfPreview,
@@ -171,57 +168,17 @@ export function HospitalDashboardView({
   // Previous Year vs Current Year Trend State & Inline Editor
   const currentYearNum = Number.parseInt(metadata.tahun, 10) || new Date().getFullYear();
   const prevYearLabel = String(currentYearNum - 1);
-  const effectivePrevSnapshot: YearlyRiskSnapshot = useMemo(() => {
-    if (previousYearSnapshot) return previousYearSnapshot;
-    return {
-      year: prevYearLabel,
-      high: analytics.highCount + 3,
-      moderate: Math.max(0, analytics.mediumCount + 4),
-      low: Math.max(0, analytics.lowCount - 2),
-      avgScore: Number((analytics.avgInherentScore + 1.1).toFixed(1)),
-    };
-  }, [
-    previousYearSnapshot,
-    prevYearLabel,
-    analytics.highCount,
-    analytics.mediumCount,
-    analytics.lowCount,
-    analytics.avgInherentScore,
-  ]);
-
-  const [editingPrevYear, setEditingPrevYear] = useState(false);
-  const [prevDraftHigh, setPrevDraftHigh] = useState(String(effectivePrevSnapshot.high));
-  const [prevDraftModerate, setPrevDraftModerate] = useState(String(effectivePrevSnapshot.moderate));
-  const [prevDraftLow, setPrevDraftLow] = useState(String(effectivePrevSnapshot.low));
-  const [prevDraftAvg, setPrevDraftAvg] = useState(String(effectivePrevSnapshot.avgScore));
-
-  useEffect(() => {
-    if (!editingPrevYear) {
-      setPrevDraftHigh(String(effectivePrevSnapshot.high));
-      setPrevDraftModerate(String(effectivePrevSnapshot.moderate));
-      setPrevDraftLow(String(effectivePrevSnapshot.low));
-      setPrevDraftAvg(String(effectivePrevSnapshot.avgScore));
-    }
-  }, [effectivePrevSnapshot, editingPrevYear]);
-
-  const handleSavePrevSnapshot = () => {
-    if (!onUpdatePreviousYearSnapshot) return;
-    const high = Math.max(0, Math.round(Number(prevDraftHigh) || 0));
-    const moderate = Math.max(0, Math.round(Number(prevDraftModerate) || 0));
-    const low = Math.max(0, Math.round(Number(prevDraftLow) || 0));
-    const avgScore = Math.max(
-      0,
-      Math.min(25, Number((Number(prevDraftAvg) || 0).toFixed(1)))
-    );
-    onUpdatePreviousYearSnapshot({
-      year: prevYearLabel,
-      high,
-      moderate,
-      low,
-      avgScore,
-    });
-    setEditingPrevYear(false);
+  // Tren antar tahun memakai data aktual tahun pembanding dari Google Sheets.
+  // Bila belum termuat, tampilkan nol — jangan mengarang angka baseline.
+  const effectivePrevSnapshot: YearlyRiskSnapshot = previousYearSnapshot ?? {
+    year: prevYearLabel,
+    total: 0,
+    high: 0,
+    moderate: 0,
+    low: 0,
+    avgScore: 0,
   };
+  const prevYearLoaded = Boolean(previousYearSnapshot);
 
   const yearlyComparisonData = useMemo(
     () => [
@@ -362,19 +319,27 @@ export function HospitalDashboardView({
     };
   }, [risks]);
 
-  // Chart 2: Horizontal Stacked Bar data for 8 Risk Groups
-  const groupBarData = useMemo(
-    () =>
-      analytics.groupConsolidation.rows.map((row) => ({
-        group: row.label as RiskGroup,
-        shortName: SHORT_GROUP_LABELS[row.label as RiskGroup] ?? row.label,
-        Low: row.low,
-        Moderate: row.medium,
-        High: row.high,
-        total: row.total,
-      })),
-    [analytics.groupConsolidation.rows]
-  );
+  // Chart 2: distribusi grup dihitung langsung dari risks tahun yang dibuka,
+  // sehingga jumlah seluruh grup selalu sama dengan total risk tahun itu.
+  const groupBarData = useMemo(() => {
+    const byGroup = new Map<RiskGroup, { Low: number; Moderate: number; High: number; total: number }>();
+    risks.forEach((r) => {
+      const curr = byGroup.get(r.riskGroup) ?? { Low: 0, Moderate: 0, High: 0, total: 0 };
+      curr[r.inherentLevel] += 1;
+      curr.total += 1;
+      byGroup.set(r.riskGroup, curr);
+    });
+    return (Object.keys(SHORT_GROUP_LABELS) as RiskGroup[])
+      .filter((group) => (byGroup.get(group)?.total ?? 0) > 0)
+      .map((group) => ({
+        group,
+        shortName: SHORT_GROUP_LABELS[group] ?? group,
+        Low: byGroup.get(group)?.Low ?? 0,
+        Moderate: byGroup.get(group)?.Moderate ?? 0,
+        High: byGroup.get(group)?.High ?? 0,
+        total: byGroup.get(group)?.total ?? 0,
+      }));
+  }, [risks]);
 
   // Chart 3: Radar Chart data for 8 Risk Categories
   const categoryRadarData = useMemo(
@@ -1067,92 +1032,14 @@ export function HospitalDashboardView({
             </div>
           </div>
 
-          {onUpdatePreviousYearSnapshot && (
-            <button
-              type="button"
-              onClick={() => {
-                if (!isAdmin) {
-                  onRequireAdmin?.();
-                  return;
-                }
-                setEditingPrevYear((v) => !v);
-              }}
-              className="no-print inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 border border-white/25 text-[11px] font-semibold text-white transition-colors cursor-pointer shrink-0"
-            >
-              <Edit3 className="w-3 h-3" />
-              <span>{editingPrevYear ? 'Tutup Editor' : `Data Tahun ${prevYearLabel}`}</span>
-            </button>
-          )}
+          <span className="no-print inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/15 border border-white/25 text-[11px] font-semibold text-white shrink-0">
+            {prevYearLoaded
+              ? `Data aktual Tahun ${prevYearLabel} · ${effectivePrevSnapshot.total ?? effectivePrevSnapshot.high + effectivePrevSnapshot.moderate + effectivePrevSnapshot.low} risiko`
+              : `Memuat data Tahun ${prevYearLabel}…`}
+          </span>
         </div>
 
         <div className="p-4 space-y-3.5">
-          {editingPrevYear && isAdmin && (
-            <div className="no-print p-3 rounded-xl bg-[#EBF5FC]/85 border border-[#B8D9EE] flex flex-wrap items-end justify-between gap-3">
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 flex-1 min-w-[260px]">
-                <label className="text-[11px] font-semibold text-[#003B63]">
-                  High ({prevYearLabel})
-                  <input
-                    type="number"
-                    min={0}
-                    value={prevDraftHigh}
-                    onChange={(e) => setPrevDraftHigh(e.target.value)}
-                    className="mt-1 w-full px-2.5 py-1.5 rounded-lg border border-[#C6DCEB] bg-white font-mono text-xs font-bold text-[#DC2626]"
-                  />
-                </label>
-                <label className="text-[11px] font-semibold text-[#003B63]">
-                  Moderate ({prevYearLabel})
-                  <input
-                    type="number"
-                    min={0}
-                    value={prevDraftModerate}
-                    onChange={(e) => setPrevDraftModerate(e.target.value)}
-                    className="mt-1 w-full px-2.5 py-1.5 rounded-lg border border-[#C6DCEB] bg-white font-mono text-xs font-bold text-[#D97706]"
-                  />
-                </label>
-                <label className="text-[11px] font-semibold text-[#003B63]">
-                  Low ({prevYearLabel})
-                  <input
-                    type="number"
-                    min={0}
-                    value={prevDraftLow}
-                    onChange={(e) => setPrevDraftLow(e.target.value)}
-                    className="mt-1 w-full px-2.5 py-1.5 rounded-lg border border-[#C6DCEB] bg-white font-mono text-xs font-bold text-[#009E49]"
-                  />
-                </label>
-                <label className="text-[11px] font-semibold text-[#003B63]">
-                  Rata-rata Skor ({prevYearLabel})
-                  <input
-                    type="number"
-                    min={0}
-                    max={25}
-                    step="0.1"
-                    value={prevDraftAvg}
-                    onChange={(e) => setPrevDraftAvg(e.target.value)}
-                    className="mt-1 w-full px-2.5 py-1.5 rounded-lg border border-[#C6DCEB] bg-white font-mono text-xs font-bold text-[#003B63]"
-                  />
-                </label>
-              </div>
-              <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setEditingPrevYear(false)}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
-                >
-                  <X className="w-3.5 h-3.5" />
-                  <span>Batal</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleSavePrevSnapshot}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#009E49] hover:bg-[#007A3D] text-white text-xs font-bold shadow-xs cursor-pointer"
-                >
-                  <Check className="w-3.5 h-3.5" />
-                  <span>Simpan Baseline</span>
-                </button>
-              </div>
-            </div>
-          )}
-
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-center">
             {/* Grouped Bar Chart: Prev Year vs Current Year */}
             <div className="lg:col-span-7">

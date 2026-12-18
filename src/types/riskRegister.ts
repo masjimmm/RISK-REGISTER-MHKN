@@ -41,6 +41,7 @@ export type ActiveTab =
 
 export interface YearlyRiskSnapshot {
   year: string;
+  total?: number;
   high: number;
   moderate: number;
   low: number;

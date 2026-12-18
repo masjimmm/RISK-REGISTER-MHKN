@@ -9,6 +9,7 @@ import {
   RiskLevel,
   RpnAccumulationMode,
   SemesterEvaluationEntry,
+  YearlyRiskSnapshot,
 } from '../types/riskRegister';
 
 export const RISK_CATEGORIES: RiskCategory[] = [
@@ -568,5 +569,33 @@ export function computeDashboardAnalytics(items: ComputedHospitalRisk[]): Dashbo
     priorityGroupConsolidation: computeGroupConsolidation(priorityItems),
     inherentMatrix,
     residualMatrix,
+  };
+}
+
+
+/** Snapshot tren antar tahun dari data aktual tahun pembanding (bukan perkiraan). */
+export function computeYearlySnapshot(
+  year: string,
+  items: Array<Pick<HospitalRiskRow, 'severity' | 'likelihood'>>
+): YearlyRiskSnapshot {
+  let high = 0;
+  let moderate = 0;
+  let low = 0;
+  let sum = 0;
+  items.forEach((r) => {
+    const score = clampRatingScale(r.severity) * clampRatingScale(r.likelihood);
+    sum += score;
+    const lvl = getRiskLevel(score);
+    if (lvl === 'High') high += 1;
+    else if (lvl === 'Moderate') moderate += 1;
+    else low += 1;
+  });
+  return {
+    year,
+    total: items.length,
+    high,
+    moderate,
+    low,
+    avgScore: items.length > 0 ? Number((sum / items.length).toFixed(1)) : 0,
   };
 }
