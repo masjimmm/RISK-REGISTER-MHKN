@@ -1247,6 +1247,24 @@
   }
 }
 
+/* Header tabel: kapital semua, konsisten di semua tab/tabel.
+   Baris filter (th berisi input) tidak ikut dikapitalkan. */
+thead th:not(:has(input)) {
+  text-transform: uppercase;
+  /* Header terbaca 1 baris, tidak turun/patah ke bawah */
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+/* Kolom pertama (NOMOR/NO): jangan patah kata */
+thead th:first-child {
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: normal;
+  padding-left: 4px !important;
+  padding-right: 4px !important;
+}
+
 /* ============================================================================
    Mobile (HP) — layar <= 767px. Desktop tidak berubah.
    ============================================================================ */
@@ -1282,7 +1300,12 @@
     overflow-wrap: break-word;
   }
   .ehs-scroll table th:first-child, .ehs-scroll table td:first-child {
-    width: 44px !important; min-width: 44px !important; max-width: 44px !important;
+    width: 58px !important; min-width: 58px !important; max-width: 58px !important;
+  }
+  .ehs-scroll table thead th:first-child {
+    white-space: nowrap;
+    overflow-wrap: normal;
+    word-break: normal;
   }
   .ehs-scroll table th:nth-child(2), .ehs-scroll table td:nth-child(2) {
     position: static !important;
@@ -1315,6 +1338,12 @@
   * {
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
+  }
+
+  /* Cetak A4: header boleh membungkus agar tabel muat halaman */
+  thead th {
+    white-space: normal;
+    overflow-wrap: break-word;
   }
 
   html, body {
