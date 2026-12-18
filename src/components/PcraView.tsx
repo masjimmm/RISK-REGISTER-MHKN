@@ -483,6 +483,7 @@ export function PcraView({
   const [projPasien, setProjPasien] = useState<PcraPatientRiskGroup>('Sangat Tinggi');
   const [projStatus, setProjStatus] = useState<PcraStatus>('Perencanaan');
   const [projError, setProjError] = useState<string | null>(null);
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
 
   const activeProject = useMemo(
     () => projects.find((p) => p.id === selectedProjectId) ?? projects[0] ?? null,
@@ -962,18 +963,15 @@ export function PcraView({
                 <FolderPlus className="w-3.5 h-3.5" />
                 <span>Proyek Baru</span>
               </button>
-              {activeProject && projects.length > 1 && (
+              {activeProject && (
                 <button
                   type="button"
-                  onClick={() => {
-                    const nextProj = projects.find((p) => p.id !== activeProject.id);
-                    onDeleteProject(activeProject.id);
-                    if (nextProj) setSelectedProjectId(nextProj.id);
-                  }}
+                  onClick={() => setDeleteConfirmOpen(true)}
                   title="Hapus proyek PCRA aktif"
-                  className="p-1.5 rounded-xl bg-white/85 hover:bg-rose-50 border border-rose-200 text-rose-600 cursor-pointer"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white/85 hover:bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-600 cursor-pointer whitespace-nowrap"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
+                  <span>Hapus Proyek</span>
                 </button>
               )}
             </div>
@@ -1502,6 +1500,48 @@ export function PcraView({
       </div>
 
       {/* Add / Edit Item PCRA Modal (Structured like Risk Assessment All Editor Modal) */}
+      {deleteConfirmOpen && activeProject && (
+        <div className="no-print fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+          <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl space-y-4">
+            <div className="flex items-start gap-3">
+              <span className="inline-flex p-2 rounded-xl bg-rose-50 border border-rose-200 text-rose-600">
+                <AlertTriangle className="w-5 h-5" />
+              </span>
+              <div className="space-y-1">
+                <h3 className="text-sm font-bold text-slate-900">Hapus proyek PCRA ini?</h3>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  Proyek <strong className="text-slate-900">“{activeProject.namaProyek}”</strong> beserta
+                  seluruh {activeProject.items?.length ?? 0} baris identifikasi risiko PCRA di dalamnya akan
+                  terhapus permanen dan tidak dapat dikembalikan.
+                </p>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDeleteConfirmOpen(false)}
+                className="px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const nextProj = projects.find((p) => p.id !== activeProject.id);
+                  onDeleteProject(activeProject.id);
+                  setSelectedProjectId(nextProj?.id ?? '');
+                  setDeleteConfirmOpen(false);
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Ya, Hapus Permanen</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {itemModalOpen && (
         <div
           className="no-print fixed inset-0 z-50 bg-[#003B63]/35 backdrop-blur-sm flex items-center justify-center p-4 animate-ios-in"
