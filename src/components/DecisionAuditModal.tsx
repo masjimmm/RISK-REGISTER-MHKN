@@ -129,7 +129,7 @@ export function DecisionAuditModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="decision-audit-title"
-        className="relative z-10 w-full max-w-2xl liquid-glass-strong overflow-hidden max-h-[90vh] flex flex-col"
+        className="relative z-10 w-full max-w-3xl liquid-glass-strong overflow-hidden max-h-[92dvh] flex flex-col"
       >
         <div className="h-1.5 mayapada-accent-bar shrink-0" />
 
@@ -143,7 +143,7 @@ export function DecisionAuditModal({
               <h2 id="decision-audit-title" className="text-base font-bold text-[#003B63] truncate">
                 Kalibrasi Skor &amp; Klasifikasi Risiko
               </h2>
-              <p className="text-[11px] text-slate-500 mt-0.5 truncate">
+              <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">
                 Penilaian terkalibrasi berbasis rubrik Matriks 5×5 &amp; pilar MFK Rumah Sakit
               </p>
             </div>
@@ -160,16 +160,16 @@ export function DecisionAuditModal({
         </div>
 
         {/* Body */}
-        <div className="p-5 sm:p-6 space-y-4 overflow-y-auto ehs-scroll text-xs">
+        <div className="p-4 sm:p-6 space-y-4 overflow-y-auto ehs-scroll text-xs">
           {/* Selected Risk Context Card */}
-          <div className="liquid-glass-inner p-3.5 space-y-1.5">
+          <div className="liquid-glass-inner p-4 space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="text-[11px] font-bold text-[#005A9C] uppercase tracking-wide">
                 {risk.riskGroup} · {risk.riskCategory}
               </div>
               <div className="flex items-center gap-2 text-[11px] text-slate-600">
                 <span>Skor Saat Ini:</span>
-                <span className="font-mono font-bold text-[#003B63]">
+                <span className="font-mono font-bold text-[#003B63] whitespace-nowrap">
                   S {risk.severity} × L {risk.likelihood} = {risk.inherentRisk}
                 </span>
               </div>
@@ -213,15 +213,15 @@ export function DecisionAuditModal({
           {result && !loading && (
             <div className="space-y-4">
               {/* Row 1: Priority Decision + Projected Score */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="liquid-glass-inner p-3.5 space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-bold text-[#003B63] flex items-center gap-1.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-stretch">
+                <div className="liquid-glass-inner p-4 space-y-3 h-full">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                    <span className="font-bold text-[#003B63] flex items-center gap-1.5 whitespace-nowrap">
                       <ShieldAlert className="w-3.5 h-3.5 text-[#005A9C]" />
                       Status Risk Priority
                     </span>
                     <span
-                      className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-bold whitespace-nowrap shrink-0 ${
                         result.isPriority.recommended
                           ? 'bg-amber-100 text-amber-900 border border-amber-300'
                           : 'bg-slate-100 text-slate-700 border border-slate-200'
@@ -231,7 +231,7 @@ export function DecisionAuditModal({
                     </span>
                   </div>
                   <div className="space-y-1">
-                    <div className="flex justify-between text-[11px] text-slate-600 font-mono tabular-nums">
+                    <div className="flex justify-between gap-3 text-[11px] text-slate-600 font-mono tabular-nums">
                       <span>Probabilitas Prioritas</span>
                       <span className="font-bold text-[#003B63]">
                         {pctLabel(result.isPriority.probability)}
@@ -249,7 +249,7 @@ export function DecisionAuditModal({
                   </div>
                 </div>
 
-                <div className="liquid-glass-inner p-3.5 flex items-center justify-between gap-3">
+                <div className="liquid-glass-inner p-4 flex items-center justify-between gap-4 h-full">
                   <div className="space-y-1">
                     <div className="font-bold text-[#003B63]">Proyeksi Inherent Risk</div>
                     <div className="text-[11px] text-slate-600 font-mono tabular-nums">
@@ -268,23 +268,23 @@ export function DecisionAuditModal({
               </div>
 
               {/* Row 2: Severity & Likelihood Rubric Distributions */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="liquid-glass-inner p-3.5 space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-[#003B63]">Rubrik Severity 1–5</span>
-                    <span className="font-mono text-xs font-bold text-[#005A9C] tabular-nums">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-stretch">
+                <div className="liquid-glass-inner p-4 space-y-3 h-full">
+                  <div className="space-y-1">
+                    <div className="font-bold text-[#003B63] whitespace-nowrap">Rubrik Severity 1–5</div>
+                    <div className="font-mono text-[11px] font-bold text-[#005A9C] tabular-nums whitespace-nowrap">
                       Rekomendasi: {result.severity.recommended} · Skor{' '}
                       {result.severity.expectedScore}
-                    </span>
+                    </div>
                   </div>
                   <div className="space-y-1.5">
                     {[1, 2, 3, 4, 5].map((lvl, idx) => {
                       const p = result.severity.probabilities[idx] ?? 0;
                       const isBest = lvl === result.severity.recommended;
                       return (
-                        <div key={lvl} className="flex items-center gap-2 text-[11px]">
+                        <div key={lvl} className="flex items-center gap-2.5 text-[11px]">
                           <span
-                            className={`w-12 font-mono tabular-nums ${
+                            className={`w-14 shrink-0 whitespace-nowrap font-mono tabular-nums ${
                               isBest ? 'font-bold text-[#003B63]' : 'text-slate-500'
                             }`}
                           >
@@ -298,7 +298,7 @@ export function DecisionAuditModal({
                               style={{ width: pctLabel(p) }}
                             />
                           </div>
-                          <span className="w-9 text-right font-mono text-slate-600 tabular-nums">
+                          <span className="w-10 shrink-0 text-right font-mono text-slate-600 tabular-nums">
                             {pctLabel(p)}
                           </span>
                         </div>
@@ -307,22 +307,22 @@ export function DecisionAuditModal({
                   </div>
                 </div>
 
-                <div className="liquid-glass-inner p-3.5 space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-[#003B63]">Rubrik Likelihood 1–5</span>
-                    <span className="font-mono text-xs font-bold text-[#009E49] tabular-nums">
+                <div className="liquid-glass-inner p-4 space-y-3 h-full">
+                  <div className="space-y-1">
+                    <div className="font-bold text-[#003B63] whitespace-nowrap">Rubrik Likelihood 1–5</div>
+                    <div className="font-mono text-[11px] font-bold text-[#009E49] tabular-nums whitespace-nowrap">
                       Rekomendasi: {result.likelihood.recommended} · Skor{' '}
                       {result.likelihood.expectedScore}
-                    </span>
+                    </div>
                   </div>
                   <div className="space-y-1.5">
                     {[1, 2, 3, 4, 5].map((lvl, idx) => {
                       const p = result.likelihood.probabilities[idx] ?? 0;
                       const isBest = lvl === result.likelihood.recommended;
                       return (
-                        <div key={lvl} className="flex items-center gap-2 text-[11px]">
+                        <div key={lvl} className="flex items-center gap-2.5 text-[11px]">
                           <span
-                            className={`w-12 font-mono tabular-nums ${
+                            className={`w-14 shrink-0 whitespace-nowrap font-mono tabular-nums ${
                               isBest ? 'font-bold text-[#003B63]' : 'text-slate-500'
                             }`}
                           >
@@ -336,7 +336,7 @@ export function DecisionAuditModal({
                               style={{ width: pctLabel(p) }}
                             />
                           </div>
-                          <span className="w-9 text-right font-mono text-slate-600 tabular-nums">
+                          <span className="w-10 shrink-0 text-right font-mono text-slate-600 tabular-nums">
                             {pctLabel(p)}
                           </span>
                         </div>
@@ -347,19 +347,19 @@ export function DecisionAuditModal({
               </div>
 
               {/* Row 3: Category & MFK Risk Group Classification */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="liquid-glass-inner p-3.5 space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-bold text-[#003B63]">Risk Category</span>
-                    <span className="text-[11px] font-bold text-[#005A9C]">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-stretch">
+                <div className="liquid-glass-inner p-4 space-y-2.5 h-full">
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                    <span className="font-bold text-[#003B63] whitespace-nowrap">Risk Category</span>
+                    <span className="text-[11px] font-bold text-[#005A9C] text-right leading-snug">
                       {result.riskCategory.recommended}
                     </span>
                   </div>
                   <div className="space-y-1">
                     {topCategories.map(([label, prob]) => (
-                      <div key={label} className="flex items-center justify-between text-[11px]">
+                      <div key={label} className="flex items-center justify-between gap-3 text-[11px]">
                         <span className="text-slate-700 truncate pr-2">{label}</span>
-                        <span className="font-mono font-semibold text-slate-600 tabular-nums">
+                        <span className="font-mono font-semibold text-slate-600 tabular-nums shrink-0">
                           {pctLabel(prob)}
                         </span>
                       </div>
@@ -367,18 +367,18 @@ export function DecisionAuditModal({
                   </div>
                 </div>
 
-                <div className="liquid-glass-inner p-3.5 space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-bold text-[#003B63]">Risk Group MFK</span>
-                    <span className="text-[11px] font-bold text-[#009E49] text-right">
+                <div className="liquid-glass-inner p-4 space-y-2.5 h-full">
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                    <span className="font-bold text-[#003B63] whitespace-nowrap">Risk Group MFK</span>
+                    <span className="text-[11px] font-bold text-[#009E49] text-right leading-snug">
                       {result.riskGroup.recommended}
                     </span>
                   </div>
                   <div className="space-y-1">
                     {topGroups.map(([label, prob]) => (
-                      <div key={label} className="flex items-center justify-between text-[11px]">
+                      <div key={label} className="flex items-center justify-between gap-3 text-[11px]">
                         <span className="text-slate-700 truncate pr-2">{label}</span>
-                        <span className="font-mono font-semibold text-slate-600 tabular-nums">
+                        <span className="font-mono font-semibold text-slate-600 tabular-nums shrink-0">
                           {pctLabel(prob)}
                         </span>
                       </div>
@@ -396,7 +396,7 @@ export function DecisionAuditModal({
             type="button"
             onClick={() => void runCalibration(risk)}
             disabled={loading}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer disabled:opacity-50 whitespace-nowrap"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             <span>Hitung Ulang</span>
@@ -406,7 +406,7 @@ export function DecisionAuditModal({
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-xl border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+              className="px-4 py-2 rounded-xl border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer whitespace-nowrap"
             >
               Tutup
             </button>
@@ -414,7 +414,7 @@ export function DecisionAuditModal({
               <button
                 type="button"
                 onClick={handleApply}
-                className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold shadow-sm cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold shadow-sm cursor-pointer whitespace-nowrap ${
                   isAdmin
                     ? 'bg-gradient-to-r from-[#003B63] to-[#005A9C] text-white hover:opacity-95'
                     : 'bg-white border border-slate-300 text-slate-500 hover:text-[#003B63]'
