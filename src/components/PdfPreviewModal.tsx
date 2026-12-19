@@ -911,7 +911,7 @@ export const PdfPreviewModal: React.FC<PdfPreviewModalProps> = ({
             </div>
 
             {/* White A4 Landscape Paper Canvas */}
-            <div className="w-full max-w-[960px] bg-white rounded-xl shadow-xl border border-slate-300/80 p-5 sm:p-7 flex flex-col justify-between min-h-[600px]">
+            <div className="pdf-paper w-full max-w-[960px] bg-white rounded-xl shadow-xl border border-slate-300/80 p-5 sm:p-7 flex flex-col justify-between min-h-[600px]">
               <div>
                 {/* Top Dual Brand Accent Strip */}
                 <div className="flex h-1.5 w-full rounded-full overflow-hidden mb-3.5">

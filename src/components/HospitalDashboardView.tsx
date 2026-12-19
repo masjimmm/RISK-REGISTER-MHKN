@@ -779,7 +779,7 @@ export function HospitalDashboardView({
                           borderRadius: '12px',
                           border: '1px solid #C6DCEB',
                           background: 'rgba(255,255,255,0.94)',
-                          fontSize: '12px',
+                          fontSize: '13.5px',
                         }}
                       />
                     </PieChart>
@@ -841,7 +841,7 @@ export function HospitalDashboardView({
                           borderRadius: '12px',
                           border: '1px solid #C6DCEB',
                           background: 'rgba(255,255,255,0.94)',
-                          fontSize: '12px',
+                          fontSize: '13.5px',
                         }}
                       />
                     </PieChart>
@@ -926,7 +926,7 @@ export function HospitalDashboardView({
                   <XAxis
                     type="number"
                     allowDecimals={false}
-                    tick={{ fontSize: 11, fill: '#475569' }}
+                    tick={{ fontSize: 12.5, fill: '#475569' }}
                     axisLine={{ stroke: '#C6DCEB' }}
                     tickLine={false}
                   />
@@ -934,7 +934,7 @@ export function HospitalDashboardView({
                     type="category"
                     dataKey="shortName"
                     width={118}
-                    tick={{ fontSize: 11, fill: '#0F172A', fontWeight: 600 }}
+                    tick={{ fontSize: 12.5, fill: '#0F172A', fontWeight: 600 }}
                     axisLine={false}
                     tickLine={false}
                   />
@@ -948,7 +948,7 @@ export function HospitalDashboardView({
                       borderRadius: '12px',
                       border: '1px solid #C6DCEB',
                       background: 'rgba(255,255,255,0.95)',
-                      fontSize: '12px',
+                      fontSize: '13.5px',
                     }}
                   />
                   <Bar
@@ -1054,13 +1054,13 @@ export function HospitalDashboardView({
                     <CartesianGrid strokeDasharray="3 3" stroke="#DCEAF4" vertical={false} />
                     <XAxis
                       dataKey="level"
-                      tick={{ fontSize: 11.5, fill: '#003B63', fontWeight: 700 }}
+                      tick={{ fontSize: 13.0, fill: '#003B63', fontWeight: 700 }}
                       axisLine={{ stroke: '#C6DCEB' }}
                       tickLine={false}
                     />
                     <YAxis
                       allowDecimals={false}
-                      tick={{ fontSize: 11, fill: '#475569' }}
+                      tick={{ fontSize: 12.5, fill: '#475569' }}
                       axisLine={false}
                       tickLine={false}
                     />
@@ -1074,7 +1074,7 @@ export function HospitalDashboardView({
                         borderRadius: '12px',
                         border: '1px solid #C6DCEB',
                         background: 'rgba(255,255,255,0.96)',
-                        fontSize: '12px',
+                        fontSize: '13.5px',
                       }}
                     />
                     <Bar
@@ -1284,11 +1284,11 @@ export function HospitalDashboardView({
                   <PolarGrid stroke="#CBDCE8" />
                   <PolarAngleAxis
                     dataKey="shortCategory"
-                    tick={{ fontSize: 10.5, fill: '#003B63', fontWeight: 600 }}
+                    tick={{ fontSize: 12.0, fill: '#003B63', fontWeight: 600 }}
                   />
                   <PolarRadiusAxis
                     allowDecimals={false}
-                    tick={{ fontSize: 10, fill: '#64748B' }}
+                    tick={{ fontSize: 11.5, fill: '#64748B' }}
                     axisLine={false}
                   />
                   <Radar
@@ -1316,7 +1316,7 @@ export function HospitalDashboardView({
                       borderRadius: '12px',
                       border: '1px solid #C6DCEB',
                       background: 'rgba(255,255,255,0.95)',
-                      fontSize: '12px',
+                      fontSize: '13.5px',
                     }}
                   />
                 </RadarChart>
@@ -1421,13 +1421,13 @@ export function HospitalDashboardView({
                       <CartesianGrid strokeDasharray="3 3" stroke="#DCEAF4" vertical={false} />
                       <XAxis
                         dataKey="code"
-                        tick={{ fontSize: 10.5, fill: '#003B63', fontWeight: 600 }}
+                        tick={{ fontSize: 12.0, fill: '#003B63', fontWeight: 600 }}
                         axisLine={{ stroke: '#C6DCEB' }}
                         tickLine={false}
                       />
                       <YAxis
                         unit="%"
-                        tick={{ fontSize: 11, fill: '#475569' }}
+                        tick={{ fontSize: 12.5, fill: '#475569' }}
                         axisLine={false}
                         tickLine={false}
                       />
@@ -1464,7 +1464,7 @@ export function HospitalDashboardView({
                           borderRadius: '12px',
                           border: '1px solid #C6DCEB',
                           background: 'rgba(255,255,255,0.96)',
-                          fontSize: '12px',
+                          fontSize: '13.5px',
                         }}
                       />
                       {rpnSemesterView === 'both' ? (

@@ -11,6 +11,22 @@
   --color-mayapada-indigo: #5E5CE6;
   --color-mayapada-teal: #008B9A;
   --color-mayapada-amber: #D97706;
+  /* Skala tulisan setara Google Drive: body/tabel/menu 14px, judul proporsional.
+     text-xs adalah teks utama aplikasi (tabel, menu, label), jadi 12px -> 14px. */
+  --text-xs: 0.875rem;
+  --text-xs--line-height: 1.25rem;
+  --text-sm: 0.9375rem;
+  --text-sm--line-height: 1.375rem;
+  --text-base: 1.0625rem;
+  --text-base--line-height: 1.625rem;
+  --text-lg: 1.1875rem;
+  --text-lg--line-height: 1.75rem;
+  --text-xl: 1.3125rem;
+  --text-xl--line-height: 1.75rem;
+  --text-2xl: 1.5625rem;
+  --text-2xl--line-height: 2rem;
+  --text-3xl: 1.9375rem;
+  --text-3xl--line-height: 2.25rem;
 }
 
 @layer base {
@@ -30,6 +46,8 @@
     background: transparent;
     color: #0F172A;
     min-height: 100vh;
+    font-size: 15px;
+    line-height: 1.55;
   }
 
   h1, h2, h3, h4 {
@@ -393,7 +411,7 @@
 
 .gp15-brand-header p {
   margin-top: 2px;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 500;
   color: #005a9c;
   letter-spacing: 0.02em;
@@ -596,7 +614,7 @@
 
 .gp15-card-subtitle {
   text-align: center;
-  font-size: 13.5px;
+  font-size: 14.5px;
   line-height: 1.55;
   color: var(--gp15-text-secondary);
   margin-bottom: 22px;
@@ -874,7 +892,7 @@
 .gp15-error-msg {
   min-height: 20px;
   text-align: center;
-  font-size: 12.5px;
+  font-size: 13.5px;
   font-weight: 600;
   color: #b91c1c;
   margin-bottom: 12px;
@@ -964,7 +982,7 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  font-size: 12.5px;
+  font-size: 13.5px;
   color: var(--gp15-text-muted);
 }
 
@@ -972,7 +990,7 @@
   background: none;
   border: none;
   font-family: inherit;
-  font-size: 12.5px;
+  font-size: 13.5px;
   font-weight: 600;
   color: rgba(0, 59, 99, 0.45);
   cursor: not-allowed;
@@ -1033,13 +1051,13 @@
 }
 
 .gp15-summary-title {
-  font-size: 13.5px;
+  font-size: 14.5px;
   font-weight: 600;
   color: var(--gp15-text-primary);
 }
 
 .gp15-summary-desc {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--gp15-text-secondary);
   white-space: nowrap;
   overflow: hidden;
@@ -1089,7 +1107,7 @@
   background: none;
   border: none;
   font-family: inherit;
-  font-size: 12.5px;
+  font-size: 13.5px;
   font-weight: 600;
   color: #64748b;
   cursor: pointer;
@@ -1127,7 +1145,7 @@
   background: transparent;
   color: #003b63;
   font-family: inherit;
-  font-size: 12.5px;
+  font-size: 13.5px;
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
@@ -1157,7 +1175,7 @@
   -webkit-backdrop-filter: blur(18px);
   border: 1px solid rgba(0, 158, 73, 0.55);
   color: #ffffff;
-  font-size: 12.5px;
+  font-size: 13.5px;
   font-weight: 600;
   white-space: nowrap;
   box-shadow: 0 12px 30px rgba(0, 59, 99, 0.28);
@@ -1194,6 +1212,33 @@
     animation: none !important;
     transition: none !important;
   }
+}
+
+/* Ukuran tulisan arbitrer kecil dinaikkan mengikuti skala di atas.
+   10px->12.5, 10.5->13, 11->13.5, 11.5->14, 12->14, 12.5->14.5, 13->14.5,
+   13.5->15, 15->16. Pratinjau kertas A4 (.pdf-paper) dikembalikan ke ukuran
+   aslinya agar lembar resmi tidak berubah. */
+.text-\[10px\] { font-size: 13.5px; }
+.text-\[10\.5px\] { font-size: 13px; }
+.text-\[11px\] { font-size: 13.5px; }
+.text-\[11\.5px\] { font-size: 14px; }
+.text-\[12px\] { font-size: 14px; }
+.text-\[12\.5px\] { font-size: 14.5px; }
+.text-\[13px\] { font-size: 14.5px; }
+.text-\[13\.5px\] { font-size: 15px; }
+.text-\[15px\] { font-size: 16px; }
+.pdf-paper .text-\[10px\] { font-size: 10px; }
+.pdf-paper .text-\[10\.5px\] { font-size: 10.5px; }
+.pdf-paper .text-\[11px\] { font-size: 11px; }
+.pdf-paper .text-\[12px\] { font-size: 12px; }
+.pdf-paper .text-\[15px\] { font-size: 15px; }
+.pdf-paper .text-xs { font-size: 12px; line-height: 16px; }
+.pdf-paper .text-sm { font-size: 14px; line-height: 20px; }
+
+/* Header kolom (selain Nomor & kategori sticky) boleh melebar mengikuti
+   tulisan yang lebih besar agar tetap 1 baris; tabel scroll di dalam kartu. */
+@media screen {
+  thead th:nth-child(n+3) { max-width: none !important; }
 }
 
 /* Header tabel: kapital semua, konsisten di semua tab/tabel.
@@ -1243,13 +1288,13 @@ thead th:first-child {
   /* Tabel: scroll horizontal jelas di dalam kartu, kolom Nomor tetap di kiri.
      Kolom kedua tidak lagi sticky (sebelumnya memakan separuh layar HP). */
   .ehs-scroll { max-width: 100%; overflow-x: auto; }
-  .ehs-scroll table { font-size: 12px; }
+  .ehs-scroll table { font-size: 13.5px; }
   .ehs-scroll table th, .ehs-scroll table td {
     padding: 8px 6px !important;
     overflow-wrap: break-word;
   }
   .ehs-scroll table th:first-child, .ehs-scroll table td:first-child {
-    width: 58px !important; min-width: 58px !important; max-width: 58px !important;
+    width: 66px !important; min-width: 66px !important; max-width: 66px !important;
   }
   .ehs-scroll table thead th:first-child {
     white-space: nowrap;
@@ -1258,7 +1303,7 @@ thead th:first-child {
   }
   .ehs-scroll table th:nth-child(2), .ehs-scroll table td:nth-child(2) {
     position: static !important;
-    width: 104px !important; min-width: 104px !important; max-width: 104px !important;
+    width: 114px !important; min-width: 114px !important; max-width: 114px !important;
   }
   /* Petunjuk geser di tepi kanan tabel */
   .ehs-scroll { scrollbar-width: thin; }
@@ -1346,6 +1391,24 @@ thead th:first-child {
 }
 
 @media print {
+  :root {
+    --text-xs: 0.75rem; --text-xs--line-height: 1rem;
+    --text-sm: 0.875rem; --text-sm--line-height: 1.25rem;
+    --text-base: 1rem; --text-base--line-height: 1.5rem;
+    --text-lg: 1.125rem; --text-lg--line-height: 1.75rem;
+    --text-xl: 1.25rem; --text-xl--line-height: 1.75rem;
+    --text-2xl: 1.5rem; --text-2xl--line-height: 2rem;
+    --text-3xl: 1.875rem; --text-3xl--line-height: 2.25rem;
+  }
+  .text-\[10px\] { font-size: 10px; }
+  .text-\[10\.5px\] { font-size: 10.5px; }
+  .text-\[11px\] { font-size: 11px; }
+  .text-\[11\.5px\] { font-size: 11.5px; }
+  .text-\[12px\] { font-size: 12px; }
+  .text-\[12\.5px\] { font-size: 12.5px; }
+  .text-\[13px\] { font-size: 13px; }
+  .text-\[13\.5px\] { font-size: 13.5px; }
+  .text-\[15px\] { font-size: 15px; }
   * {
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
