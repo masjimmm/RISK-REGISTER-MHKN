@@ -208,7 +208,7 @@ async function buildHospitalWorkbook(
   });
 
   ws1.columns = [
-    { width: 8 },  // A: Nomor
+    { width: 8 },  // A: No
     { width: 22 }, // B: RISK CATEGORY
     { width: 26 }, // C: RISK GROUP
     { width: 34 }, // D: RISK
@@ -231,7 +231,7 @@ async function buildHospitalWorkbook(
   );
 
   const s1Headers = [
-    'Nomor',
+    'No',
     'RISK CATEGORY',
     'RISK GROUP',
     'RISK',
@@ -326,14 +326,14 @@ async function buildHospitalWorkbook(
   });
 
   ws2.columns = [
-    { width: 8 },  // A: Nomor
+    { width: 8 },  // A: No
     { width: 26 }, // B: RISK CATEGORY
     { width: 13 }, // C: Total Risks
     { width: 11 }, // D: Low
     { width: 11 }, // E: Moderate
     { width: 11 }, // F: High
     { width: 4 },  // G: Spacer
-    { width: 8 },  // H: Nomor
+    { width: 8 },  // H: No
     { width: 34 }, // I: RISK GROUP
     { width: 13 }, // J: Total Risks
     { width: 11 }, // K: Low
@@ -364,8 +364,8 @@ async function buildHospitalWorkbook(
   rightBanner.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
   ws2.getRow(5).height = 28;
 
-  const leftCols = ['Nomor', 'RISK CATEGORY', 'Total Risks', 'Low', 'Moderate', 'High'];
-  const rightCols = ['Nomor', 'RISK GROUP', 'Total Risks', 'Low', 'Moderate', 'High'];
+  const leftCols = ['No', 'RISK CATEGORY', 'Total Risks', 'Low', 'Moderate', 'High'];
+  const rightCols = ['No', 'RISK GROUP', 'Total Risks', 'Low', 'Moderate', 'High'];
   const r6 = ws2.getRow(6);
   r6.height = 24;
 
@@ -533,7 +533,7 @@ async function buildHospitalWorkbook(
   });
 
   ws3.columns = [
-    { width: 8 },  // A: Nomor
+    { width: 8 },  // A: No
     { width: 20 }, // B: RISK CATEGORY
     { width: 32 }, // C: RISK
     { width: 32 }, // D: PENYEBAB
@@ -556,7 +556,7 @@ async function buildHospitalWorkbook(
   );
 
   const s3Headers = [
-    'Nomor',
+    'No',
     'RISK CATEGORY',
     'RISK',
     'PENYEBAB',
@@ -654,7 +654,7 @@ async function buildHospitalWorkbook(
   });
 
   ws4.columns = [
-    { width: 8 },  // A: Nomor
+    { width: 8 },  // A: No
     { width: 20 }, // B: RISK CATEGORY
     { width: 32 }, // C: RISK
     { width: 32 }, // D: PENYEBAB
@@ -682,7 +682,7 @@ async function buildHospitalWorkbook(
   ws4.getRow(6).height = 24;
 
   const s4BaseHeaders = [
-    'Nomor',
+    'No',
     'RISK CATEGORY',
     'RISK',
     'PENYEBAB',
@@ -847,7 +847,7 @@ async function buildHospitalWorkbook(
   ws5.getRow(6).height = 24;
 
   const s5BaseHeaders = [
-    'Nomor',
+    'No',
     'RISK CATEGORY',
     'RISK',
     'PENYEBAB',

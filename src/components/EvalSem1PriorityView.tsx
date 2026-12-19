@@ -423,13 +423,13 @@ export function EvalSem1PriorityView({
               <tr className="bg-[#003B63] text-white text-[11px] tracking-wide">
                 <th
                   rowSpan={2}
-                  className="px-2.5 py-2.5 text-center align-middle font-bold border border-[#002D4C] w-[56px] min-w-[56px] max-w-[56px] sticky left-0 z-30 bg-[#003B63] sticky-col-print-reset"
+                  className="px-2.5 py-2.5 text-center align-middle font-bold border border-[#002D4C] w-[44px] min-w-[44px] max-w-[44px] sticky left-0 z-30 bg-[#003B63] sticky-col-print-reset"
                 >
-                  Nomor
+                  No
                 </th>
                 <th
                   rowSpan={2}
-                  className="px-3 py-2.5 text-center align-middle font-bold border border-[#002D4C] w-[135px] min-w-[135px] max-w-[135px] sticky left-[56px] z-30 bg-[#003B63] sticky-col-divider sticky-col-print-reset"
+                  className="px-3 py-2.5 text-center align-middle font-bold border border-[#002D4C] w-[135px] min-w-[135px] max-w-[135px] sticky left-[44px] z-30 bg-[#003B63] sticky-col-divider sticky-col-print-reset"
                 >
                   RISK CATEGORY
                 </th>
@@ -517,16 +517,16 @@ export function EvalSem1PriorityView({
               {/* Independent Per-Column Text Filter Row */}
               {!printOnlyMode && (
                 <tr className="no-print bg-[#EBF4FA] text-slate-700">
-                  <th className="p-1.5 border border-[#C6DCEB] w-[56px] min-w-[56px] max-w-[56px] sticky left-0 z-30 bg-[#EBF4FA] sticky-col-print-reset">
+                  <th className="p-1.5 border border-[#C6DCEB] w-[44px] min-w-[44px] max-w-[44px] sticky left-0 z-30 bg-[#EBF4FA] sticky-col-print-reset">
                     <ColumnFilterInput
                       value={colFilters.no}
                       onChange={(v) => setColFilter('no', v)}
                       placeholder="No"
-                      ariaLabel="Filter kolom Nomor Evaluasi Priority"
+                      ariaLabel="Filter kolom No Evaluasi Priority"
                       align="center"
                     />
                   </th>
-                  <th className="p-1.5 border border-[#C6DCEB] w-[135px] min-w-[135px] max-w-[135px] sticky left-[56px] z-30 bg-[#EBF4FA] sticky-col-divider sticky-col-print-reset">
+                  <th className="p-1.5 border border-[#C6DCEB] w-[135px] min-w-[135px] max-w-[135px] sticky left-[44px] z-30 bg-[#EBF4FA] sticky-col-divider sticky-col-print-reset">
                     <ColumnFilterInput
                       value={colFilters.riskCategory}
                       onChange={(v) => setColFilter('riskCategory', v)}
@@ -688,12 +688,12 @@ export function EvalSem1PriorityView({
                           className={`${rowBg} hover:bg-[#E6F3FB] transition-colors group`}
                         >
                           <td
-                            className={`px-3 py-2.5 text-center align-middle font-mono text-xs font-semibold text-slate-700 border border-slate-200/90 tabular-nums w-[56px] min-w-[56px] max-w-[56px] sticky left-0 z-10 ${stickyCellBg} group-hover:bg-[#E6F3FB] sticky-col-print-reset`}
+                            className={`px-3 py-2.5 text-center align-middle font-mono text-xs font-semibold text-slate-700 border border-slate-200/90 tabular-nums w-[44px] min-w-[44px] max-w-[44px] sticky left-0 z-10 ${stickyCellBg} group-hover:bg-[#E6F3FB] sticky-col-print-reset`}
                           >
                             {item.groupNo}
                           </td>
                           <td
-                            className={`px-3 py-2.5 text-center align-middle text-xs text-slate-800 font-semibold border border-slate-200/90 w-[135px] min-w-[135px] max-w-[135px] sticky left-[56px] z-10 ${stickyCellBg} group-hover:bg-[#E6F3FB] sticky-col-divider sticky-col-print-reset`}
+                            className={`px-3 py-2.5 text-center align-middle text-xs text-slate-800 font-semibold border border-slate-200/90 w-[135px] min-w-[135px] max-w-[135px] sticky left-[44px] z-10 ${stickyCellBg} group-hover:bg-[#E6F3FB] sticky-col-divider sticky-col-print-reset`}
                           >
                             {item.riskCategory}
                           </td>

@@ -168,10 +168,10 @@ export function ConsolidatedRiskView({
             <table className="w-full text-xs border-collapse">
               <thead className="sticky top-0 z-20">
                 <tr>
-                  <th className="px-3 py-2.5 text-center align-middle font-bold bg-[#005A9C] text-white border border-slate-300/70 w-[56px] min-w-[56px] max-w-[56px] sticky left-0 z-30 sticky-col-print-reset">
-                    Nomor
+                  <th className="px-3 py-2.5 text-center align-middle font-bold bg-[#005A9C] text-white border border-slate-300/70 w-[44px] min-w-[44px] max-w-[44px] sticky left-0 z-30 sticky-col-print-reset">
+                    No
                   </th>
-                  <th className="px-3 py-2.5 text-center align-middle font-bold bg-[#005A9C] text-white border border-slate-300/70 min-w-[165px] sticky left-[56px] z-30 sticky-col-divider sticky-col-print-reset">
+                  <th className="px-3 py-2.5 text-center align-middle font-bold bg-[#005A9C] text-white border border-slate-300/70 min-w-[165px] sticky left-[44px] z-30 sticky-col-divider sticky-col-print-reset">
                     RISK CATEGORY
                   </th>
                   <th className="px-3 py-2.5 text-center align-middle font-bold bg-[#005A9C] text-white border border-slate-300/70 whitespace-nowrap w-24">
@@ -199,11 +199,11 @@ export function ConsolidatedRiskView({
                         value={catFilters.no}
                         onChange={(v) => setCatFilters((p) => ({ ...p, no: v }))}
                         placeholder="No"
-                        ariaLabel="Filter Nomor tabel Risk Category"
+                        ariaLabel="Filter No tabel Risk Category"
                         align="center"
                       />
                     </th>
-                    <th className="p-1.5 border border-[#C6DCEB] sticky left-[56px] z-30 bg-[#EBF4FA] sticky-col-divider sticky-col-print-reset">
+                    <th className="p-1.5 border border-[#C6DCEB] sticky left-[44px] z-30 bg-[#EBF4FA] sticky-col-divider sticky-col-print-reset">
                       <ColumnFilterInput
                         value={catFilters.label}
                         onChange={(v) => setCatFilters((p) => ({ ...p, label: v }))}
@@ -269,12 +269,12 @@ export function ConsolidatedRiskView({
                         className={idx % 2 === 1 ? 'bg-[#F2F8FC]/70' : 'bg-white/75'}
                       >
                         <td
-                          className={`px-3 py-2.5 text-center align-middle font-mono font-semibold text-slate-600 border border-slate-200/80 tabular-nums w-[56px] min-w-[56px] max-w-[56px] sticky left-0 z-10 ${stickyBg} sticky-col-print-reset`}
+                          className={`px-3 py-2.5 text-center align-middle font-mono font-semibold text-slate-600 border border-slate-200/80 tabular-nums w-[44px] min-w-[44px] max-w-[44px] sticky left-0 z-10 ${stickyBg} sticky-col-print-reset`}
                         >
                           {row.no}
                         </td>
                         <td
-                          className={`px-3 py-2.5 align-middle font-semibold text-[#003B63] border border-slate-200/80 sticky left-[56px] z-10 ${stickyBg} sticky-col-divider sticky-col-print-reset`}
+                          className={`px-3 py-2.5 align-middle font-semibold text-[#003B63] border border-slate-200/80 sticky left-[44px] z-10 ${stickyBg} sticky-col-divider sticky-col-print-reset`}
                         >
                           {row.label}
                         </td>
@@ -338,10 +338,10 @@ export function ConsolidatedRiskView({
             <table className="w-full text-xs border-collapse">
               <thead className="sticky top-0 z-20">
                 <tr>
-                  <th className="px-3 py-2.5 text-center align-middle font-bold bg-[#005A9C] text-white border border-slate-300/70 w-[56px] min-w-[56px] max-w-[56px] sticky left-0 z-30 sticky-col-print-reset">
-                    Nomor
+                  <th className="px-3 py-2.5 text-center align-middle font-bold bg-[#005A9C] text-white border border-slate-300/70 w-[44px] min-w-[44px] max-w-[44px] sticky left-0 z-30 sticky-col-print-reset">
+                    No
                   </th>
-                  <th className="px-3 py-2.5 text-center align-middle font-bold bg-[#005A9C] text-white border border-slate-300/70 min-w-[180px] sticky left-[56px] z-30 sticky-col-divider sticky-col-print-reset">
+                  <th className="px-3 py-2.5 text-center align-middle font-bold bg-[#005A9C] text-white border border-slate-300/70 min-w-[180px] sticky left-[44px] z-30 sticky-col-divider sticky-col-print-reset">
                     RISK GROUP
                   </th>
                   <th className="px-3 py-2.5 text-center align-middle font-bold bg-[#005A9C] text-white border border-slate-300/70 whitespace-nowrap w-24">
@@ -369,11 +369,11 @@ export function ConsolidatedRiskView({
                         value={grpFilters.no}
                         onChange={(v) => setGrpFilters((p) => ({ ...p, no: v }))}
                         placeholder="No"
-                        ariaLabel="Filter Nomor tabel Risk Group"
+                        ariaLabel="Filter No tabel Risk Group"
                         align="center"
                       />
                     </th>
-                    <th className="p-1.5 border border-[#C6DCEB] sticky left-[56px] z-30 bg-[#EBF4FA] sticky-col-divider sticky-col-print-reset">
+                    <th className="p-1.5 border border-[#C6DCEB] sticky left-[44px] z-30 bg-[#EBF4FA] sticky-col-divider sticky-col-print-reset">
                       <ColumnFilterInput
                         value={grpFilters.label}
                         onChange={(v) => setGrpFilters((p) => ({ ...p, label: v }))}
@@ -439,12 +439,12 @@ export function ConsolidatedRiskView({
                         className={idx % 2 === 1 ? 'bg-[#F2F8FC]/70' : 'bg-white/75'}
                       >
                         <td
-                          className={`px-3 py-2.5 text-center align-middle font-mono font-semibold text-slate-600 border border-slate-200/80 tabular-nums w-[56px] min-w-[56px] max-w-[56px] sticky left-0 z-10 ${stickyBg} sticky-col-print-reset`}
+                          className={`px-3 py-2.5 text-center align-middle font-mono font-semibold text-slate-600 border border-slate-200/80 tabular-nums w-[44px] min-w-[44px] max-w-[44px] sticky left-0 z-10 ${stickyBg} sticky-col-print-reset`}
                         >
                           {row.no}
                         </td>
                         <td
-                          className={`px-3 py-2.5 align-middle font-semibold text-[#003B63] border border-slate-200/80 sticky left-[56px] z-10 ${stickyBg} sticky-col-divider sticky-col-print-reset`}
+                          className={`px-3 py-2.5 align-middle font-semibold text-[#003B63] border border-slate-200/80 sticky left-[44px] z-10 ${stickyBg} sticky-col-divider sticky-col-print-reset`}
                         >
                           {row.label}
                         </td>

@@ -1095,13 +1095,13 @@ export function PcraView({
               <tr className="bg-[#003B63] text-white text-[11px] tracking-wide">
                 <th
                   rowSpan={2}
-                  className="px-2.5 py-2.5 text-center align-middle font-bold border border-[#002D4C] w-[52px] min-w-[52px] max-w-[52px] sticky left-0 z-30 bg-[#003B63] sticky-col-print-reset"
+                  className="px-2.5 py-2.5 text-center align-middle font-bold border border-[#002D4C] w-[44px] min-w-[44px] max-w-[44px] sticky left-0 z-30 bg-[#003B63] sticky-col-print-reset"
                 >
                   No
                 </th>
                 <th
                   rowSpan={2}
-                  className="px-3 py-2.5 text-center align-middle font-bold border border-[#002D4C] w-[160px] min-w-[160px] max-w-[180px] sticky left-[52px] z-30 bg-[#003B63] sticky-col-divider sticky-col-print-reset"
+                  className="px-3 py-2.5 text-center align-middle font-bold border border-[#002D4C] w-[160px] min-w-[160px] max-w-[180px] sticky left-[44px] z-30 bg-[#003B63] sticky-col-divider sticky-col-print-reset"
                 >
                   Form Pemeriksaan
                 </th>
@@ -1201,7 +1201,7 @@ export function PcraView({
                       align="center"
                     />
                   </th>
-                  <th className="p-1.5 border border-[#C6DCEB] sticky left-[52px] z-30 bg-[#EBF4FA] sticky-col-divider sticky-col-print-reset">
+                  <th className="p-1.5 border border-[#C6DCEB] sticky left-[44px] z-30 bg-[#EBF4FA] sticky-col-divider sticky-col-print-reset">
                     <ColumnFilterInput
                       value={colFilters.formPemeriksaan}
                       onChange={(v) => setColFilter('formPemeriksaan', v)}
@@ -1357,7 +1357,7 @@ export function PcraView({
                         {rowNo}
                       </td>
                       <td
-                        className={`px-3 py-2.5 text-left align-top text-xs font-bold text-[#003B63] leading-snug border border-slate-200/90 sticky left-[52px] z-10 ${stickyCellBg} group-hover:bg-[#E6F3FB] sticky-col-divider sticky-col-print-reset`}
+                        className={`px-3 py-2.5 text-left align-top text-xs font-bold text-[#003B63] leading-snug border border-slate-200/90 sticky left-[44px] z-10 ${stickyCellBg} group-hover:bg-[#E6F3FB] sticky-col-divider sticky-col-print-reset`}
                       >
                         {item.formPemeriksaan}
                       </td>
