@@ -16,8 +16,6 @@ import {
   ListChecks,
   Lock,
   Menu,
-  PanelLeftClose,
-  PanelLeftOpen,
   Printer,
   RefreshCw,
   ShieldAlert,
@@ -1957,15 +1955,6 @@ export default function App() {
                     />
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={toggleSidebarCollapsed}
-                  title="Perluas sidebar"
-                  aria-label="Perluas sidebar"
-                  className="no-print inline-flex items-center justify-center w-9 h-8 rounded-xl bg-white/75 hover:bg-white border border-white/90 text-[#003B63] shadow-xs transition-all cursor-pointer"
-                >
-                  <PanelLeftOpen className="w-4 h-4" />
-                </button>
               </div>
             )}
 
@@ -1982,15 +1971,6 @@ export default function App() {
                 </div>
 
                 <div className="flex items-center gap-1 shrink-0">
-                  <button
-                    type="button"
-                    onClick={toggleSidebarCollapsed}
-                    title="Perkecil sidebar"
-                    aria-label="Perkecil sidebar"
-                    className="no-print hidden lg:inline-flex items-center justify-center p-1.5 rounded-xl bg-white/75 hover:bg-white border border-white/90 text-[#003B63] shadow-xs transition-all cursor-pointer"
-                  >
-                    <PanelLeftClose className="w-4 h-4" />
-                  </button>
                   <button
                     type="button"
                     onClick={() => setMobileMenuOpen(false)}
