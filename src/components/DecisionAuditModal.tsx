@@ -21,7 +21,6 @@ import {
   requestDecisionCalibration,
 } from '../lib/aiClient';
 import { getRiskLevel } from '../lib/riskEngine';
-import { RiskScoreCell } from './RiskBadgeHeader';
 
 interface DecisionAuditModalProps {
   open: boolean;
@@ -39,6 +38,10 @@ interface DecisionAuditModalProps {
   ) => void;
   onRequireAdmin: () => void;
 }
+
+// Badge/keterangan kecil di kanan atas kartu: sengaja tetap kecil (11px)
+// agar kalimat isi kartu tetap rapi satu baris.
+const smallBadgeStyle: React.CSSProperties = { fontSize: 11, lineHeight: '16px' };
 
 function pctLabel(prob: number): string {
   return `${Math.round(Math.max(0, Math.min(1, prob)) * 100)}%`;
@@ -215,27 +218,28 @@ export function DecisionAuditModal({
               {/* Row 1: Priority Decision + Projected Score */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-stretch">
                 <div className="liquid-glass-inner p-4 space-y-3 h-full">
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                  <div className="flex items-center justify-between gap-3">
                     <span className="font-bold text-[#003B63] flex items-center gap-1.5 whitespace-nowrap">
-                      <ShieldAlert className="w-3.5 h-3.5 text-[#005A9C]" />
+                      <ShieldAlert className="w-3.5 h-3.5 text-[#005A9C] shrink-0" />
                       Status Risk Priority
                     </span>
                     <span
-                      className={`px-2.5 py-1 rounded-full text-[11px] font-bold whitespace-nowrap shrink-0 ${
+                      style={smallBadgeStyle}
+                      className={`px-2 py-0.5 rounded-full font-bold whitespace-nowrap shrink-0 ${
                         result.isPriority.recommended
                           ? 'bg-amber-100 text-amber-900 border border-amber-300'
                           : 'bg-slate-100 text-slate-700 border border-slate-200'
                       }`}
                     >
-                      {result.isPriority.recommended ? 'Direkomendasikan Prioritas' : 'Non-Prioritas'}
+                      {result.isPriority.recommended ? 'Prioritas' : 'Non-Prioritas'}
                     </span>
                   </div>
-                  <div className="space-y-1">
-                    <div className="flex justify-between gap-3 text-[11px] text-slate-600 font-mono tabular-nums">
-                      <span>Probabilitas Prioritas</span>
-                      <span className="font-bold text-[#003B63]">
+                  <div className="space-y-1.5">
+                    <div className="text-slate-700 whitespace-nowrap">
+                      Probabilitas Prioritas:{' '}
+                      <strong className="text-[#003B63] tabular-nums">
                         {pctLabel(result.isPriority.probability)}
-                      </span>
+                      </strong>
                     </div>
                     <div className="h-2 rounded-full bg-slate-200/80 overflow-hidden">
                       <div
@@ -243,39 +247,58 @@ export function DecisionAuditModal({
                         style={{ width: pctLabel(result.isPriority.probability) }}
                       />
                     </div>
-                    <div className="text-[10.5px] text-slate-500">
-                      Keyakinan model: {pctLabel(result.isPriority.confidence)}
+                    <div className="text-slate-500 whitespace-nowrap">
+                      Keyakinan model:{' '}
+                      <span className="tabular-nums">{pctLabel(result.isPriority.confidence)}</span>
                     </div>
                   </div>
                 </div>
 
-                <div className="liquid-glass-inner p-4 flex items-center justify-between gap-4 h-full">
-                  <div className="space-y-1">
-                    <div className="font-bold text-[#003B63]">Proyeksi Inherent Risk</div>
-                    <div className="text-[11px] text-slate-600 font-mono tabular-nums">
+                <div className="liquid-glass-inner p-4 space-y-3 h-full">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="font-bold text-[#003B63] whitespace-nowrap">
+                      Proyeksi Inherent Risk
+                    </span>
+                    <span
+                      style={smallBadgeStyle}
+                      className={`px-2 py-0.5 rounded-full font-bold whitespace-nowrap shrink-0 tabular-nums ${
+                        getRiskLevel(result.projectedInherentRisk) === 'High'
+                          ? 'bg-red-600 text-white'
+                          : getRiskLevel(result.projectedInherentRisk) === 'Moderate'
+                            ? 'bg-amber-400 text-amber-950'
+                            : 'bg-[#009E49] text-white'
+                      }`}
+                    >
+                      {result.projectedInherentRisk} · {getRiskLevel(result.projectedInherentRisk)}
+                    </span>
+                  </div>
+                  <div className="space-y-1.5">
+                    <div className="text-slate-700 whitespace-nowrap tabular-nums">
                       Severity {result.severity.recommended} × Likelihood{' '}
-                      {result.likelihood.recommended}
+                      {result.likelihood.recommended} ={' '}
+                      <strong className="text-[#003B63]">{result.projectedInherentRisk}</strong>
                     </div>
-                    <div className="text-[11px] text-slate-500">
-                      Tingkat:{' '}
+                    <div className="text-slate-500 whitespace-nowrap">
+                      Tingkat risiko:{' '}
                       <strong className="text-[#003B63]">
                         {getRiskLevel(result.projectedInherentRisk)}
                       </strong>
                     </div>
                   </div>
-                  <RiskScoreCell score={result.projectedInherentRisk} />
                 </div>
               </div>
 
               {/* Row 2: Severity & Likelihood Rubric Distributions */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-stretch">
                 <div className="liquid-glass-inner p-4 space-y-3 h-full">
-                  <div className="space-y-1">
-                    <div className="font-bold text-[#003B63] whitespace-nowrap">Rubrik Severity 1–5</div>
-                    <div className="font-mono text-[11px] font-bold text-[#005A9C] tabular-nums whitespace-nowrap">
-                      Rekomendasi: {result.severity.recommended} · Skor{' '}
-                      {result.severity.expectedScore}
-                    </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="font-bold text-[#003B63] whitespace-nowrap">Rubrik Severity 1–5</span>
+                    <span
+                      style={smallBadgeStyle}
+                      className="px-2 py-0.5 rounded-full font-bold whitespace-nowrap shrink-0 tabular-nums bg-slate-100 border border-slate-200 text-[#005A9C] max-w-[58%] truncate"
+                    >
+                      Rek. {result.severity.recommended}
+                    </span>
                   </div>
                   <div className="space-y-1.5">
                     {[1, 2, 3, 4, 5].map((lvl, idx) => {
@@ -308,12 +331,14 @@ export function DecisionAuditModal({
                 </div>
 
                 <div className="liquid-glass-inner p-4 space-y-3 h-full">
-                  <div className="space-y-1">
-                    <div className="font-bold text-[#003B63] whitespace-nowrap">Rubrik Likelihood 1–5</div>
-                    <div className="font-mono text-[11px] font-bold text-[#009E49] tabular-nums whitespace-nowrap">
-                      Rekomendasi: {result.likelihood.recommended} · Skor{' '}
-                      {result.likelihood.expectedScore}
-                    </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="font-bold text-[#003B63] whitespace-nowrap">Rubrik Likelihood 1–5</span>
+                    <span
+                      style={smallBadgeStyle}
+                      className="px-2 py-0.5 rounded-full font-bold whitespace-nowrap shrink-0 tabular-nums bg-slate-100 border border-slate-200 text-[#009E49] max-w-[58%] truncate"
+                    >
+                      Rek. {result.likelihood.recommended}
+                    </span>
                   </div>
                   <div className="space-y-1.5">
                     {[1, 2, 3, 4, 5].map((lvl, idx) => {
@@ -349,9 +374,12 @@ export function DecisionAuditModal({
               {/* Row 3: Category & MFK Risk Group Classification */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-stretch">
                 <div className="liquid-glass-inner p-4 space-y-2.5 h-full">
-                  <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                  <div className="flex items-center justify-between gap-3">
                     <span className="font-bold text-[#003B63] whitespace-nowrap">Risk Category</span>
-                    <span className="text-[11px] font-bold text-[#005A9C] text-right leading-snug">
+                    <span
+                      style={smallBadgeStyle}
+                      className="px-2 py-0.5 rounded-full font-bold whitespace-nowrap shrink-0 bg-slate-100 border border-slate-200 text-[#005A9C] max-w-[58%] truncate"
+                    >
                       {result.riskCategory.recommended}
                     </span>
                   </div>
@@ -368,9 +396,12 @@ export function DecisionAuditModal({
                 </div>
 
                 <div className="liquid-glass-inner p-4 space-y-2.5 h-full">
-                  <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                  <div className="flex items-center justify-between gap-3">
                     <span className="font-bold text-[#003B63] whitespace-nowrap">Risk Group MFK</span>
-                    <span className="text-[11px] font-bold text-[#009E49] text-right leading-snug">
+                    <span
+                      style={smallBadgeStyle}
+                      className="px-2 py-0.5 rounded-full font-bold whitespace-nowrap shrink-0 bg-slate-100 border border-slate-200 text-[#009E49] max-w-[58%] truncate"
+                    >
                       {result.riskGroup.recommended}
                     </span>
                   </div>
