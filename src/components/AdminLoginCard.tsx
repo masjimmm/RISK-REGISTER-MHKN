@@ -182,21 +182,6 @@ export function AdminLoginCard({
     return undefined;
   }, [tab, faceStep]);
 
-  if (tab === 'psqrm') {
-    return (
-      <>
-        <GlassyPinLoginCard onUnlockSuccess={onUnlockSuccess} onClose={onClose} />
-        <button
-          type="button"
-          onClick={() => setTab('admin')}
-          className="fixed bottom-5 left-1/2 -translate-x-1/2 z-[60] px-4 py-2 rounded-full bg-white/90 border border-[#B8D9EE] text-[#003B63] text-xs font-semibold shadow-lg cursor-pointer"
-        >
-          &larr; Login Admin pakai Nomor ID + Wajah
-        </button>
-      </>
-    );
-  }
-
   const startFaceFlow = async (clean: string): Promise<boolean> => {
     const token = flowTokenRef.current;
     const knownAdmin = findAdminByEmployeeId(clean, admins);
@@ -366,6 +351,24 @@ export function AdminLoginCard({
     // Hanya sekali saat kartu login dibuka.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Return tab PSQRM diletakkan SETELAH semua hooks di atas: bila return ini
+  // sebelum useEffect ingatan login 1 jam, hooks yang terpanggil berkurang
+  // saat tab PSQRM aktif dan React melempar error #300.
+  if (tab === 'psqrm') {
+    return (
+      <>
+        <GlassyPinLoginCard onUnlockSuccess={onUnlockSuccess} onClose={onClose} />
+        <button
+          type="button"
+          onClick={() => setTab('admin')}
+          className="fixed bottom-5 left-1/2 -translate-x-1/2 z-[60] px-4 py-2 rounded-full bg-white/90 border border-[#B8D9EE] text-[#003B63] text-xs font-semibold shadow-lg cursor-pointer"
+        >
+          &larr; Login Admin pakai Nomor ID + Wajah
+        </button>
+      </>
+    );
+  }
 
   const handleFaceVerified = async (descriptor: number[]): Promise<string | null> => {
     if (!faceStep) return null;
