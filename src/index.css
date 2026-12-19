@@ -188,7 +188,10 @@
   animation: iosSheetIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-/* Logo Mayapada: tegak, proporsi asli (1122x329), tanpa animasi/transform miring */
+/* Logo Mayapada: tegak, proporsi asli (1122x329), tidak pernah miring/bergeser.
+   Efeknya hanya kilau cahaya halus yang menyapu logo secara berkala, glow
+   lembut biru-hijau, dan fade masuk sekali saat halaman dibuka. Yang bergerak
+   hanya pita cahayanya, logonya sendiri diam di tempat. */
 .mayapada-logo-stage {
   position: relative;
   display: inline-flex;
@@ -199,12 +202,69 @@
   padding: 2px 4px;
 }
 
+/* Pita kilau: gradien vertikal lembut berjalan mendatar, tanpa skew */
+.mayapada-logo-stage::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    100deg,
+    transparent 32%,
+    rgba(255, 255, 255, 0.55) 50%,
+    rgba(125, 211, 252, 0.28) 58%,
+    transparent 72%
+  );
+  transform: translateX(-130%);
+  opacity: 0.75;
+  transition: opacity 0.35s ease;
+  animation: mayapadaLogoSheen 7s ease-in-out infinite;
+}
+
+.mayapada-logo-stage:hover::after {
+  opacity: 1;
+}
+
+@keyframes mayapadaLogoSheen {
+  0%,
+  62% {
+    transform: translateX(-130%);
+  }
+  82%,
+  100% {
+    transform: translateX(130%);
+  }
+}
+
 .mayapada-logo-animated {
   aspect-ratio: 1122 / 329;
   object-fit: contain;
   object-position: center;
   transform: none;
-  animation: none;
+  animation:
+    mayapadaLogoIn 0.9s ease-out both,
+    mayapadaLogoGlow 7s ease-in-out infinite;
+}
+
+@keyframes mayapadaLogoIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* Glow biru-hijau Mayapada yang bernapas sangat pelan, seirama kilau */
+@keyframes mayapadaLogoGlow {
+  0%,
+  62%,
+  100% {
+    filter: drop-shadow(0 0 0 rgba(0, 150, 180, 0));
+  }
+  74% {
+    filter: drop-shadow(0 0 7px rgba(0, 150, 180, 0.38));
+  }
 }
 
 /* Custom thin scrollbars for dense HSE spreadsheets */
@@ -1371,9 +1431,10 @@ thead th:first-child {
     align-items: center;
   }
 
-  /* Logo kartu judul tampil utuh, tidak terpotong */
+  /* Logo kartu judul tampil utuh, tidak terpotong; overflow hidden hanya
+     memotong pita kilau agar tidak tumpah keluar kotak logo */
   .mayapada-logo-stage {
-    overflow: visible;
+    overflow: hidden;
     max-width: 100%;
   }
   .mayapada-logo-animated {
