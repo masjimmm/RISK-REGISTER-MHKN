@@ -188,10 +188,12 @@
   animation: iosSheetIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-/* Logo Mayapada: tegak, proporsi asli (1122x329), tidak pernah miring/bergeser.
-   Efeknya hanya kilau cahaya halus yang menyapu logo secara berkala, glow
-   lembut biru-hijau, dan fade masuk sekali saat halaman dibuka. Yang bergerak
-   hanya pita cahayanya, logonya sendiri diam di tempat. */
+/* Logo Mayapada: tegak, proporsi asli (1122x329), tidak pernah miring.
+   Animasinya hanya pada logo itu sendiri, tanpa garis/ring tambahan:
+   saat halaman dibuka logo terungkap menyapu dari kiri (clip-path) sambil
+   fade dan scale halus dari sedikit lebih kecil ke ukuran normal, lalu
+   kilau lembut lewat sekali, setelah itu logo diam. Hover mengulang
+   kilainya dan logo membesar sangat tipis. */
 .mayapada-logo-stage {
   position: relative;
   display: inline-flex;
@@ -202,7 +204,7 @@
   padding: 2px 4px;
 }
 
-/* Pita kilau: gradien vertikal lembut berjalan mendatar, tanpa skew */
+/* Kilau lembut sekali lewat setelah logo terungkap; hover mengulangnya */
 .mayapada-logo-stage::after {
   content: "";
   position: absolute;
@@ -211,28 +213,44 @@
   background: linear-gradient(
     100deg,
     transparent 32%,
-    rgba(255, 255, 255, 0.55) 50%,
-    rgba(125, 211, 252, 0.28) 58%,
+    rgba(255, 255, 255, 0.5) 50%,
+    rgba(125, 211, 252, 0.25) 58%,
     transparent 72%
   );
   transform: translateX(-130%);
-  opacity: 0.75;
-  transition: opacity 0.35s ease;
-  animation: mayapadaLogoSheen 7s ease-in-out infinite;
+  opacity: 0;
+  animation: mayapadaLogoSheen 1.1s ease-in-out 0.85s both;
 }
 
 .mayapada-logo-stage:hover::after {
-  opacity: 1;
+  animation: mayapadaLogoSheenHover 0.9s ease-in-out both;
 }
 
 @keyframes mayapadaLogoSheen {
-  0%,
-  62% {
+  0% {
     transform: translateX(-130%);
+    opacity: 0;
   }
-  82%,
+  25% {
+    opacity: 1;
+  }
   100% {
     transform: translateX(130%);
+    opacity: 0;
+  }
+}
+
+@keyframes mayapadaLogoSheenHover {
+  0% {
+    transform: translateX(-130%);
+    opacity: 0;
+  }
+  25% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(130%);
+    opacity: 0;
   }
 }
 
@@ -241,29 +259,32 @@
   object-fit: contain;
   object-position: center;
   transform: none;
-  animation:
-    mayapadaLogoIn 0.9s ease-out both,
-    mayapadaLogoGlow 7s ease-in-out infinite;
+  transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+  animation: mayapadaLogoReveal 1.15s cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
-@keyframes mayapadaLogoIn {
-  from {
+.mayapada-logo-stage:hover .mayapada-logo-animated {
+  transform: scale(1.018);
+}
+
+/* Reveal logo: sapuan clip-path kiri ke kanan mengikuti lebar logo,
+   fade, scale halus, dan glow biru-hijau tipis yang memudar di akhir */
+@keyframes mayapadaLogoReveal {
+  0% {
+    clip-path: inset(0 100% 0 0);
     opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
-/* Glow biru-hijau Mayapada yang bernapas sangat pelan, seirama kilau */
-@keyframes mayapadaLogoGlow {
-  0%,
-  62%,
-  100% {
+    transform: scale(0.965);
     filter: drop-shadow(0 0 0 rgba(0, 150, 180, 0));
   }
-  74% {
-    filter: drop-shadow(0 0 7px rgba(0, 150, 180, 0.38));
+  55% {
+    opacity: 1;
+    filter: drop-shadow(0 0 8px rgba(0, 150, 180, 0.35));
+  }
+  100% {
+    clip-path: inset(0 0 0 0);
+    opacity: 1;
+    transform: scale(1);
+    filter: drop-shadow(0 0 0 rgba(0, 150, 180, 0));
   }
 }
 
@@ -1527,6 +1548,8 @@ thead th:first-child {
     animation: none !important;
     transform: none !important;
     filter: none !important;
+    clip-path: none !important;
+    opacity: 1 !important;
   }
 
   .mayapada-logo-stage::after {
