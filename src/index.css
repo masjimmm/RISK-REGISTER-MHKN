@@ -1246,6 +1246,7 @@
 @media (prefers-reduced-motion: reduce) {
   .animate-ios-in,
   .sidebar-slide,
+  .glassy-nav-indicator,
   .liquid-glass-card,
   .liquid-glass-card::after,
   .mayapada-logo-stage,
@@ -1537,5 +1538,30 @@ thead th:first-child {
   .ehs-scroll {
     overflow: visible !important;
     max-height: none !important;
+  }
+}
+
+/* Glassy sidebar (referensi video Jimmy): kapsul kaca melayang, blur
+   tembus pandang, sudut membulat penuh, ciut jadi deretan ikon dan
+   mengembang mulus, highlight aktif kapsul yang meluncur. */
+.glassy-sidebar {
+  border-radius: 28px;
+  background: linear-gradient(160deg, rgba(255,255,255,0.72), rgba(255,255,255,0.42) 55%, rgba(219,238,250,0.5));
+  backdrop-filter: blur(28px) saturate(185%);
+  -webkit-backdrop-filter: blur(28px) saturate(185%);
+  border: 1.5px solid rgba(255,255,255,0.9);
+  box-shadow: 0 18px 44px rgba(0,59,99,0.16), inset 0 1.5px 1px rgba(255,255,255,0.95), inset 0 -12px 24px rgba(0,90,156,0.06);
+}
+.glassy-nav-indicator {
+  left: 12px;
+  right: 12px;
+  background: linear-gradient(120deg, rgba(0,59,99,0.92), rgba(0,90,156,0.88) 60%, rgba(0,158,73,0.75));
+  box-shadow: 0 8px 20px rgba(0,59,99,0.28), inset 0 1px 0 rgba(255,255,255,0.45);
+  transition: top 0.45s cubic-bezier(0.22,1,0.36,1), height 0.45s cubic-bezier(0.22,1,0.36,1), left 0.45s cubic-bezier(0.22,1,0.36,1), right 0.45s cubic-bezier(0.22,1,0.36,1);
+}
+@media (min-width: 1024px) {
+  .glassy-nav-collapsed .glassy-nav-indicator {
+    left: calc(50% - 24px);
+    right: calc(50% - 24px);
   }
 }

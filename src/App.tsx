@@ -6,6 +6,8 @@ import {
   Calendar,
   CheckCircle2,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ClipboardCheck,
   Database,
   FileSpreadsheet,
@@ -338,6 +340,10 @@ export default function App() {
       return false;
     }
   });
+
+  const navRef = useRef<HTMLElement | null>(null);
+  const navItemRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const [navIndicator, setNavIndicator] = useState<{ top: number; height: number } | null>(null);
 
   const toggleSidebarCollapsed = useCallback(() => {
     setSidebarCollapsed((prev) => {
@@ -889,6 +895,25 @@ export default function App() {
     activeTab === 'eval-all' || activeTab === 'eval-priority' ? 'eval-semester' : activeTab;
   const activeNav =
     visibleNavItems.find((n) => n.id === normalizedNavTab) ?? visibleNavItems[0] ?? NAV_ITEMS[0];
+  // Kapsul highlight menu aktif meluncur mengikuti pilihan (gaya glassy sidebar).
+  useEffect(() => {
+    const measure = () => {
+      const btn = navItemRefs.current.get(normalizedNavTab);
+      const nav = navRef.current;
+      if (btn && nav) {
+        const top = btn.getBoundingClientRect().top - nav.getBoundingClientRect().top + nav.scrollTop;
+        setNavIndicator({ top, height: btn.offsetHeight });
+      }
+    };
+    measure();
+    const t = window.setTimeout(measure, 480);
+    window.addEventListener('resize', measure);
+    return () => {
+      window.clearTimeout(t);
+      window.removeEventListener('resize', measure);
+    };
+  }, [normalizedNavTab, sidebarCollapsed]);
+
   const prevYearKey = String(
     (Number.parseInt(state.metadata.tahun, 10) || new Date().getFullYear()) - 1
   );
@@ -1897,11 +1922,20 @@ export default function App() {
       )}
 
       <aside
-        className={`no-print fixed lg:sticky top-0 left-0 z-40 h-screen shrink-0 liquid-glass-sidebar flex flex-col justify-between sidebar-slide w-[260px] ${
-          sidebarCollapsed ? 'lg:w-[72px]' : 'lg:w-[260px]'
-        } ${mobileMenuOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}
+        className={`no-print fixed lg:sticky top-3 bottom-3 left-3 lg:top-3 lg:bottom-auto lg:left-auto lg:m-3 lg:h-[calc(100vh-24px)] z-40 shrink-0 liquid-glass-sidebar glassy-sidebar flex flex-col justify-between sidebar-slide w-[260px] max-w-[calc(100vw-24px)] ${
+          sidebarCollapsed ? 'lg:w-[76px]' : 'lg:w-[264px]'
+        } ${mobileMenuOpen ? 'translate-x-0' : '-translate-x-[calc(100%+24px)] lg:translate-x-0'}`}
       >
-        <div className="flex flex-col min-h-0 flex-1">
+        <button
+          type="button"
+          onClick={toggleSidebarCollapsed}
+          title={sidebarCollapsed ? 'Perluas sidebar' : 'Perkecil sidebar'}
+          aria-label={sidebarCollapsed ? 'Perluas sidebar' : 'Perkecil sidebar'}
+          className="no-print hidden lg:inline-flex absolute top-1/2 -right-3.5 -translate-y-1/2 z-50 items-center justify-center w-7 h-7 rounded-full liquid-glass-strong text-[#003B63] cursor-pointer sidebar-slide hover:scale-110"
+        >
+          {sidebarCollapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
+        </button>
+        <div className="flex flex-col min-h-0 flex-1 min-w-0">
           <div
             className={`border-b border-white/75 sidebar-slide ${
               sidebarCollapsed ? 'lg:px-2 lg:py-3.5 px-4 py-4' : 'px-4 py-4'
@@ -1995,33 +2029,45 @@ export default function App() {
           </div>
 
           <nav
+            ref={navRef}
             aria-label="Menu Utama"
-            className={`space-y-1.5 flex-1 ${
+            className={`relative space-y-1.5 flex-1 ${sidebarCollapsed ? 'glassy-nav-collapsed' : ''} ${
               sidebarCollapsed
                 ? 'lg:p-2 lg:overflow-visible p-3 overflow-y-auto ehs-scroll'
                 : 'p-3 overflow-y-auto ehs-scroll'
             }`}
           >
+            {navIndicator && (
+              <span
+                aria-hidden="true"
+                className="glassy-nav-indicator pointer-events-none absolute z-0 rounded-full"
+                style={{ top: navIndicator.top, height: navIndicator.height }}
+              />
+            )}
             {visibleNavItems.map((item) => {
               const Icon = item.icon;
               const active = normalizedNavTab === item.id;
               return (
                 <div key={item.id} className="relative group/nav">
                   <button
+                    ref={(el) => {
+                      if (el) navItemRefs.current.set(item.id, el);
+                      else navItemRefs.current.delete(item.id);
+                    }}
                     type="button"
                     title={sidebarCollapsed ? item.label : undefined}
                     onClick={() => {
                       setActiveTab(item.id);
                       setMobileMenuOpen(false);
                     }}
-                    className={`w-full flex items-center rounded-2xl text-left text-xs font-semibold transition-all ios-ease cursor-pointer ${
+                    className={`relative z-10 w-full flex items-center rounded-full text-left text-xs font-semibold transition-all ios-ease cursor-pointer ${
                       sidebarCollapsed
                         ? 'lg:justify-center lg:px-0 lg:w-12 lg:h-11 lg:mx-auto gap-2.5 px-3 py-2.5'
                         : 'gap-2.5 px-3 py-2.5'
                     } ${
                       active
-                        ? 'bg-gradient-to-r from-[#003B63] to-[#005A9C] text-white shadow-md shadow-[#003B63]/20'
-                        : 'text-slate-700 hover:bg-white/75 hover:text-[#003B63]'
+                        ? 'text-white'
+                        : 'text-slate-700 hover:bg-white/60 hover:text-[#003B63] hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_4px_14px_rgba(0,59,99,0.08)]'
                     }`}
                   >
                     <Icon
