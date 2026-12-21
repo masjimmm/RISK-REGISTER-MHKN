@@ -1041,20 +1041,22 @@ export default function App() {
 
     const paint = () => {
       const targetHeight = Math.max(anim.targetBottom - anim.targetTop, 8);
-      // Tinggi normal kapsul persis setinggi baris menu. Regangan elastis
-      // saat berpindah dibatasi sangat kecil (maks +10px) agar kapsul tidak
-      // membesar menutupi teks menu tujuan maupun menu tetangganya; efek
-      // air tertarik tetap terasa dari gerak meluncur + regangan tipis ini.
+      // Tinggi normal kapsul persis setinggi baris menu. Saat berpindah,
+      // kapsul memanjang elastis seperti cairan tertarik (maks +32px,
+      // menyempit + sedikit blur saat melaju, lalu menyusut halus saat
+      // tiba). Kapsul selalu di lapisan bawah (z-0) dan teks menu di atasnya
+      // (z-10), jadi regangan ini tidak pernah menutupi teks tetangga.
       const rawHeight = Math.max(anim.bottom - anim.top, 8);
-      const height = Math.min(rawHeight, targetHeight + 10);
+      const height = Math.min(rawHeight, targetHeight + 32);
       const center = (anim.top + anim.bottom) / 2;
       const stretch = height / targetHeight;
-      const squeeze = Math.max(0.97, 1 - Math.max(0, stretch - 1) * 0.08);
+      const squeeze = Math.max(0.9, 1 - Math.max(0, stretch - 1) * 0.16);
+      const blur = Math.min(1.1, Math.max(0, stretch - 1) * 1.6);
       el.style.top = `${center - height / 2}px`;
       el.style.height = `${height}px`;
       el.style.transform = `scaleX(${squeeze.toFixed(4)})`;
-      el.style.filter = '';
-      el.style.opacity = '1';
+      el.style.filter = blur > 0.05 ? `blur(${blur.toFixed(2)}px)` : '';
+      el.style.opacity = stretch > 1.05 ? '0.94' : '1';
     };
 
     const reduced =
@@ -1078,11 +1080,13 @@ export default function App() {
       anim.lastTs = ts;
       const movingDown =
         (anim.targetTop + anim.targetBottom) / 2 >= (anim.top + anim.bottom) / 2;
-      // Tepi depan kaku & cepat, tepi belakang lunak & menyusul: efek tertarik.
-      const kTop = movingDown ? 190 : 270;
-      const kBottom = movingDown ? 270 : 190;
-      const cTop = movingDown ? 26 : 32;
-      const cBottom = movingDown ? 32 : 26;
+      // Tepi depan kaku & cepat meluncur, tepi belakang lunak & jauh
+      // menyusul: kapsul benar-benar tertarik memanjang seperti cairan,
+      // bukan sekadar kapsul bulat yang berpindah tempat.
+      const kTop = movingDown ? 120 : 340;
+      const kBottom = movingDown ? 340 : 120;
+      const cTop = movingDown ? 20 : 30;
+      const cBottom = movingDown ? 30 : 20;
       anim.vTop += ((anim.targetTop - anim.top) * kTop - anim.vTop * cTop) * dt;
       anim.vBottom += ((anim.targetBottom - anim.bottom) * kBottom - anim.vBottom * cBottom) * dt;
       anim.top += anim.vTop * dt;

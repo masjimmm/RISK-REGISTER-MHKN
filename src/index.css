@@ -1557,6 +1557,17 @@ thead th:first-child {
   border: 1.5px solid rgba(255,255,255,0.9);
   box-shadow: 0 18px 44px rgba(0,59,99,0.16), inset 0 1.5px 1px rgba(255,255,255,0.95), inset 0 -12px 24px rgba(0,90,156,0.06);
 }
+/* Warna gradien kapsul bertransisi halus antarmenu (bukan ganti mendadak). */
+@property --nav-from {
+  syntax: "<color>";
+  inherits: false;
+  initial-value: #003B63;
+}
+@property --nav-to {
+  syntax: "<color>";
+  inherits: false;
+  initial-value: #009E49;
+}
 .glassy-nav-indicator {
   left: 12px;
   right: 12px;
@@ -1568,7 +1579,8 @@ thead th:first-child {
     inset 0 -10px 18px rgba(0,158,73,0.35), inset 0 10px 18px rgba(56,189,248,0.25);
   /* top/height digerakkan pegas cair di JS; hanya lebar yang ditransisikan
      saat sidebar ciut/mengembang. */
-  transition: left 0.45s cubic-bezier(0.22,1,0.36,1), right 0.45s cubic-bezier(0.22,1,0.36,1), opacity 0.25s ease;
+  transition: left 0.45s cubic-bezier(0.22,1,0.36,1), right 0.45s cubic-bezier(0.22,1,0.36,1), opacity 0.25s ease,
+    --nav-from 0.45s ease, --nav-to 0.45s ease;
 }
 /* Kilau permukaan cairan di dalam kapsul penunjuk. */
 .glassy-nav-indicator::before {
