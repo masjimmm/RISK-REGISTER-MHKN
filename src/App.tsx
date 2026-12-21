@@ -1933,9 +1933,9 @@ export default function App() {
           onClick={toggleSidebarCollapsed}
           title={sidebarCollapsed ? 'Perluas sidebar' : 'Perkecil sidebar'}
           aria-label={sidebarCollapsed ? 'Perluas sidebar' : 'Perkecil sidebar'}
-          className="no-print hidden lg:inline-flex absolute top-1/2 -right-3.5 -translate-y-1/2 z-50 items-center justify-center w-7 h-7 rounded-full liquid-glass-strong text-[#003B63] cursor-pointer sidebar-slide hover:scale-110"
+          className="sidebar-hover-btn sidebar-hover-btn-center no-print hidden lg:inline-flex absolute top-1/2 -right-3.5 -translate-y-1/2 z-50 items-center justify-center w-7 h-7 rounded-full liquid-glass-strong text-[#003B63] cursor-pointer"
         >
-          {sidebarCollapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
+          {sidebarCollapsed ? <ChevronRight className="sidebar-hover-icon w-4 h-4" /> : <ChevronLeft className="sidebar-hover-icon w-4 h-4" />}
         </button>
         <div className="flex flex-col min-h-0 flex-1 min-w-0">
           <div
@@ -2044,9 +2044,9 @@ export default function App() {
                       setActiveTab(item.id);
                       setMobileMenuOpen(false);
                     }}
-                    className={`relative z-10 w-full flex items-center rounded-full text-left text-xs font-semibold transition-all ios-ease cursor-pointer ${
+                    className={`sidebar-hover-btn relative z-10 w-full flex items-center rounded-full text-left text-xs font-semibold ios-ease cursor-pointer ${
                       sidebarCollapsed
-                        ? 'lg:justify-center lg:px-0 lg:w-12 lg:h-11 lg:mx-auto gap-2.5 px-3 py-2.5'
+                        ? 'sidebar-hover-btn-collapsed lg:justify-center lg:px-0 lg:w-12 lg:h-11 lg:mx-auto gap-2.5 px-3 py-2.5'
                         : 'gap-2.5 px-3 py-2.5'
                     } ${
                       active
@@ -2055,7 +2055,7 @@ export default function App() {
                     }`}
                   >
                     <Icon
-                      className={`w-4 h-4 shrink-0 ${active ? 'text-sky-200' : 'text-[#005A9C]'}`}
+                      className={`sidebar-hover-icon w-4 h-4 shrink-0 ${active ? 'text-sky-200' : 'text-[#005A9C]'}`}
                     />
                     <span
                       className={`overflow-hidden whitespace-nowrap truncate sidebar-slide ${
@@ -2069,7 +2069,7 @@ export default function App() {
                   {sidebarCollapsed && (
                     <span
                       role="tooltip"
-                      className="hidden lg:block pointer-events-none opacity-0 group-hover/nav:opacity-100 translate-x-1 group-hover/nav:translate-x-0 transition-all duration-200 absolute left-[62px] top-1/2 -translate-y-1/2 z-50 px-3 py-1.5 rounded-xl liquid-glass-strong text-[11.5px] font-semibold text-[#003B63] whitespace-nowrap shadow-lg"
+                      className="sidebar-hover-tooltip hidden lg:block pointer-events-none absolute left-[62px] top-1/2 z-50 px-3 py-1.5 rounded-xl liquid-glass-strong text-[11.5px] font-semibold text-[#003B63] whitespace-nowrap shadow-lg"
                     >
                       {item.label}
                     </span>
@@ -2103,9 +2103,9 @@ export default function App() {
                   : undefined
               }
               aria-label="Pengaturan Akses Admin & PSQRM"
-              className={`inline-flex items-center justify-center rounded-full text-xs font-semibold transition-all ios-ease cursor-pointer shadow-sm border ${
+              className={`sidebar-hover-btn inline-flex items-center justify-center rounded-full text-xs font-semibold ios-ease cursor-pointer shadow-sm border ${
                 sidebarCollapsed
-                  ? 'lg:w-11 lg:h-10 lg:px-0 gap-2 px-3.5 py-2'
+                  ? 'sidebar-hover-btn-collapsed lg:w-11 lg:h-10 lg:px-0 gap-2 px-3.5 py-2'
                   : 'gap-2 px-3.5 py-2'
               } ${
                 isAdmin
@@ -2117,11 +2117,11 @@ export default function App() {
             >
               {isAdmin ? (
                 sidebarCollapsed ? (
-                  <ShieldCheck className="w-4 h-4 text-[#009E49] shrink-0 hidden lg:block" />
+                  <ShieldCheck className="sidebar-hover-icon w-4 h-4 text-[#009E49] shrink-0 hidden lg:block" />
                 ) : null
               ) : isPsqrm ? (
                 sidebarCollapsed ? (
-                  <ClipboardCheck className="w-4 h-4 text-[#005A9C] shrink-0 hidden lg:block" />
+                  <ClipboardCheck className="sidebar-hover-icon w-4 h-4 text-[#005A9C] shrink-0 hidden lg:block" />
                 ) : null
               ) : null}
               {isAdmin ? (
@@ -2139,7 +2139,7 @@ export default function App() {
                   aria-hidden="true"
                 />
               ) : (
-                <Lock className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                <Lock className="sidebar-hover-icon w-3.5 h-3.5 text-slate-500 shrink-0" />
               )}
               <span
                 className={`overflow-hidden whitespace-nowrap text-ellipsis max-w-[150px] ${
@@ -2153,7 +2153,7 @@ export default function App() {
             {sidebarCollapsed && (
               <span
                 role="tooltip"
-                className="hidden lg:block pointer-events-none opacity-0 group-hover/admin:opacity-100 translate-x-1 group-hover/admin:translate-x-0 transition-all duration-200 absolute left-[58px] top-1/2 -translate-y-1/2 z-50 px-3 py-1.5 rounded-xl liquid-glass-strong text-[11.5px] font-semibold text-[#003B63] whitespace-nowrap shadow-lg"
+                className="sidebar-hover-tooltip hidden lg:block pointer-events-none absolute left-[58px] top-1/2 z-50 px-3 py-1.5 rounded-xl liquid-glass-strong text-[11.5px] font-semibold text-[#003B63] whitespace-nowrap shadow-lg"
               >
                 {isAdmin
                   ? currentAdmin
