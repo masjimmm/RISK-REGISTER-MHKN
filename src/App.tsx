@@ -341,7 +341,34 @@ export default function App() {
 
   const navRef = useRef<HTMLElement | null>(null);
   const navItemRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
-  const [navIndicator, setNavIndicator] = useState<{ top: number; height: number } | null>(null);
+  const navIndicatorRef = useRef<HTMLSpanElement | null>(null);
+  const [hoveredNavTab, setHoveredNavTab] = useState<ActiveTab | null>(null);
+  // Keadaan animasi indikator cair: tepi atas & bawah bergerak dengan pegas
+  // berbeda kekakuan, tepi depan meluncur cepat, tepi belakang menyusul
+  // lebih lambat, sehingga kapsul biru-hijau memanjang seperti air tertarik
+  // lalu menyusut elastis saat tiba. Ditulis langsung ke DOM (tanpa render
+  // ulang React) agar tetap 60fps dan ringan.
+  const navLiquidRef = useRef<{
+    top: number;
+    bottom: number;
+    vTop: number;
+    vBottom: number;
+    targetTop: number;
+    targetBottom: number;
+    raf: number | null;
+    lastTs: number;
+    initialized: boolean;
+  }>({
+    top: 0,
+    bottom: 0,
+    vTop: 0,
+    vBottom: 0,
+    targetTop: 0,
+    targetBottom: 0,
+    raf: null,
+    lastTs: 0,
+    initialized: false,
+  });
 
   const toggleSidebarCollapsed = useCallback(() => {
     setSidebarCollapsed((prev) => {
@@ -893,24 +920,96 @@ export default function App() {
     activeTab === 'eval-all' || activeTab === 'eval-priority' ? 'eval-semester' : activeTab;
   const activeNav =
     visibleNavItems.find((n) => n.id === normalizedNavTab) ?? visibleNavItems[0] ?? NAV_ITEMS[0];
-  // Kapsul highlight menu aktif meluncur mengikuti pilihan (gaya glassy sidebar).
-  useEffect(() => {
-    const measure = () => {
-      const btn = navItemRefs.current.get(normalizedNavTab);
-      const nav = navRef.current;
-      if (btn && nav) {
-        const top = btn.getBoundingClientRect().top - nav.getBoundingClientRect().top + nav.scrollTop;
-        setNavIndicator({ top, height: btn.offsetHeight });
-      }
+  // Penunjuk menu biru-hijau seperti air tertarik: kapsul mengalir ke menu
+  // yang di-hover/diklik, memanjang elastis selama berpindah, lalu menyusut
+  // halus saat tiba; kursor pergi, kapsul mengalir balik ke menu aktif.
+  const moveNavIndicator = useCallback((tabId: ActiveTab, immediate = false) => {
+    const btn = navItemRefs.current.get(tabId);
+    const nav = navRef.current;
+    const el = navIndicatorRef.current;
+    if (!btn || !nav || !el) return;
+    const top =
+      btn.getBoundingClientRect().top - nav.getBoundingClientRect().top + nav.scrollTop;
+    const anim = navLiquidRef.current;
+    anim.targetTop = top;
+    anim.targetBottom = top + btn.offsetHeight;
+
+    const paint = () => {
+      const height = Math.max(anim.bottom - anim.top, 8);
+      const targetHeight = Math.max(anim.targetBottom - anim.targetTop, 8);
+      const stretch = height / targetHeight;
+      // Saat tertarik memanjang, kapsul menyempit sedikit seperti cairan.
+      const squeeze = Math.max(0.93, 1 - Math.max(0, stretch - 1) * 0.1);
+      const speed = Math.min(Math.abs(anim.vTop) + Math.abs(anim.vBottom), 2400);
+      el.style.top = `${anim.top}px`;
+      el.style.height = `${height}px`;
+      el.style.transform = `scaleX(${squeeze.toFixed(4)})`;
+      el.style.filter = speed > 500 ? `blur(${((speed - 500) / 3800).toFixed(2)}px)` : '';
+      el.style.opacity = '1';
     };
-    measure();
-    const t = window.setTimeout(measure, 480);
-    window.addEventListener('resize', measure);
+
+    const reduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (immediate || reduced || !anim.initialized) {
+      anim.top = anim.targetTop;
+      anim.bottom = anim.targetBottom;
+      anim.vTop = 0;
+      anim.vBottom = 0;
+      anim.initialized = true;
+      if (anim.raf !== null) cancelAnimationFrame(anim.raf);
+      anim.raf = null;
+      paint();
+      return;
+    }
+    if (anim.raf !== null) return; // loop berjalan, target baru saja diperbarui
+    anim.lastTs = 0;
+    const step = (ts: number) => {
+      const dt = anim.lastTs ? Math.min((ts - anim.lastTs) / 1000, 0.032) : 1 / 60;
+      anim.lastTs = ts;
+      const movingDown =
+        (anim.targetTop + anim.targetBottom) / 2 >= (anim.top + anim.bottom) / 2;
+      // Tepi depan kaku & cepat, tepi belakang lunak & menyusul: efek tertarik.
+      const kTop = movingDown ? 110 : 300;
+      const kBottom = movingDown ? 300 : 110;
+      const cTop = movingDown ? 20 : 30;
+      const cBottom = movingDown ? 30 : 20;
+      anim.vTop += ((anim.targetTop - anim.top) * kTop - anim.vTop * cTop) * dt;
+      anim.vBottom += ((anim.targetBottom - anim.bottom) * kBottom - anim.vBottom * cBottom) * dt;
+      anim.top += anim.vTop * dt;
+      anim.bottom += anim.vBottom * dt;
+      paint();
+      const settled =
+        Math.abs(anim.targetTop - anim.top) < 0.4 &&
+        Math.abs(anim.targetBottom - anim.bottom) < 0.4 &&
+        Math.abs(anim.vTop) < 6 &&
+        Math.abs(anim.vBottom) < 6;
+      if (settled) {
+        anim.top = anim.targetTop;
+        anim.bottom = anim.targetBottom;
+        anim.vTop = 0;
+        anim.vBottom = 0;
+        anim.raf = null;
+        paint();
+        return;
+      }
+      anim.raf = requestAnimationFrame(step);
+    };
+    anim.raf = requestAnimationFrame(step);
+  }, []);
+
+  useEffect(() => {
+    const target = hoveredNavTab ?? normalizedNavTab;
+    moveNavIndicator(target);
+    // Ukur ulang setelah transisi ciut/mengembang sidebar selesai.
+    const t = window.setTimeout(() => moveNavIndicator(target), 480);
+    const onResize = () => moveNavIndicator(target, true);
+    window.addEventListener('resize', onResize);
     return () => {
       window.clearTimeout(t);
-      window.removeEventListener('resize', measure);
+      window.removeEventListener('resize', onResize);
     };
-  }, [normalizedNavTab, sidebarCollapsed]);
+  }, [normalizedNavTab, hoveredNavTab, sidebarCollapsed, moveNavIndicator]);
 
   const prevYearKey = String(
     (Number.parseInt(state.metadata.tahun, 10) || new Date().getFullYear()) - 1
@@ -1933,7 +2032,7 @@ export default function App() {
           onClick={toggleSidebarCollapsed}
           title={sidebarCollapsed ? 'Perluas sidebar' : 'Perkecil sidebar'}
           aria-label={sidebarCollapsed ? 'Perluas sidebar' : 'Perkecil sidebar'}
-          className="sidebar-hover-btn sidebar-hover-btn-center no-print hidden lg:inline-flex absolute top-1/2 -right-3.5 -translate-y-1/2 z-50 items-center justify-center w-7 h-7 rounded-full liquid-glass-strong text-[#003B63] cursor-pointer"
+          className="sidebar-collapse-arrow no-print hidden lg:inline-flex items-center justify-center rounded-full liquid-glass-strong text-[#003B63] cursor-pointer"
         >
           {sidebarCollapsed ? <ChevronRight className="sidebar-hover-icon w-4 h-4" /> : <ChevronLeft className="sidebar-hover-icon w-4 h-4" />}
         </button>
@@ -2015,22 +2114,25 @@ export default function App() {
           <nav
             ref={navRef}
             aria-label="Menu Utama"
+            onPointerLeave={() => setHoveredNavTab(null)}
             className={`relative space-y-1.5 flex-1 ${sidebarCollapsed ? 'glassy-nav-collapsed' : ''} ${
               sidebarCollapsed
                 ? 'lg:p-2 lg:overflow-visible p-3 overflow-y-auto ehs-scroll'
                 : 'p-3 overflow-y-auto ehs-scroll'
             }`}
           >
-            {navIndicator && (
-              <span
-                aria-hidden="true"
-                className="glassy-nav-indicator pointer-events-none absolute z-0 rounded-full"
-                style={{ top: navIndicator.top, height: navIndicator.height }}
-              />
-            )}
+            <span
+              ref={navIndicatorRef}
+              aria-hidden="true"
+              className="glassy-nav-indicator pointer-events-none absolute z-0 rounded-full"
+              style={{ opacity: 0 }}
+            />
             {visibleNavItems.map((item) => {
               const Icon = item.icon;
               const active = normalizedNavTab === item.id;
+              // Teks putih mengikuti kapsul cair: menu yang sedang ditunjuk
+              // kursor (atau aktif bila kursor pergi) yang berwarna putih.
+              const covered = (hoveredNavTab ?? normalizedNavTab) === item.id;
               return (
                 <div key={item.id} className="relative group/nav">
                   <button
@@ -2040,22 +2142,30 @@ export default function App() {
                     }}
                     type="button"
                     title={sidebarCollapsed ? item.label : undefined}
+                    aria-current={active ? 'page' : undefined}
+                    onPointerEnter={(e) => {
+                      if (e.pointerType === 'mouse' || e.pointerType === 'pen') {
+                        setHoveredNavTab(item.id);
+                      }
+                    }}
+                    onFocus={() => setHoveredNavTab(item.id)}
+                    onBlur={() => setHoveredNavTab(null)}
                     onClick={() => {
                       setActiveTab(item.id);
                       setMobileMenuOpen(false);
                     }}
-                    className={`sidebar-hover-btn relative z-10 w-full flex items-center rounded-full text-left text-xs font-semibold ios-ease cursor-pointer ${
+                    className={`sidebar-hover-btn sidebar-nav-btn relative z-10 w-full flex items-center rounded-full text-left text-xs font-semibold ios-ease cursor-pointer ${
                       sidebarCollapsed
                         ? 'sidebar-hover-btn-collapsed lg:justify-center lg:px-0 lg:w-12 lg:h-11 lg:mx-auto gap-2.5 px-3 py-2.5'
                         : 'gap-2.5 px-3 py-2.5'
                     } ${
-                      active
+                      covered
                         ? 'text-white'
-                        : 'text-slate-700 hover:bg-white/60 hover:text-[#003B63] hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_4px_14px_rgba(0,59,99,0.08)]'
+                        : 'text-slate-700 hover:text-[#003B63]'
                     }`}
                   >
                     <Icon
-                      className={`sidebar-hover-icon w-4 h-4 shrink-0 ${active ? 'text-sky-200' : 'text-[#005A9C]'}`}
+                      className={`sidebar-hover-icon w-4 h-4 shrink-0 ${covered ? 'text-sky-200' : 'text-[#005A9C]'}`}
                     />
                     <span
                       className={`overflow-hidden whitespace-nowrap truncate sidebar-slide ${
