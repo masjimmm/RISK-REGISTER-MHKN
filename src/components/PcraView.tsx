@@ -230,20 +230,20 @@ export function normalizePcraProjects(raw: unknown, fallbackYear: string): PcraP
       items = p.items.map((it, idx) => ({
         id: typeof it?.id === 'string' && it.id.trim() ? it.id : `pcra-item-${projIdx + 1}-${idx + 1}`,
         formPemeriksaan: String(it?.formPemeriksaan || 'Kualitas Udara (Eksternal, HVAC)').replace(
-          /K3RS/gi,
+          /\bK3(?:RS|L)\b/gi,
           'HSE'
         ),
-        identifikasiBahaya: String(it?.identifikasiBahaya || '').replace(/K3RS/gi, 'HSE'),
-        konsekuensiDampak: String(it?.konsekuensiDampak || '').replace(/K3RS/gi, 'HSE'),
+        identifikasiBahaya: String(it?.identifikasiBahaya || '').replace(/\bK3(?:RS|L)\b/gi, 'HSE'),
+        konsekuensiDampak: String(it?.konsekuensiDampak || '').replace(/\bK3(?:RS|L)\b/gi, 'HSE'),
         dampakAwal: clampRatingScale(it?.dampakAwal, 3),
         probabilitasAwal: clampRatingScale(it?.probabilitasAwal, 3),
         jenisPengendali: String(
           it?.jenisPengendali || 'Rekayasa Teknik (Engineering Control), Administrasi, APD'
-        ).replace(/K3RS/gi, 'HSE'),
-        langkahPerbaikan: String(it?.langkahPerbaikan || '').replace(/K3RS/gi, 'HSE'),
+        ).replace(/\bK3(?:RS|L)\b/gi, 'HSE'),
+        langkahPerbaikan: String(it?.langkahPerbaikan || '').replace(/\bK3(?:RS|L)\b/gi, 'HSE'),
         dampakSetelah: clampEvalRatingScale(it?.dampakSetelah, 0),
         probabilitasSetelah: clampEvalRatingScale(it?.probabilitasSetelah, 0),
-        pic: String(it?.pic || p.pic || 'FMSGA · HSE').replace(/K3RS/gi, 'HSE'),
+        pic: String(it?.pic || p.pic || 'FMSGA · HSE').replace(/\bK3(?:RS|L)\b/gi, 'HSE'),
         tanggalPenyelesaian: String(it?.tanggalPenyelesaian || p.periode || fallbackYear),
         status:
           it?.status === 'Open' || it?.status === 'On Progress' || it?.status === 'Closed (Selesai)'
@@ -328,10 +328,10 @@ export function normalizePcraProjects(raw: unknown, fallbackYear: string): PcraP
           dampakAwal: m.dAwal,
           probabilitasAwal: m.pAwal,
           jenisPengendali: 'Rekayasa Teknik (Engineering Control), Administrasi, APD',
-          langkahPerbaikan: String(m.value ?? '').replace(/K3RS/gi, 'HSE'),
+          langkahPerbaikan: String(m.value ?? '').replace(/\bK3(?:RS|L)\b/gi, 'HSE'),
           dampakSetelah: 2,
           probabilitasSetelah: 1,
-          pic: String(p.pic || 'FMSGA · HSE · PPI').replace(/K3RS/gi, 'HSE'),
+          pic: String(p.pic || 'FMSGA · HSE · PPI').replace(/\bK3(?:RS|L)\b/gi, 'HSE'),
           tanggalPenyelesaian: String(p.periode || fallbackYear),
           status: statusMap,
         }));
@@ -340,10 +340,10 @@ export function normalizePcraProjects(raw: unknown, fallbackYear: string): PcraP
     return {
       id: typeof p.id === 'string' && p.id.trim() ? p.id : `pcra-${projIdx + 1}`,
       kode: String(p.kode || `PCRA-${fallbackYear}-${String(projIdx + 1).padStart(2, '0')}`),
-      namaProyek: String(p.namaProyek || `Proyek Renovasi PCRA #${projIdx + 1}`).replace(/K3RS/gi, 'HSE'),
+      namaProyek: String(p.namaProyek || `Proyek Renovasi PCRA #${projIdx + 1}`).replace(/\bK3(?:RS|L)\b/gi, 'HSE'),
       lokasi: String(p.lokasi || 'Area Fasilitas Rumah Sakit'),
       kontraktor: String(p.kontraktor || 'Vendor Terdaftar'),
-      pic: String(p.pic || 'FMSGA · HSE · PPI').replace(/K3RS/gi, 'HSE'),
+      pic: String(p.pic || 'FMSGA · HSE · PPI').replace(/\bK3(?:RS|L)\b/gi, 'HSE'),
       periode: String(p.periode || fallbackYear),
       tipeKonstruksi:
         p.tipeKonstruksi === 'Tipe A' ||

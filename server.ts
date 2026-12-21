@@ -541,7 +541,7 @@ async function createApp() {
   function stripMarkdownAndSanitize(raw: unknown): string {
     if (typeof raw !== 'string') return '';
     return raw
-      .replace(/K3RS/gi, 'HSE')
+      .replace(/\bK3(?:RS|L)\b/gi, 'HSE')
       .replace(/\*\*(.*?)\*\*/g, '$1')
       .replace(/__(.*?)__/g, '$1')
       .replace(/`([^`]+)`/g, '$1')

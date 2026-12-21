@@ -113,9 +113,10 @@ function useCountUp(target: number, duration = 560): number {
 function parseOwnerUnits(raw: string): string[] {
   const parts = raw
     .split(/[\n,;]+/)
-    .map((line) => line.replace(/^\s*\d+\.\s*/, '').trim())
+    .map((line) => line.replace(/^\s*\d+\.\s*/, '').replace(/\bK3(?:RS|L)\b/gi, 'HSE').trim())
     .filter((line) => line.length > 0);
-  return parts.length > 0 ? parts : ['FMS'];
+  const unique = Array.from(new Map(parts.map((part) => [part.toUpperCase(), part])).values());
+  return unique.length > 0 ? unique : ['FMS'];
 }
 
 function shortenLabel(label: string, max = 18): string {

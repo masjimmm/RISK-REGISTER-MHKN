@@ -31,11 +31,11 @@ export function createDefaultPdfSignatures(): PdfSignatureBlock[] {
   return [
     {
       id: "ttd-1",
-      defaultBadge: "TTD 1 (Unit Head K3L)",
+      defaultBadge: "TTD 1 (Unit Head HSE)",
       enabled: true,
       roleLabel: "Dibuat oleh:",
       name: "Dedi Handoko",
-      title: "Unit Head K3L",
+      title: "Unit Head HSE",
       imageDataUrl: SIGNATURE_DEDI_DATA_URL,
     },
     {

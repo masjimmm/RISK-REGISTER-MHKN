@@ -297,7 +297,7 @@ export function ReferensiView({
       setFormError('Nomor peraturan dan judul pedoman wajib diisi.');
       return;
     }
-    const clean = (val: string) => val.replace(/K3RS/gi, 'HSE').trim();
+    const clean = (val: string) => val.replace(/\bK3(?:RS|L)\b/gi, 'HSE').trim();
     const payload: ReferenceRegulation = {
       id: editingId ?? `reg-${Date.now()}`,
       code: clean(formCode),

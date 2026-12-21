@@ -180,7 +180,7 @@ const NAV_ITEMS: NavItem[] = [
 
 function sanitizeHseString(raw: unknown, fallback = ''): string {
   if (typeof raw !== 'string') return fallback;
-  return raw.replace(/K3RS/gi, 'HSE');
+  return raw.replace(/\bK3(?:RS|L)\b/gi, 'HSE');
 }
 
 function normalizeWorkbookState(raw: unknown): HospitalWorkbookState {
@@ -1294,9 +1294,13 @@ export default function App() {
         // Admin (dan mode lain) hanya melihat: nilai lama dipertahankan apa adanya,
         // risk baru dari Admin selalu kosong sampai PSQRM mengisinya.
         // Due Date selalu sama dengan tahun register yang sedang dibuka.
+        const sanitizedSaved = normalizeWorkbookState({
+          metadata: prev.metadata,
+          risks: [saved],
+        }).risks[0];
         const guarded: HospitalRiskRow = isPsqrm
-          ? { ...saved, dueDate: prev.metadata.tahun, riskId: (saved.riskId || '').trim() }
-          : { ...saved, dueDate: prev.metadata.tahun, riskId: (existing?.riskId || '').trim() };
+          ? { ...sanitizedSaved, dueDate: prev.metadata.tahun, riskId: (sanitizedSaved.riskId || '').trim() }
+          : { ...sanitizedSaved, dueDate: prev.metadata.tahun, riskId: (existing?.riskId || '').trim() };
         const nextState: HospitalWorkbookState = {
           ...prev,
           risks: existing

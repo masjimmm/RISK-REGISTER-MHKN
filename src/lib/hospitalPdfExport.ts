@@ -83,7 +83,7 @@ export function mapTabToPdfScope(tab: ActiveTab): PdfSheetScope {
 function sanitizePdfText(value: string | null | undefined): string {
   if (!value) return '—';
   const cleaned = value
-    .replace(/K3RS/gi, 'HSE')
+    .replace(/\bK3(?:RS|L)\b/gi, 'HSE')
     .replace(/\*\*/g, '')
     .replace(/[•▪]/g, '-')
     .replace(/\r\n/g, '\n')

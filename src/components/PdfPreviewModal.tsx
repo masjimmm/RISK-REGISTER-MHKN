@@ -67,9 +67,9 @@ export function loadSavedPdfConfig(metadata: DocumentMetadata): PdfExportConfig 
         id: def.id,
         defaultBadge: def.defaultBadge,
         enabled: typeof match.enabled === 'boolean' ? match.enabled : def.enabled,
-        roleLabel: typeof match.roleLabel === 'string' ? match.roleLabel : def.roleLabel,
-        name: typeof match.name === 'string' ? match.name : def.name,
-        title: typeof match.title === 'string' ? match.title : def.title,
+        roleLabel: typeof match.roleLabel === 'string' ? match.roleLabel.replace(/\bK3(?:RS|L)\b/gi, 'HSE') : def.roleLabel,
+        name: typeof match.name === 'string' ? match.name.replace(/\bK3(?:RS|L)\b/gi, 'HSE') : def.name,
+        title: typeof match.title === 'string' ? match.title.replace(/\bK3(?:RS|L)\b/gi, 'HSE') : def.title,
         imageDataUrl:
           match.imageDataUrl === null
             ? null
@@ -81,20 +81,20 @@ export function loadSavedPdfConfig(metadata: DocumentMetadata): PdfExportConfig 
 
     const rawDocTitle =
       typeof parsed.docTitle === 'string' && parsed.docTitle.trim()
-        ? parsed.docTitle.replace(/K3RS/gi, 'HSE')
+        ? parsed.docTitle.replace(/\bK3(?:RS|L)\b/gi, 'HSE')
         : defaults.docTitle;
     const normalizedDocTitle = /CONSOLIDATED\s+RISK\s+ASSESSMENT\s+FMS-GA/i.test(rawDocTitle)
       ? 'RISK ASSESSMENT FMSGA'
       : rawDocTitle;
 
     const rawUnit =
-      typeof parsed.unitLabel === 'string' ? parsed.unitLabel.replace(/K3RS/gi, 'HSE') : '';
+      typeof parsed.unitLabel === 'string' ? parsed.unitLabel.replace(/\bK3(?:RS|L)\b/gi, 'HSE') : '';
     const cleanedUnit = /^Unit\s*:/i.test(rawUnit.trim()) ? '' : rawUnit;
 
     return {
       namaInstansi:
         typeof parsed.namaInstansi === 'string' && parsed.namaInstansi.trim()
-          ? parsed.namaInstansi.replace(/K3RS/gi, 'HSE')
+          ? parsed.namaInstansi.replace(/\bK3(?:RS|L)\b/gi, 'HSE')
           : defaults.namaInstansi,
       docTitle: normalizedDocTitle,
       unitLabel: cleanedUnit,

@@ -101,7 +101,7 @@ function buildMitigationForSeed(seed: RawRiskSeed): string[] {
     return [
       'Melaksanakan inventarisasi berkala, audit kelayakan peralatan kerja (tools kit), dan penggantian segera alat rusak atau hilang.',
       'Melakukan pemetaan dan pembaruan label/signage kontrol utilitas tahan air (listrik, air, gas medis, hydrant) di seluruh ruang mekanikal.',
-      'Menerapkan logbook peminjaman alat kerja serta inspeksi kepatuhan penandaan utilitas setiap triwulan oleh tim FMS dan K3L.',
+      'Menerapkan logbook peminjaman alat kerja serta inspeksi kepatuhan penandaan utilitas setiap triwulan oleh tim FMS dan HSE.',
     ];
   }
   if (seed.grp === 'Bahan dan Limbah Berbahaya') {
@@ -128,7 +128,7 @@ function buildMitigationForSeed(seed: RawRiskSeed): string[] {
   if (seed.grp === 'Konstruksi dan Renovasi') {
     return [
       'Menerapkan dokumen PCRA dan ICRA sebelum pekerjaan dimulai, termasuk pembatas debu kedap (barikade), pengaturan jam kerja bising, dan monitoring kebisingan/getaran.',
-      'Mewajibkan izin kerja (Permit to Work), induksi K3L kontraktor, penggunaan kartu akses pekerja, dan jalur mobilisasi material terpisah dari alur pasien.',
+      'Mewajibkan izin kerja (Permit to Work), induksi HSE kontraktor, penggunaan kartu akses pekerja, dan jalur mobilisasi material terpisah dari alur pasien.',
       'Melaksanakan patroli pengawasan bersama Security dan pengawas proyek kontraktor untuk menjamin keamanan material serta kepatuhan akses.',
     ];
   }
@@ -143,7 +143,7 @@ function buildMitigationForSeed(seed: RawRiskSeed): string[] {
   return [
     'Melaksanakan inspeksi keselamatan fasilitas berkala (dinding, plafon, pintu, kanopi, lantai, handrail, nurse call, dan toilet) disertai tindak lanjut perbaikan segera.',
     'Mewajibkan penggunaan APD sesuai jenis pekerjaan, pemasangan rambu peringatan keselamatan/lantai licin, serta riksa uji peralatan kerja secara rutin.',
-    'Meningkatkan edukasi keselamatan kerja, pelaporan insiden K3L tepat waktu, dan koordinasi lintas unit (FMS, K3L, GA, Keperawatan) untuk pencegahan cedera.',
+    'Meningkatkan edukasi keselamatan kerja, pelaporan insiden HSE tepat waktu, dan koordinasi lintas unit (FMS, HSE, GA, Keperawatan) untuk pencegahan cedera.',
   ];
 }
 
@@ -151,24 +151,24 @@ function buildOwnersForSeed(seed: RawRiskSeed): string[] {
   if (seed.owners && seed.owners.length > 0) return seed.owners;
   const text = `${seed.risk} ${seed.penyebab}`.toLowerCase();
   if (seed.grp === 'Peralatan Medis' || text.includes('biomedis') || text.includes('alat medis') || text.includes('kalibrasi')) {
-    return ['1. Biomedis', '2. FMS', '3. K3L'];
+    return ['1. Biomedis', '2. FMS', '3. HSE'];
   }
   if (seed.grp === 'Bahan dan Limbah Berbahaya') {
-    return ['1. K3L', '2. GA', '3. FMS'];
+    return ['1. HSE', '2. GA', '3. FMS'];
   }
   if (seed.grp === 'Keamanan') {
-    return ['1. GA', '2. K3L', '3. FMS'];
+    return ['1. GA', '2. HSE', '3. FMS'];
   }
   if (seed.grp === 'Konstruksi dan Renovasi') {
-    return ['1. FMS', '2. K3L', '3. GA'];
+    return ['1. FMS', '2. HSE', '3. GA'];
   }
   if (seed.grp === 'Keselamatan Kebakaran' || seed.grp === 'Pengelolaan Kedaruratan dan Bencana') {
-    return ['1. FMS', '2. K3L', '3. GA'];
+    return ['1. FMS', '2. HSE', '3. GA'];
   }
   if (text.includes('radiasi') || text.includes('magnet') || text.includes('mri')) {
-    return ['1. Radiologi', '2. K3L', '3. FMS', '4. Biomedis'];
+    return ['1. Radiologi', '2. HSE', '3. FMS', '4. Biomedis'];
   }
-  return ['1. FMS', '2. K3L', '3. GA'];
+  return ['1. FMS', '2. HSE', '3. GA'];
 }
 
 function buildMeasurementForSeed(seed: RawRiskSeed): string {
@@ -504,7 +504,7 @@ const RAW_84_RISK_SEEDS: RawRiskSeed[] = [
       'Komplain dari pihak pasien, keluarga dan karyawan',
       'Teguran dan sanksi yang akan dikeluarkan oleh dinas terkait',
       'Sistem utilitas tidak berfungsi dengan baik',
-      'Keamanan dan keselamatan pasien, pengunjung dan karyawan tidak sesuai standar K3L',
+      'Keamanan dan keselamatan pasien, pengunjung dan karyawan tidak sesuai standar HSE',
     ],
     s: 4,
     l: 2,
