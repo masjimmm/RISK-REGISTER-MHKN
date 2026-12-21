@@ -79,6 +79,7 @@ import {
   pullWorkbookFromSheets,
   pushWorkbookToSheets,
   parseSsoSessionCredential,
+  profilePhotoAction,
   resolveAccessRole,
   verifySsoLoginToken,
   saveAdminUsersToSheets,
@@ -110,6 +111,7 @@ import {
 import { DEFAULT_REGULATIONS, ReferensiView } from './components/ReferensiView';
 import { RiskEditorModal } from './components/RiskEditorModal';
 import { PinAdminModal } from './components/PinAdminModal';
+import { ProfileAvatar, ProfilePhotoModal } from './components/ProfilePhotoModal';
 import { SmartSearchModal } from './components/SmartSearchModal';
 import { DecisionAuditModal } from './components/DecisionAuditModal';
 import { PdfPreviewModal, loadSavedPdfConfig } from './components/PdfPreviewModal';
@@ -408,6 +410,23 @@ export default function App() {
   );
   // User (akun ID+password / SSO HSE) boleh input/edit data seperti Admin, termasuk Hapus
   // Proyek PCRA, tetapi panel Admin & Sheets/Kelola Admin khusus Admin.
+  // Foto profil per akun (User/Admin/PSQRM): tampil di kapsul nama sidebar,
+  // bisa diinput/diganti/dihapus sendiri, fallback inisial bila belum ada.
+  const profileIdentity = useMemo(() => {
+    if (isAdmin && currentAdmin) {
+      return { key: `admin:${currentAdmin.employeeId}`, name: currentAdmin.name, roleLabel: 'Admin' };
+    }
+    if (isUser && ssoUser) {
+      return { key: `user:${ssoUser.employeeId}`, name: ssoUser.name, roleLabel: 'User' };
+    }
+    if (isPsqrm) {
+      return { key: 'psqrm:shared', name: 'PSQRM', roleLabel: 'PSQRM' };
+    }
+    return null;
+  }, [isAdmin, currentAdmin, isUser, ssoUser, isPsqrm]);
+  const [profilePhoto, setProfilePhoto] = useState<string | null>(null);
+  const [profilePhotoOpen, setProfilePhotoOpen] = useState(false);
+  const [profilePhotoSaving, setProfilePhotoSaving] = useState(false);
   const canEditData = isAdmin || isUser;
   const canEvaluate = isAdmin || isPsqrm || isUser;
   // Munculkan pop-up login otomatis saat masuk / refresh web jika belum login
@@ -579,6 +598,85 @@ export default function App() {
     if (toastTimer.current) window.clearTimeout(toastTimer.current);
     toastTimer.current = window.setTimeout(() => setToast(null), 3200);
   }, []);
+
+  // Muat foto profil akun yang login: cache perangkat tampil duluan, lalu
+  // disegarkan dari Sheets. Foto lokal yang belum sempat tersinkron (backend
+  // lama) diunggah otomatis begitu backend mendukung.
+  useEffect(() => {
+    if (!profileIdentity || !activePin) {
+      setProfilePhoto(null);
+      return;
+    }
+    const cacheKey = `fmsga_mhk_profile_photo_${profileIdentity.key}`;
+    let cached: string | null = null;
+    try {
+      cached = localStorage.getItem(cacheKey);
+    } catch {
+      cached = null;
+    }
+    setProfilePhoto(cached);
+    let cancelled = false;
+    void profilePhotoAction(gasUrl, activePin, 'get').then(async (result) => {
+      if (cancelled || !result.supported || !result.ok) return;
+      if (result.photo) {
+        setProfilePhoto(result.photo);
+        try {
+          localStorage.setItem(cacheKey, result.photo);
+        } catch {
+          // abaikan error penyimpanan
+        }
+      } else if (cached) {
+        const pushed = await profilePhotoAction(gasUrl, activePin, 'save', cached);
+        if (!cancelled && pushed.ok && pushed.photo) setProfilePhoto(pushed.photo);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [profileIdentity, activePin, gasUrl]);
+
+  const handleSaveProfilePhoto = useCallback(
+    async (photo: string) => {
+      if (!profileIdentity || !activePin) return;
+      setProfilePhotoSaving(true);
+      setProfilePhoto(photo);
+      try {
+        localStorage.setItem(`fmsga_mhk_profile_photo_${profileIdentity.key}`, photo);
+      } catch {
+        // abaikan error penyimpanan
+      }
+      const result = await profilePhotoAction(gasUrl, activePin, 'save', photo);
+      setProfilePhotoSaving(false);
+      setProfilePhotoOpen(false);
+      showToast(
+        result.ok
+          ? 'Foto profil tersimpan permanen per akun.'
+          : result.supported
+            ? `Foto tampil di perangkat ini, tetapi gagal tersimpan ke server: ${result.message}`
+            : 'Foto profil tersimpan di perangkat ini. Agar permanen lintas perangkat, redeploy Code.gs terbaru dari menu Admin & Sheets.'
+      );
+    },
+    [profileIdentity, activePin, gasUrl, showToast]
+  );
+
+  const handleDeleteProfilePhoto = useCallback(async () => {
+    if (!profileIdentity || !activePin) return;
+    setProfilePhotoSaving(true);
+    setProfilePhoto(null);
+    try {
+      localStorage.removeItem(`fmsga_mhk_profile_photo_${profileIdentity.key}`);
+    } catch {
+      // abaikan error penyimpanan
+    }
+    const result = await profilePhotoAction(gasUrl, activePin, 'delete');
+    setProfilePhotoSaving(false);
+    setProfilePhotoOpen(false);
+    showToast(
+      result.ok || !result.supported
+        ? 'Foto profil dihapus. Kapsul nama kembali memakai inisial.'
+        : `Foto terhapus di perangkat ini, tetapi gagal di server: ${result.message}`
+    );
+  }, [profileIdentity, activePin, gasUrl, showToast]);
 
   const notifyReadOnlyLock = useCallback(() => {
     if (isPsqrm) {
@@ -2212,80 +2310,62 @@ export default function App() {
           }`}
         >
           <div className="relative group/admin">
-            <button
-              type="button"
-              onClick={() => setAdminModalOpen(true)}
-              title={
+            <div
+              className={`sidebar-hover-btn inline-flex items-center rounded-full text-xs font-semibold ios-ease shadow-sm border ${
                 sidebarCollapsed
-                  ? isAdmin
-                    ? currentAdmin
-                      ? `${currentAdmin.name} · Admin · Mode Edit Aktif`
-                      : 'Admin · Mode Edit Aktif'
-                    : isPsqrm
-                      ? 'PSQRM · Mode Review & Evaluasi'
-                      : 'Login · Admin / PSQRM'
-                  : undefined
-              }
-              aria-label="Pengaturan Akses Admin & PSQRM"
-              className={`sidebar-hover-btn inline-flex items-center justify-center rounded-full text-xs font-semibold ios-ease cursor-pointer shadow-sm border ${
-                sidebarCollapsed
-                  ? 'sidebar-hover-btn-collapsed lg:w-11 lg:h-10 lg:px-0 gap-2 px-3.5 py-2'
-                  : 'gap-2 px-3.5 py-2'
+                  ? 'sidebar-hover-btn-collapsed lg:w-11 lg:h-10 lg:px-0 lg:justify-center gap-2 px-2 py-1.5'
+                  : 'gap-2 pl-1.5 pr-3.5 py-1.5'
               } ${
-                isAdmin
-                  ? 'bg-white/90 border-[#009E49]/45 text-[#003B63] hover:bg-white'
+                isAdmin || isUser
+                  ? 'bg-white/90 border-[#009E49]/45 text-[#003B63]'
                   : isPsqrm
-                    ? 'bg-white/90 border-[#005A9C]/45 text-[#003B63] hover:bg-white'
-                    : 'bg-white/75 border-white/90 text-slate-700 hover:bg-white hover:text-[#003B63]'
+                    ? 'bg-white/90 border-[#005A9C]/45 text-[#003B63]'
+                    : 'bg-white/75 border-white/90 text-slate-700'
               }`}
             >
-              {isAdmin ? (
-                sidebarCollapsed ? (
-                  <ShieldCheck className="sidebar-hover-icon w-4 h-4 text-[#009E49] shrink-0 hidden lg:block" />
-                ) : null
-              ) : isPsqrm ? (
-                sidebarCollapsed ? (
-                  <ClipboardCheck className="sidebar-hover-icon w-4 h-4 text-[#005A9C] shrink-0 hidden lg:block" />
-                ) : null
-              ) : null}
-              {isAdmin ? (
-                <span
-                  className={`w-2 h-2 rounded-full bg-[#009E49] shrink-0 ${
-                    sidebarCollapsed ? 'lg:hidden' : ''
-                  }`}
-                  aria-hidden="true"
-                />
-              ) : isPsqrm ? (
-                <span
-                  className={`w-2 h-2 rounded-full bg-[#005A9C] shrink-0 ${
-                    sidebarCollapsed ? 'lg:hidden' : ''
-                  }`}
-                  aria-hidden="true"
-                />
+              {profileIdentity ? (
+                <button
+                  type="button"
+                  onClick={() => setProfilePhotoOpen(true)}
+                  title="Foto profil — klik untuk input/ganti foto"
+                  aria-label={`Foto profil ${profileIdentity.name}, klik untuk input atau ganti foto`}
+                  className="relative shrink-0 rounded-full cursor-pointer hover:scale-105 transition-transform"
+                >
+                  <ProfileAvatar
+                    photo={profilePhoto}
+                    name={profileIdentity.name}
+                    sizeClass={sidebarCollapsed ? 'w-8 h-8 text-[10px] lg:w-8 lg:h-8' : 'w-7 h-7 text-[10px]'}
+                  />
+                  <span
+                    aria-hidden="true"
+                    className={`absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full ring-2 ring-white ${
+                      isPsqrm ? 'bg-[#005A9C]' : 'bg-[#009E49]'
+                    }`}
+                  />
+                </button>
               ) : (
-                <Lock className="sidebar-hover-icon w-3.5 h-3.5 text-slate-500 shrink-0" />
+                <Lock className="sidebar-hover-icon w-3.5 h-3.5 text-slate-500 shrink-0 ml-2" />
               )}
-              <span
-                className={`overflow-hidden whitespace-nowrap text-ellipsis max-w-[150px] ${
+              <button
+                type="button"
+                onClick={() => setAdminModalOpen(true)}
+                aria-label="Pengaturan Akses Admin & PSQRM"
+                className={`overflow-hidden whitespace-nowrap text-ellipsis max-w-[150px] cursor-pointer hover:text-[#003B63] ${
                   sidebarCollapsed ? 'lg:hidden' : 'inline'
                 }`}
               >
                 {isAdmin ? currentAdmin?.name || 'Admin' : isUser ? ssoUser?.name || 'User' : isPsqrm ? 'PSQRM' : 'Login'}
-              </span>
-            </button>
+              </button>
+            </div>
 
             {sidebarCollapsed && (
               <span
                 role="tooltip"
                 className="sidebar-hover-tooltip hidden lg:block pointer-events-none absolute left-[58px] top-1/2 z-50 px-3 py-1.5 rounded-xl liquid-glass-strong text-[11.5px] font-semibold text-[#003B63] whitespace-nowrap shadow-lg"
               >
-                {isAdmin
-                  ? currentAdmin
-                    ? `${currentAdmin.name} · Admin · Mode Edit Aktif`
-                    : 'Admin · Mode Edit Aktif'
-                  : isPsqrm
-                    ? 'PSQRM · Mode Evaluasi Aktif'
-                    : 'Login Admin / PSQRM'}
+                {profileIdentity
+                  ? `${profileIdentity.name} · ${profileIdentity.roleLabel} · klik foto untuk ganti`
+                  : 'Login Admin / PSQRM'}
               </span>
             )}
           </div>
@@ -2835,6 +2915,19 @@ JSON.stringify({
         onLoadSampleData={handleLoadSampleData}
         onClearWorkbook={handleClearWorkbook}
       />
+
+      {profileIdentity && (
+        <ProfilePhotoModal
+          open={profilePhotoOpen}
+          name={profileIdentity.name}
+          roleLabel={profileIdentity.roleLabel}
+          photo={profilePhoto}
+          saving={profilePhotoSaving}
+          onClose={() => setProfilePhotoOpen(false)}
+          onSave={(photo) => void handleSaveProfilePhoto(photo)}
+          onDelete={() => void handleDeleteProfilePhoto()}
+        />
+      )}
 
       <PdfPreviewModal
         open={pdfPreviewOpen}

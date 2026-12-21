@@ -391,6 +391,76 @@ export async function userAdminAction(
   };
 }
 
+
+// --- Foto profil per akun (User / Admin / PSQRM) ---
+// Foto pilihan pengguna sendiri (bukan descriptor wajah login Admin),
+// dikompres kecil di perangkat, disimpan per akun di sheet "Profile Photos"
+// lewat Apps Script. Semua aksi di-preflight dulu (GET profilePhotoStatus)
+// agar frontend tidak memanggil action yang backend belum dukung; bila
+// backend belum redeploy, foto tetap tersimpan di perangkat ini saja.
+export interface ProfilePhotoResult {
+  ok: boolean;
+  supported: boolean;
+  message: string;
+  photo: string | null;
+}
+
+async function preflightProfilePhoto(targetUrl: string): Promise<boolean> {
+  try {
+    const sep = targetUrl.includes('?') ? '&' : '?';
+    const res = await fetch(`${targetUrl}${sep}action=profilePhotoStatus&_t=${Date.now()}`, {
+      method: 'GET', cache: 'no-store', redirect: 'follow',
+    });
+    const status = JSON.parse(await res.text()) as { ok?: boolean; photoSupported?: boolean };
+    return Boolean(status.ok && status.photoSupported);
+  } catch {
+    return false;
+  }
+}
+
+export async function profilePhotoAction(
+  webAppUrl: string,
+  credential: string,
+  op: 'get' | 'save' | 'delete',
+  photo?: string
+): Promise<ProfilePhotoResult> {
+  const targetUrl = userTargetUrl(webAppUrl);
+  if (!(await preflightProfilePhoto(targetUrl))) {
+    return {
+      ok: false,
+      supported: false,
+      message:
+        'Backend Risk Register belum mendukung foto profil. Foto tersimpan di perangkat ini; redeploy Code.gs terbaru agar tersimpan permanen lintas perangkat.',
+      photo: null,
+    };
+  }
+  try {
+    const res = await fetch(targetUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      cache: 'no-store',
+      redirect: 'follow',
+      body: JSON.stringify({ action: 'profilePhoto', pin: credential, op, photo }),
+    });
+    const parsed = JSON.parse(await res.text()) as {
+      ok?: boolean; message?: string; error?: string; photo?: string | null;
+    };
+    return {
+      ok: Boolean(parsed.ok),
+      supported: true,
+      message: String(parsed.message || parsed.error || (parsed.ok ? 'Berhasil.' : 'Gagal.')),
+      photo: typeof parsed.photo === 'string' && parsed.photo ? parsed.photo : null,
+    };
+  } catch {
+    return {
+      ok: false,
+      supported: true,
+      message: 'Gagal terhubung ke server Risk Register. Periksa koneksi lalu coba lagi.',
+      photo: null,
+    };
+  }
+}
+
 export interface AdminUsersResult {
   admins: AdminUser[];
   // true bila Code.gs backend sudah mendukung kolom FACE DESCRIPTOR.
@@ -1608,6 +1678,87 @@ const GOOGLE_APPS_SCRIPT_LINES: string[] = [
   "  return jsonOut_({ ok: false, userSupported: true, error: 'Operasi Kelola User tidak dikenal.' });",
   "}",
   "",
+  "// --- Foto profil per akun (User / Admin / PSQRM) ---",
+  "// Foto pilihan pengguna sendiri (BUKAN foto/descriptor wajah login Admin),",
+  "// dikompres kecil di perangkat (JPEG persegi) lalu disimpan sebagai data URL",
+  "// di sheet \"Profile Photos\", satu baris per akun. Kunci: admin:<ID>,",
+  "// user:<ID>, psqrm:shared (PIN PSQRM dipakai bersama, jadi satu foto).",
+  "function profilePhotosSheet_(ss) {",
+  "  var sheet = ss.getSheetByName('Profile Photos');",
+  "  if (!sheet) {",
+  "    sheet = ss.insertSheet('Profile Photos');",
+  "    sheet.getRange(1, 1, 1, 5).setValues([['KEY', 'ROLE', 'NAME', 'PHOTO DATA URL', 'UPDATED AT']]);",
+  "  }",
+  "  return sheet;",
+  "}",
+  "function resolveProfileIdentity_(ss, credential) {",
+  "  var cred = String(credential || '').trim();",
+  "  if (!cred) return null;",
+  "  var jwt = verifySsoJwt_(cred, 'rr-session');",
+  "  if (jwt.ok) {",
+  "    return { key: 'user:' + jwt.employeeId, role: 'user', name: jwt.name };",
+  "  }",
+  "  if (cred === '7777' || cred === '777777') {",
+  "    return { key: 'psqrm:shared', role: 'psqrm', name: 'PSQRM' };",
+  "  }",
+  "  var admins = readAdminUsers_(ss);",
+  "  for (var i = 0; i < admins.length; i++) {",
+  "    if (admins[i].employeeId === cred) {",
+  "      return { key: 'admin:' + cred, role: 'admin', name: admins[i].name };",
+  "    }",
+  "  }",
+  "  return null;",
+  "}",
+  "function handleProfilePhoto_(ss, payload) {",
+  "  var identity = resolveProfileIdentity_(ss, payload.pin);",
+  "  if (!identity) {",
+  "    return jsonOut_({ ok: false, photoSupported: true, error: 'Sesi tidak valid. Login ulang lalu coba lagi.' });",
+  "  }",
+  "  var op = String(payload.op || 'get');",
+  "  var sheet = profilePhotosSheet_(ss);",
+  "  var lastRow = sheet.getLastRow();",
+  "  var rowIndex = -1;",
+  "  var currentPhoto = '';",
+  "  if (lastRow >= 2) {",
+  "    var vals = sheet.getRange(2, 1, lastRow - 1, 4).getValues();",
+  "    for (var i = 0; i < vals.length; i++) {",
+  "      if (String(vals[i][0] || '') === identity.key) {",
+  "        rowIndex = i + 2;",
+  "        currentPhoto = String(vals[i][3] || '');",
+  "      }",
+  "    }",
+  "  }",
+  "  if (op === 'get') {",
+  "    return jsonOut_({",
+  "      ok: true, photoSupported: true, role: identity.role, name: identity.name,",
+  "      photo: currentPhoto || null, timestamp: new Date().toISOString()",
+  "    });",
+  "  }",
+  "  if (op === 'save') {",
+  "    var photo = String(payload.photo || '');",
+  "    // Batas sel Sheets 50.000 karakter; frontend mengompres jauh di bawah ini.",
+  "    if (!/^data:image\\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(photo) || photo.length > 45000) {",
+  "      return jsonOut_({ ok: false, photoSupported: true, error: 'Foto tidak valid atau terlalu besar.' });",
+  "    }",
+  "    var row = [identity.key, identity.role, identity.name, photo, new Date().toISOString()];",
+  "    if (rowIndex > 0) sheet.getRange(rowIndex, 1, 1, 5).setValues([row]);",
+  "    else sheet.appendRow(row);",
+  "    SpreadsheetApp.flush();",
+  "    return jsonOut_({",
+  "      ok: true, photoSupported: true, role: identity.role, name: identity.name,",
+  "      photo: photo, message: 'Foto profil tersimpan.', timestamp: new Date().toISOString()",
+  "    });",
+  "  }",
+  "  if (op === 'delete') {",
+  "    if (rowIndex > 0) sheet.deleteRow(rowIndex);",
+  "    SpreadsheetApp.flush();",
+  "    return jsonOut_({",
+  "      ok: true, photoSupported: true, role: identity.role, name: identity.name,",
+  "      photo: null, message: 'Foto profil dihapus.', timestamp: new Date().toISOString()",
+  "    });",
+  "  }",
+  "  return jsonOut_({ ok: false, photoSupported: true, error: 'Operasi foto profil tidak dikenal.' });",
+  "}",
   "function isAdminAuthorized_(ss, pin) {",
   "  var clean = String(pin || '').trim();",
   "  if (ADMIN_PINS.indexOf(clean) !== -1) return true;",
@@ -1829,6 +1980,9 @@ const GOOGLE_APPS_SCRIPT_LINES: string[] = [
   "    if (String(params.action || '') === 'userStatus') {",
   "      return jsonOut_({ ok: true, userSupported: true, timestamp: new Date().toISOString() });",
   "    }",
+  "    if (String(params.action || '') === 'profilePhotoStatus') {",
+  "      return jsonOut_({ ok: true, photoSupported: true, timestamp: new Date().toISOString() });",
+  "    }",
   "    if (String(params.action || '') === 'admins') {",
   "      return jsonOut_({ ok: true, faceSupported: true, admins: readAdminUsers_(ss), timestamp: new Date().toISOString() });",
   "    }",
@@ -1955,6 +2109,9 @@ const GOOGLE_APPS_SCRIPT_LINES: string[] = [
   "        sessionToken: mintSsoSessionToken_(ssoCheck.name, ssoCheck.employeeId),",
   "        timestamp: new Date().toISOString()",
   "      });",
+  "    }",
+  "    if (String(payload.action || '') === 'profilePhoto') {",
+  "      return handleProfilePhoto_(SpreadsheetApp.getActiveSpreadsheet(), payload);",
   "    }",
   "    if (String(payload.action || '') === 'userLogin') {",
   "      return handleUserLogin_(SpreadsheetApp.getActiveSpreadsheet(), payload);",
