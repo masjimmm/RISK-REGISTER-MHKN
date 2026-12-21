@@ -165,17 +165,23 @@ interface NavItem {
   id: ActiveTab;
   label: string;
   icon: React.ComponentType<{ className?: string }>;
+  // Warna pembeda tiap menu: ikon memakai `color`, kapsul cair memakai
+  // gradien from->to mengikuti menu yang dituju. Tetap harmonis keluarga
+  // biru-hijau Mayapada dengan aksen lembut, tidak norak.
+  color: string;
+  from: string;
+  to: string;
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { id: 'dashboard', label: 'Dashboard', icon: BarChart3 },
-  { id: 'consolidated', label: 'Consolidated Risk', icon: Layers },
-  { id: 'all-risk', label: 'Risk Assessment All', icon: ListChecks },
-  { id: 'priority', label: 'Risk Assessment Priority', icon: ShieldAlert },
-  { id: 'eval-semester', label: 'Evaluasi Semester', icon: ClipboardCheck },
-  { id: 'indikator-mutu', label: 'Indikator Mutu Prioritas', icon: Award },
-  { id: 'pcra', label: 'Risk Assessment PCRA', icon: HardHat },
-  { id: 'referensi', label: 'Panduan', icon: BookOpen },
+  { id: 'dashboard', label: 'Dashboard', icon: BarChart3, color: '#005A9C', from: '#003B63', to: '#0077B6' },
+  { id: 'consolidated', label: 'Consolidated Risk', icon: Layers, color: '#009E49', from: '#005A9C', to: '#009E49' },
+  { id: 'all-risk', label: 'Risk Assessment All', icon: ListChecks, color: '#4F46E5', from: '#3730A3', to: '#6366F1' },
+  { id: 'priority', label: 'Risk Assessment Priority', icon: ShieldAlert, color: '#E11D48', from: '#9F1239', to: '#F43F5E' },
+  { id: 'eval-semester', label: 'Evaluasi Semester', icon: ClipboardCheck, color: '#7C3AED', from: '#5B21B6', to: '#8B5CF6' },
+  { id: 'indikator-mutu', label: 'Indikator Mutu Prioritas', icon: Award, color: '#D97706', from: '#92400E', to: '#F59E0B' },
+  { id: 'pcra', label: 'Risk Assessment PCRA', icon: HardHat, color: '#EA580C', from: '#9A3412', to: '#F97316' },
+  { id: 'referensi', label: 'Panduan', icon: BookOpen, color: '#0F766E', from: '#134E4A', to: '#14B8A6' },
 ];
 
 function sanitizeHseString(raw: unknown, fallback = ''): string {
@@ -924,6 +930,11 @@ export default function App() {
     const nav = navRef.current;
     const el = navIndicatorRef.current;
     if (!btn || !nav || !el) return;
+    const navItem = NAV_ITEMS.find((n) => n.id === tabId);
+    if (navItem) {
+      el.style.setProperty('--nav-from', navItem.from);
+      el.style.setProperty('--nav-to', navItem.to);
+    }
     const top =
       btn.getBoundingClientRect().top - nav.getBoundingClientRect().top + nav.scrollTop;
     const anim = navLiquidRef.current;
@@ -2164,9 +2175,12 @@ export default function App() {
                         : 'text-slate-700 hover:text-[#003B63]'
                     }`}
                   >
-                    <Icon
-                      className={`sidebar-hover-icon w-4 h-4 shrink-0 ${covered ? 'text-sky-200' : 'text-[#005A9C]'}`}
-                    />
+                    <span
+                      className="shrink-0 inline-flex"
+                      style={{ color: covered ? '#ffffff' : item.color }}
+                    >
+                      <Icon className="sidebar-hover-icon w-4 h-4 shrink-0" />
+                    </span>
                     <span
                       className={`overflow-hidden whitespace-nowrap truncate sidebar-slide ${
                         sidebarCollapsed ? 'lg:hidden' : 'inline'
