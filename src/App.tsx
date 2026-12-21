@@ -331,13 +331,9 @@ export default function App() {
   }, [activeTab]);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem(SIDEBAR_STORAGE_KEY) === 'true';
-    } catch {
-      return false;
-    }
-  });
+  // Default sidebar tertutup/ciut (ikon saja) setiap halaman pertama
+  // dibuka; pengguna mengembangkannya lewat panah di tepi sidebar.
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(true);
 
   const navRef = useRef<HTMLElement | null>(null);
   const navItemRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
@@ -935,16 +931,20 @@ export default function App() {
     anim.targetBottom = top + btn.offsetHeight;
 
     const paint = () => {
-      const height = Math.max(anim.bottom - anim.top, 8);
       const targetHeight = Math.max(anim.targetBottom - anim.targetTop, 8);
+      // Tinggi normal kapsul persis setinggi baris menu. Regangan elastis
+      // saat berpindah dibatasi sangat kecil (maks +10px) agar kapsul tidak
+      // membesar menutupi teks menu tujuan maupun menu tetangganya; efek
+      // air tertarik tetap terasa dari gerak meluncur + regangan tipis ini.
+      const rawHeight = Math.max(anim.bottom - anim.top, 8);
+      const height = Math.min(rawHeight, targetHeight + 10);
+      const center = (anim.top + anim.bottom) / 2;
       const stretch = height / targetHeight;
-      // Saat tertarik memanjang, kapsul menyempit sedikit seperti cairan.
-      const squeeze = Math.max(0.93, 1 - Math.max(0, stretch - 1) * 0.1);
-      const speed = Math.min(Math.abs(anim.vTop) + Math.abs(anim.vBottom), 2400);
-      el.style.top = `${anim.top}px`;
+      const squeeze = Math.max(0.97, 1 - Math.max(0, stretch - 1) * 0.08);
+      el.style.top = `${center - height / 2}px`;
       el.style.height = `${height}px`;
       el.style.transform = `scaleX(${squeeze.toFixed(4)})`;
-      el.style.filter = speed > 500 ? `blur(${((speed - 500) / 3800).toFixed(2)}px)` : '';
+      el.style.filter = '';
       el.style.opacity = '1';
     };
 
@@ -970,10 +970,10 @@ export default function App() {
       const movingDown =
         (anim.targetTop + anim.targetBottom) / 2 >= (anim.top + anim.bottom) / 2;
       // Tepi depan kaku & cepat, tepi belakang lunak & menyusul: efek tertarik.
-      const kTop = movingDown ? 110 : 300;
-      const kBottom = movingDown ? 300 : 110;
-      const cTop = movingDown ? 20 : 30;
-      const cBottom = movingDown ? 30 : 20;
+      const kTop = movingDown ? 190 : 270;
+      const kBottom = movingDown ? 270 : 190;
+      const cTop = movingDown ? 26 : 32;
+      const cBottom = movingDown ? 32 : 26;
       anim.vTop += ((anim.targetTop - anim.top) * kTop - anim.vTop * cTop) * dt;
       anim.vBottom += ((anim.targetBottom - anim.bottom) * kBottom - anim.vBottom * cBottom) * dt;
       anim.top += anim.vTop * dt;
@@ -2134,7 +2134,7 @@ export default function App() {
               // kursor (atau aktif bila kursor pergi) yang berwarna putih.
               const covered = (hoveredNavTab ?? normalizedNavTab) === item.id;
               return (
-                <div key={item.id} className="relative group/nav">
+                <div key={item.id} className="relative z-10 group/nav">
                   <button
                     ref={(el) => {
                       if (el) navItemRefs.current.set(item.id, el);
